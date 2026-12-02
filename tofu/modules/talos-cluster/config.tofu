@@ -8,6 +8,11 @@ locals {
 
   node_ips         = [for k, v in var.talos_nodes : v.ip]
   controlplane_ips = [for k, v in local.controlplane_nodes : v.ip]
+
+  # Topology region for the Proxmox CSI driver. MUST match the `region:` field in
+  # the CSI config.yaml sealed secret (k8s/infra/storage/proxmox-csi). The zone is
+  # per-node: the Proxmox host that runs the VM (each node's host_node).
+  csi_region = "homelab"
 }
 
 resource "talos_machine_secrets" "this" {
@@ -35,8 +40,8 @@ data "talos_machine_configuration" "this" {
   config_patches = concat(
     [
       templatefile("${path.module}/machine-config/common.yaml.tftpl", {
-        cluster_name = var.cluster.name
-        node_name    = each.key
+        region = local.csi_region
+        zone   = each.value.host_node
       }),
       templatefile("${path.module}/machine-config/hostname.yaml.tftpl", {
         hostname = each.key

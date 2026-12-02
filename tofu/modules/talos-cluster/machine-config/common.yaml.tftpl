@@ -1,7 +1,10 @@
 machine:
   nodeLabels:
-    topology.kubernetes.io/region: ${cluster_name}
-    topology.kubernetes.io/zone: ${node_name}
+    # topology labels are consumed by the Proxmox CSI driver:
+    #   region = the Proxmox cluster/region key (must match the CSI config.yaml)
+    #   zone   = the Proxmox NODE that runs this VM (disks attach per-node)
+    topology.kubernetes.io/region: ${region}
+    topology.kubernetes.io/zone: ${zone}
   sysctls:
     fs.inotify.max_user_watches: "1048576"
     fs.inotify.max_user_instances: "8192"
