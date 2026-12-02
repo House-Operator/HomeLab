@@ -1,0 +1,31 @@
+# NVIDIA device plugin — chart nvdp/nvidia-device-plugin 0.20.2. Validated: helm template OK.
+# Shares the single RTX 4000 on the GPU node (.14) via time-slicing.
+# The driver comes from the Talos nonfree-kmod-nvidia extension on the node, not this chart.
+runtimeClassName: nvidia
+
+# Only schedule onto the GPU node (labeled by the Talos machine config).
+nodeSelector:
+  nvidia.com/gpu.present: "true"
+
+# GPU node is not tainted for now. If you later taint it:
+#   kubectl taint nodes <gpu-node> nvidia.com/gpu=present:NoSchedule
+# add the matching toleration here.
+tolerations: []
+
+# Time-slice the one physical GPU into 4 shareable nvidia.com/gpu replicas so
+# Frigate + Ollama can each request 1 and share the 8 GB VRAM (no HW isolation on
+# Turing — size Ollama models to fit alongside Frigate).
+config:
+  default: time-sliced
+  map:
+    time-sliced: |-
+      version: v1
+      flags:
+        migStrategy: none
+      sharing:
+        timeSlicing:
+          renameByDefault: false
+          failRequestsGreaterThanOne: false
+          resources:
+            - name: nvidia.com/gpu
+              replicas: 4

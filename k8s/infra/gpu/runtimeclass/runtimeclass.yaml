@@ -1,0 +1,8 @@
+# Talos exposes the NVIDIA containerd runtime (from the nvidia-container-toolkit
+# extension) under handler "nvidia". GPU pods (the device-plugin, Frigate, Ollama)
+# must set runtimeClassName: nvidia to get the driver libraries injected.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: nvidia
+handler: nvidia

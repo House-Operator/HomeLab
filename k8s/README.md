@@ -32,6 +32,17 @@ app at `clusters/dev/apps/`.
 | Sealed Secrets | helm sealed-secrets/sealed-secrets | 2.22.0 (app v0.41.2) |
 | Proxmox CSI | OCI ghcr.io/sergelogvinov/charts/proxmox-csi-plugin | 0.5.17 (app v0.23.0) |
 | Gateway API CRDs | vendored standard channel | v1.6.3 (matches Cilium 1.20) |
+| NVIDIA device-plugin | helm nvdp/nvidia-device-plugin | 0.20.2 |
+| kube-prometheus-stack | helm prometheus-community/kube-prometheus-stack | 94.4.0 |
+| external-dns | helm external-dns/external-dns | 1.24.0 |
+| cloudflared | image cloudflare/cloudflared (digest-pinned) | 2026.11.2 |
+
+## Public exposure (automatic)
+`cloudflared` (your migrated Cloudflare Tunnel) forwards all hostnames to the shared Cilium
+Gateway; `external-dns` watches HTTPRoutes and auto-creates proxied CNAMEs to the tunnel.
+**Publish a service = add an HTTPRoute** under `infra/network/gateway-api/routes/` (see its
+README). Set your real domain in place of `example.com` and the tunnel UUID in place of
+`REPLACE_TUNNEL_ID`. Protect admin UIs with Cloudflare Access.
 
 ## Conventions
 - **Secrets:** Sealed Secrets only; plaintext never committed. kubeseal targets

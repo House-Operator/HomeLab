@@ -27,14 +27,14 @@ spec:
       port: 80
       # TODO: replace with your real internal wildcard domain. cert-manager derives
       # the Certificate dnsNames from these hostnames.
-      hostname: "*.hp.internal"
+      hostname: "*.example.com"
       allowedRoutes:
         namespaces:
           from: All
     - name: https
       protocol: HTTPS
       port: 443
-      hostname: "*.hp.internal"
+      hostname: "*.example.com"
       tls:
         mode: Terminate
         certificateRefs:

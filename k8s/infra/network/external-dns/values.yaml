@@ -1,0 +1,39 @@
+# external-dns (Cloudflare) — chart external-dns/external-dns 1.24.0. Validated: helm template + kubeconform 5/5.
+# Watches Gateway API HTTPRoutes on the shared Gateway and creates proxied CNAMEs
+# to the Cloudflare Tunnel, so publishing a service = creating an HTTPRoute.
+provider:
+  name: cloudflare
+
+# upsert-only: never deletes DNS (safe on a shared real zone). Switch to "sync"
+# for automatic cleanup once you trust the domainFilter.
+policy: upsert-only
+
+registry: txt
+txtOwnerId: homelab-prod
+
+# SUBSTITUTE example.com with your real Cloudflare zone.
+domainFilters:
+  - example.com
+
+sources:
+  - gateway-httproute
+  - gateway-grpcroute
+
+logLevel: info
+interval: 1m
+triggerLoopOnEvent: true
+
+# Cloudflare API token (Zone:DNS:Edit + Zone:Read) from a Sealed Secret.
+env:
+  - name: CF_API_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: cloudflare-api-token
+        key: cloudflare_api_token
+
+extraArgs:
+  # Proxied (orange cloud) is REQUIRED for a tunnel CNAME to serve traffic.
+  - --cloudflare-proxied
+  # Point every discovered hostname at the tunnel. SUBSTITUTE REPLACE_TUNNEL_ID
+  # with the migrated tunnel's UUID (same one used in cloudflared's config).
+  - --default-targets=REPLACE_TUNNEL_ID.cfargotunnel.com

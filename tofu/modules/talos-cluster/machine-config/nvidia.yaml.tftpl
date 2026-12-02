@@ -5,3 +5,7 @@ machine:
       - name: nvidia_uvm
       - name: nvidia_drm
       - name: nvidia_modeset
+  nodeLabels:
+    # Selected by the NVIDIA device-plugin DaemonSet (nodeSelector) so it runs
+    # only on GPU nodes.
+    nvidia.com/gpu.present: "true"

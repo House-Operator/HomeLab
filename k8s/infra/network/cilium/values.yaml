@@ -64,11 +64,39 @@ hubble:
     enabled: true
   ui:
     enabled: true
+  metrics:
+    enabled:
+      - dns
+      - drop
+      - tcp
+      - flow
+      - port-distribution
+      - icmp
+      - "httpV2:exemplars=true;labelsContext=source_ip,source_namespace,source_workload,destination_ip,destination_namespace,destination_workload,traffic_direction"
+    # ServiceMonitor needs the Prometheus-Operator CRD (from kube-prometheus-stack).
+    # trustCRDsExist lets `helm template`/Argo render succeed before the CRD exists;
+    # the actual ServiceMonitor apply self-heals once monitoring (wave 0) installs it.
+    # The one-time BOOTSTRAP `helm install cilium` still passes
+    # --set ...serviceMonitor.enabled=false (see k8s/bootstrap/README.md).
+    serviceMonitor:
+      enabled: true
+      trustCRDsExist: true
+
+# Expose agent + operator metrics endpoints and their ServiceMonitors.
+prometheus:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    trustCRDsExist: true
+
+operator:
+  replicas: 1 # single Proxmox host
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      trustCRDsExist: true
 
 # We front services with Gateway API (GatewayClass "cilium").
 gatewayAPI:
   enabled: true
-
-# Single Proxmox host -> single operator replica.
-operator:
-  replicas: 1

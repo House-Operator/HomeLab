@@ -26,8 +26,14 @@ kubectl apply --server-side -f k8s/infra/network/gateway-api/crds/standard-insta
 ## 2. Cilium — the CNI + kube-proxy replacement
 ```sh
 helm repo add cilium https://helm.cilium.io && helm repo update
+# ServiceMonitors are enabled in values.yaml but their CRD (from kube-prometheus-stack)
+# does not exist yet — disable them for this one-time install; Argo re-enables them
+# after monitoring is up.
 helm install cilium cilium/cilium --version 1.20.5 \
-  --namespace kube-system -f k8s/infra/network/cilium/values.yaml
+  --namespace kube-system -f k8s/infra/network/cilium/values.yaml \
+  --set prometheus.serviceMonitor.enabled=false \
+  --set operator.prometheus.serviceMonitor.enabled=false \
+  --set hubble.metrics.serviceMonitor.enabled=false
 
 kubectl wait --for=condition=Ready nodes --all --timeout=5m    # nodes go Ready
 kubectl -n kube-system rollout restart deploy cilium-operator  # pick up Gateway API CRDs
@@ -67,6 +73,19 @@ PKI / Proxmox CSI / Gateway (-2). It adopts the hand-installed Cilium + Argo CD.
 Follow `k8s/infra/storage/proxmox-csi/extra/README.md` to seal `proxmox-csi-config` and
 commit it. Until then the `proxmox-csi` controller waits (no default StorageClass usable).
 
+## 6b. Platform secrets + placeholders (Phase 4 components)
+Argo CD syncs these components, but each waits on a secret / a substitution:
+- **cloudflared** — migrate the tunnel: seal `cloudflared-credentials` and replace
+  `REPLACE_TUNNEL_ID` in `k8s/infra/network/cloudflared/deployment.yaml`
+  (`k8s/infra/network/cloudflared/README.md`).
+- **external-dns** — seal `cloudflare-api-token`; set `example.com` → your zone and
+  `REPLACE_TUNNEL_ID` → tunnel UUID in `k8s/infra/network/external-dns/values.yaml`.
+- **Grafana** — seal `grafana-admin` (`k8s/infra/monitoring/manifests/README.md`).
+- **Gateway/routes** — set `*.example.com` → your domain in the shared Gateway and the
+  HTTPRoutes (`k8s/infra/network/gateway-api/`).
+- **GPU** — verify: a pod with `runtimeClassName: nvidia` requesting `nvidia.com/gpu: 1`
+  runs `nvidia-smi` and sees the RTX 4000.
+
 ## 7. Back up the Sealed Secrets key (do this once, immediately)
 ```sh
 kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key \
@@ -88,4 +107,7 @@ kubectl -n argocd port-forward svc/argocd-server 8080:443   # https://localhost:
 | -5  | `cilium` |
 | -4  | `argocd` (self), `cilium-config`, `gateway-api-crds` |
 | -3  | `cert-manager`, `sealed-secrets` |
-| -2  | `cert-manager-pki`, `proxmox-csi`, `proxmox-csi-extra`, `gateway` |
+| -2  | `cert-manager-pki`, `proxmox-csi`, `proxmox-csi-extra`, `gateway`, `nvidia-runtimeclass` |
+| -1  | `nvidia-device-plugin`, `monitoring-config`, `external-dns-config` |
+|  0  | `kube-prometheus-stack`, `external-dns`, `cloudflared` |
+|  1  | `http-routes` |
