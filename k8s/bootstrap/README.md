@@ -9,6 +9,24 @@ everything — including Cilium and Argo CD itself — from Git.
 without a CNI. So Cilium → Argo CD are installed by hand once, then *adopted* by Argo CD
 (identical chart versions + values, so they show as in-sync, not reinstalled).
 
+## Automated (recommended): the `bootstrap` workflow
+Run **Actions → bootstrap → Run workflow** (`.github/workflows/bootstrap.yaml`). It does
+every step below on the self-hosted runner: pulls the kubeconfig from tofu state, applies
+the Gateway CRDs, installs Cilium then Argo CD, wires Argo CD's repo access via a **GitHub
+App**, and applies the root app-of-apps. It is idempotent, so re-running is safe.
+
+**Prereq — create the GitHub App once** (Argo CD reads this PRIVATE repo through it):
+1. GitHub → Settings → Developer settings → **GitHub Apps → New GitHub App**. Permissions:
+   **Repository → Contents: Read-only** (nothing else). No webhook. Create it.
+2. Note the **App ID**. Generate a **private key** (downloads a `.pem`).
+3. **Install** the App on `ogizhelev/HomeLab` only. From the install URL
+   (`.../installations/<id>`) note the **Installation ID**.
+4. Add three repo secrets (Settings → Secrets and variables → Actions):
+   `ARGOCD_GITHUB_APP_ID`, `ARGOCD_GITHUB_APP_INSTALLATION_ID`,
+   `ARGOCD_GITHUB_APP_PRIVATE_KEY` (paste the full `.pem` contents).
+
+The manual steps below are the reference the workflow automates (and a fallback).
+
 ## Prerequisites
 - `tofu apply` completed; kubeconfig + talosconfig written under `tofu/clusters/prod/`.
 - `helm`, `kubectl`, `kubeseal` on PATH (see `.mise.toml`).
@@ -48,17 +66,19 @@ kubectl -n argocd rollout status deploy/argocd-server
 ```
 
 ## 4. Give Argo CD read access to this PRIVATE repo (before the root app syncs)
-Create a **read-only** GitHub fine-grained PAT (or deploy key) for `ogizhelev/HomeLab`:
+Using the **GitHub App** created above (App ID, Installation ID, private-key PEM):
 ```sh
-kubectl -n argocd create secret generic repo-homelab \
+kubectl create secret generic repo-homelab -n argocd \
   --from-literal=type=git \
   --from-literal=url=https://github.com/ogizhelev/HomeLab.git \
-  --from-literal=username=ogizhelev \
-  --from-literal=password='<GITHUB_READONLY_PAT>'
+  --from-literal=githubAppID='<APP_ID>' \
+  --from-literal=githubAppInstallationID='<INSTALLATION_ID>' \
+  --from-file=githubAppPrivateKey=<path-to-app.pem>
 kubectl -n argocd label secret repo-homelab argocd.argoproj.io/secret-type=repository
 ```
 > This one secret is bootstrapped by hand (Sealed Secrets isn't running yet). Everything
-> else uses Sealed Secrets once the controller is up.
+> else uses Sealed Secrets once the controller is up. The App has read-only Contents
+> scope on this repo only — no PAT tied to a user account.
 
 ## 5. Hand control to Argo CD (app-of-apps)
 ```sh

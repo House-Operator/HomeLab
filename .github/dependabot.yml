@@ -1,0 +1,34 @@
+# Dependabot version updates.
+#
+# NOTE: this repo also runs Renovate (.github/renovate.json5). To avoid duplicate
+# PRs, Dependabot here owns only GitHub Actions + OpenTofu providers; leave Helm
+# charts and container images to Renovate (or disable the matching Renovate
+# managers). Action bumps stay SHA-pinned — Dependabot keeps the commit SHA and
+# updates the `# vX.Y.Z` comment, satisfying the "all actions SHA-pinned" rule.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: terraform
+    directories:
+      - /tofu/clusters/prod
+      - /tofu/modules/talos-cluster
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: tofu
+    groups:
+      opentofu-providers:
+        patterns: ["*"]

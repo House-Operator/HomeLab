@@ -1,0 +1,130 @@
+name: bootstrap
+
+# One-time GitOps bring-up of the prod cluster (run manually from the Actions tab
+# after `tofu apply` has provisioned the nodes). Takes a freshly provisioned Talos
+# cluster to a self-managing Argo CD platform:
+#   Gateway API CRDs -> Cilium (CNI) -> Argo CD -> repo creds -> root app-of-apps
+# Idempotent: helm upgrade --install and kubectl apply, so re-running is safe (Argo
+# CD adopts the hand-installed Cilium + Argo CD because the release names, namespaces,
+# chart versions and values match the self-managing Applications exactly).
+#
+# Runs on the self-hosted runner because the cluster API (VLAN 4) is not reachable
+# from GitHub-hosted runners. Requires these repo secrets for Argo CD -> GitHub App
+# repository auth: ARGOCD_GITHUB_APP_ID, ARGOCD_GITHUB_APP_INSTALLATION_ID,
+# ARGOCD_GITHUB_APP_PRIVATE_KEY.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Serialize against tofu plan/apply so nobody reads state mid-write.
+concurrency:
+  group: tofu-prod
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
+  TF_VAR_tf_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+  TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
+
+jobs:
+  bootstrap:
+    runs-on: [self-hosted, homelab]
+    environment: prod # gated by the same reviewers as apply
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+      - name: Fetch kubeconfig from tofu state
+        working-directory: tofu/clusters/prod
+        run: |
+          set -o pipefail
+          tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate" \
+            2>&1 | sed -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g'
+          umask 077
+          if ! tofu output -raw kubeconfig > "$RUNNER_TEMP/kubeconfig" 2>/dev/null; then
+            echo "::error::kubeconfig output not in state. Run tofu-apply first (it populates the kubeconfig/talosconfig outputs)."
+            exit 1
+          fi
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Sanity check cluster reachability
+        run: |
+          # Redact any IPv4 (incl. the VIP in kubectl error output) so no IPs reach
+          # the log. exec-redirect keeps exit codes intact under `set -e` (a trailing
+          # `| sed` would not). Applied to every kubectl/helm step below.
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          kubectl get nodes
+
+      - name: Gateway API CRDs
+        run: |
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          kubectl apply --server-side -f k8s/infra/network/gateway-api/crds/standard-install-v1.6.3.yaml
+
+      - name: Install Cilium (CNI + kube-proxy replacement)
+        run: |
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          helm repo add cilium https://helm.cilium.io
+          helm repo update
+          # ServiceMonitors are on in values.yaml but their CRD (kube-prometheus-stack)
+          # is not installed yet; disable for this install, Argo re-enables them later.
+          helm upgrade --install cilium cilium/cilium --version 1.20.5 \
+            --namespace kube-system \
+            -f k8s/infra/network/cilium/values.yaml \
+            --set prometheus.serviceMonitor.enabled=false \
+            --set operator.prometheus.serviceMonitor.enabled=false \
+            --set hubble.metrics.serviceMonitor.enabled=false
+          # Nodes are NotReady until the Cilium agent DaemonSet provides the CNI;
+          # that readiness is the real install signal (don't --wait on the operator,
+          # which can't schedule until the agent is up).
+          kubectl wait --for=condition=Ready nodes --all --timeout=5m
+          kubectl -n kube-system rollout restart deploy/cilium-operator
+          kubectl -n kube-system rollout status deploy/cilium-operator --timeout=3m
+
+      - name: Install Argo CD
+        run: |
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          helm repo add argo https://argoproj.github.io/argo-helm
+          helm repo update
+          helm upgrade --install argocd argo/argo-cd --version 10.20.4 \
+            --namespace argocd --create-namespace \
+            -f k8s/infra/controllers/argocd/values.yaml \
+            --wait --timeout 6m
+
+      - name: Configure Argo CD repo access (GitHub App)
+        env:
+          APP_ID: ${{ secrets.ARGOCD_GITHUB_APP_ID }}
+          APP_INSTALL_ID: ${{ secrets.ARGOCD_GITHUB_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ARGOCD_GITHUB_APP_PRIVATE_KEY }}
+        run: |
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          umask 077
+          printf '%s' "$APP_PRIVATE_KEY" > "$RUNNER_TEMP/ghapp.pem"
+          # Build the repository Secret and apply it idempotently. --from-file keeps
+          # the multi-line PEM intact; the Secret body is never echoed to the log.
+          kubectl create secret generic repo-homelab -n argocd \
+            --from-literal=type=git \
+            --from-literal=url=https://github.com/ogizhelev/HomeLab.git \
+            --from-literal=githubAppID="$APP_ID" \
+            --from-literal=githubAppInstallationID="$APP_INSTALL_ID" \
+            --from-file=githubAppPrivateKey="$RUNNER_TEMP/ghapp.pem" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl label secret repo-homelab -n argocd \
+            argocd.argoproj.io/secret-type=repository --overwrite
+          rm -f "$RUNNER_TEMP/ghapp.pem"
+
+      - name: Hand control to Argo CD (app-of-apps)
+        run: |
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          kubectl apply -f k8s/clusters/prod/project.yaml
+          kubectl apply -f k8s/clusters/prod/root.yaml
+
+      - name: Show Argo CD Applications
+        run: |
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          kubectl -n argocd get applications.argoproj.io

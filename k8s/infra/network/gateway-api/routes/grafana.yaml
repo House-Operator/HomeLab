@@ -1,6 +1,6 @@
 # Grafana, exposed via the shared Gateway -> cloudflared -> Cloudflare.
-# external-dns sees this HTTPRoute and auto-creates grafana.example.com (proxied CNAME
-# to the tunnel). SUBSTITUTE example.com with your real domain.
+# external-dns sees this HTTPRoute and auto-creates grafana.ogizhelev.com (proxied CNAME
+# to the tunnel).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -12,7 +12,7 @@ spec:
       namespace: gateway
       sectionName: https
   hostnames:
-    - grafana.example.com
+    - grafana.ogizhelev.com
   rules:
     - matches:
         - path:

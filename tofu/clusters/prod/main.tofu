@@ -35,3 +35,15 @@ output "node_ips" {
   value     = module.talos.node_ips
   sensitive = true
 }
+
+# Consumed by the bootstrap workflow (tofu output -raw) so it can talk to the
+# cluster without the files on disk. Both contain credentials -> sensitive.
+output "kubeconfig" {
+  value     = module.talos.kubeconfig
+  sensitive = true
+}
+
+output "talosconfig" {
+  value     = module.talos.talos_client_configuration
+  sensitive = true
+}

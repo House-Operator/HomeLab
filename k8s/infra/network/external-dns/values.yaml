@@ -11,9 +11,9 @@ policy: upsert-only
 registry: txt
 txtOwnerId: homelab-prod
 
-# SUBSTITUTE example.com with your real Cloudflare zone.
+# Cloudflare zone for this cluster.
 domainFilters:
-  - example.com
+  - ogizhelev.com
 
 sources:
   - gateway-httproute
