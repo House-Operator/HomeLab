@@ -95,7 +95,7 @@ flowchart TB
 
   | Purpose | IP |
   |---|---|
-  | prod k8s API VIP | `10.10.4.10` |
+  | prod k8s API VIP | `10.10.4.16` |
   | prod control-plane | `10.10.4.11` |
   | prod workers (general) | `10.10.4.12`, `.13` |
   | prod GPU worker | `10.10.4.14` |

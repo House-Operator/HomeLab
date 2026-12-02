@@ -6,8 +6,8 @@
 
 cluster = {
   name        = "prod"
-  vip         = "10.10.4.10"                # shared control-plane VIP (kube-vip/Talos VIP)
-  endpoint    = "https://10.10.4.10:6443"   # k8s API endpoint (via VIP)
+  vip         = "10.10.4.16"                # shared control-plane VIP (kube-vip/Talos VIP)
+  endpoint    = "https://10.10.4.16:6443"   # k8s API endpoint (via VIP)
   vlan_id     = 4                           # VM NIC VLAN tag (IoT VLAN, per design)
   gateway     = "10.10.4.1"                 # MikroTik vlan4 gateway
   dns_servers = ["10.10.6.6", "10.10.6.20"] # internal resolvers (VLAN 6)

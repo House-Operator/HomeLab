@@ -3,7 +3,7 @@
 # Talos boots the cluster with cni=none and proxy.disabled=true, so Cilium IS
 # the CNI and the kube-proxy replacement.
 kubeProxyReplacement: true
-k8sServiceHost: 10.10.4.10 # control-plane VIP
+k8sServiceHost: 10.10.4.16 # control-plane VIP
 k8sServicePort: 6443
 
 # Talos runs cilium-agent unprivileged; grant exactly the caps Talos docs require.
