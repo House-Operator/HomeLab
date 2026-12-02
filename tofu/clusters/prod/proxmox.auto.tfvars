@@ -10,6 +10,6 @@ proxmox = {
   node_name    = "hp"                          # single Proxmox node
   datastore_id = "local-zfs"                   # ZFS rpool (VM disks)
   image_datastore_id = "local"                 # where Talos images are downloaded
-  bridge       = "vmbr0"                        # VLAN-aware bridge on bond0 (Phase 0 makes it vlan-aware)
-  gpu_pci_id   = "0000:2d:00"                   # NVIDIA Quadro RTX 4000, IOMMU group 1 (whole function set)
+  bridge       = "vmbr0"                        # VLAN-aware bridge on bond0 (done in Phase 0)
+  gpu_mapping  = "gpu-rtx4000"                   # Proxmox PCI resource mapping (created in Phase 0); GPU worker uses hostpci mapping=...
 }
