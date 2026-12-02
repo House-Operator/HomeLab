@@ -1,7 +1,7 @@
 # prod cluster-wide settings.
-# VERIFY version compatibility at build time:
-#   - talosctl's supported Kubernetes matrix for the chosen Talos version
-#   - latest stable Cilium
+# Versions verified at build time (2026-12-02):
+#   - Talos v1.14.7 = latest stable (2026-11-24); supports the chosen k8s 1.33.
+#   - Cilium 1.20.5 = latest stable (2026-11-17).
 # (Renovate will also propose bumps.)
 
 cluster = {
@@ -12,9 +12,9 @@ cluster = {
   gateway     = "10.10.4.1"                 # MikroTik vlan4 gateway
   dns_servers = ["10.10.6.6", "10.10.6.20"] # internal resolvers (VLAN 6)
 
-  talos_version      = "v1.14.7" # MUST match talosctl in .mise.toml + the image
-  kubernetes_version = "v1.33.0" # TODO verify Talos<->k8s compatibility at build
-  cilium_version     = "1.20.0"  # TODO verify latest stable at build
+  talos_version      = "v1.14.7" # latest stable (2026-11-24); matches talosctl in .mise.toml + the image
+  kubernetes_version = "v1.33.0" # within Talos 1.14's supported range; Talos derives component images from this
+  cilium_version     = "1.20.5"  # latest stable (2026-11-17); installed in the bootstrap phase, not by tofu
 
   pod_cidr     = "10.244.0.0/16"
   service_cidr = "10.96.0.0/12"

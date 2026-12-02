@@ -35,9 +35,8 @@ data "talos_machine_configuration" "this" {
   config_patches = concat(
     [
       templatefile("${path.module}/machine-config/common.yaml.tftpl", {
-        cluster_name       = var.cluster.name
-        node_name          = each.key
-        kubernetes_version = var.cluster.kubernetes_version
+        cluster_name = var.cluster.name
+        node_name    = each.key
       }),
       templatefile("${path.module}/machine-config/hostname.yaml.tftpl", {
         hostname = each.key

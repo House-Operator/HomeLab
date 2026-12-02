@@ -1,6 +1,4 @@
 machine:
-  kubelet:
-    image: ghcr.io/siderolabs/kubelet:${kubernetes_version}
   nodeLabels:
     topology.kubernetes.io/region: ${cluster_name}
     topology.kubernetes.io/zone: ${node_name}
@@ -9,10 +7,3 @@ machine:
     fs.inotify.max_user_instances: "8192"
     net.core.default_qdisc: fq
     net.ipv4.tcp_congestion_control: bbr
-cluster:
-  apiServer:
-    image: registry.k8s.io/kube-apiserver:${kubernetes_version}
-  controllerManager:
-    image: registry.k8s.io/kube-controller-manager:${kubernetes_version}
-  scheduler:
-    image: registry.k8s.io/kube-scheduler:${kubernetes_version}
