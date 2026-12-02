@@ -114,4 +114,10 @@ resource "talos_cluster_kubeconfig" "this" {
   endpoint             = local.first_cp_ip
 
   depends_on = [talos_machine_bootstrap.this]
+
+  # Regenerate when the control-plane machine config changes (e.g. VIP update),
+  # so the kubeconfig server URL stays in sync with the cluster endpoint.
+  lifecycle {
+    replace_triggered_by = [talos_machine_configuration_apply.this]
+  }
 }

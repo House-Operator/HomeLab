@@ -51,6 +51,14 @@ jobs:
             echo "::error::kubeconfig output not in state. Run tofu-apply first (it populates the kubeconfig/talosconfig outputs)."
             exit 1
           fi
+          # The kubeconfig server URL is set at cluster-creation time and may lag
+          # behind the VIP in tfvars after a VIP change. Patch it to match tfvars.
+          ENDPOINT=$(grep -E '^\s+endpoint\s*=' talos_cluster.auto.tfvars \
+            | grep -oE 'https://[^"]+')
+          if [[ -n "$ENDPOINT" ]]; then
+            sed -i "s|server: https://[0-9.]*:6443|server: ${ENDPOINT}|g" \
+              "$RUNNER_TEMP/kubeconfig"
+          fi
           echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
 
       - name: Sanity check cluster reachability
