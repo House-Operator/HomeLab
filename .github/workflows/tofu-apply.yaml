@@ -1,0 +1,54 @@
+name: tofu-apply
+
+# Applies infra changes after they merge to main. Gated by the `prod` GitHub
+# Environment — add required reviewers there so every apply needs a human OK.
+# Also runnable on demand via the Actions tab (workflow_dispatch).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tofu/clusters/prod/**"
+      - "tofu/modules/**"
+      - ".github/workflows/tofu-apply.yaml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tofu-prod
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
+  TF_VAR_tf_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+  TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
+
+jobs:
+  apply:
+    runs-on: [self-hosted, homelab]
+    environment: prod # protect this environment with required reviewers
+    defaults:
+      run:
+        working-directory: tofu/clusters/prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+      - name: Start SSH agent (bpg needs SSH to the PVE node)
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.PROXMOX_SSH_PRIVATE_KEY }}
+
+      - name: Trust the PVE host key
+        run: ssh-keyscan -H 10.10.6.5 >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Init
+        run: tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate"
+
+      - name: Apply
+        run: tofu apply -input=false -auto-approve

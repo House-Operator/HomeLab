@@ -3,6 +3,12 @@
 # so the plaintext Talos PKI + kubeconfig never land on disk or in Git unencrypted.
 # NOTE: terraform.tfstate* is also gitignored as defense-in-depth.
 terraform {
+  # Local backend. Path is left empty so it can be overridden at init time:
+  #   - locally:  ./terraform.tfstate (default, gitignored)
+  #   - in CI:    tofu init -backend-config="path=$TF_STATE_DIR/prod.tfstate"
+  #               pointing at a persistent volume on the self-hosted runner.
+  backend "local" {}
+
   encryption {
     key_provider "pbkdf2" "state" {
       passphrase = var.tf_state_passphrase

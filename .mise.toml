@@ -4,7 +4,7 @@
 
 [tools]
 talosctl = "1.14.7"          # MUST match the Talos image version used by the cluster
-opentofu = "latest"          # pin to the exact version after first `mise install`
+opentofu = "1.13.11"         # pinned for reproducible CI (bump via Renovate/`mise up`)
 kubectl  = "latest"
 helm     = "latest"
 kubeseal = "latest"          # Sealed Secrets CLI

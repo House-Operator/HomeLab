@@ -1,0 +1,46 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    // Pin third-party GitHub Actions to commit SHAs (supply-chain hardening).
+    "helpers:pinGitHubActionDigests",
+  ],
+  labels: ["dependencies"],
+  assignees: ["ogizhelev"],
+  // Keep noise low: batch into a weekly window.
+  schedule: ["before 6am on monday"],
+  // Refresh .terraform.lock.hcl provider hashes.
+  lockFileMaintenance: {
+    enabled: true,
+    schedule: ["before 6am on monday"],
+  },
+  // OpenTofu uses the .tofu extension; point the terraform manager at it.
+  terraform: {
+    managerFilePatterns: ["/\\.tofu$/"],
+  },
+  packageRules: [
+    {
+      matchManagers: ["terraform"],
+      groupName: "opentofu providers",
+    },
+    {
+      matchManagers: ["github-actions"],
+      groupName: "github actions",
+    },
+    {
+      matchManagers: ["mise"],
+      groupName: "mise tools",
+    },
+    // talosctl MUST stay in lockstep with the cluster's talos_version (set in
+    // tofu/clusters/*/talos_cluster.auto.tfvars). Don't let Renovate bump it
+    // independently across minor/major — do that by hand, both places together.
+    {
+      matchManagers: ["mise"],
+      matchPackageNames: ["talosctl"],
+      matchUpdateTypes: ["major", "minor"],
+      enabled: false,
+    },
+  ],
+}

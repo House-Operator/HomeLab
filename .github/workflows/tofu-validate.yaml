@@ -1,0 +1,41 @@
+name: tofu-validate
+
+# Fast, network-free checks on every PR that touches infra code.
+# Runs on a GitHub-hosted runner (no access to the lab is required for fmt/validate).
+
+on:
+  pull_request:
+    paths:
+      - "tofu/**"
+      - ".mise.toml"
+      - ".github/workflows/tofu-validate.yaml"
+
+permissions:
+  contents: read
+
+# validate never connects to Proxmox; these dummy values just satisfy the
+# required variables + the state-encryption block during `init -backend=false`.
+env:
+  TF_VAR_tf_state_passphrase: "validate-only-passphrase-0123456789"
+  TF_VAR_proxmox_api_token: "validate@pve!ci=00000000-0000-0000-0000-000000000000"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools (OpenTofu, talosctl, …) from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+      - name: Check formatting
+        working-directory: tofu
+        run: tofu fmt -check -recursive
+
+      - name: Init (no backend)
+        working-directory: tofu/clusters/prod
+        run: tofu init -backend=false -input=false
+
+      - name: Validate
+        working-directory: tofu/clusters/prod
+        run: tofu validate -no-color

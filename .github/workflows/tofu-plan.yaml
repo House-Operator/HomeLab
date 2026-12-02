@@ -1,0 +1,87 @@
+name: tofu-plan
+
+# Real `tofu plan` against the lab, posted back to the PR as a comment.
+# Runs on the self-hosted runner because the Proxmox API (VLAN 6) and the Talos
+# nodes (VLAN 4) are not reachable from GitHub-hosted runners.
+
+on:
+  pull_request:
+    paths:
+      - "tofu/clusters/prod/**"
+      - "tofu/modules/**"
+      - ".github/workflows/tofu-plan.yaml"
+
+permissions:
+  contents: read
+  pull-requests: write # to upsert the plan comment
+
+# Serialize all prod state operations (plan + apply share this group).
+concurrency:
+  group: tofu-prod
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
+  TF_VAR_tf_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+  TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
+
+jobs:
+  plan:
+    runs-on: [self-hosted, homelab]
+    defaults:
+      run:
+        working-directory: tofu/clusters/prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+      - name: Start SSH agent (bpg needs SSH to the PVE node)
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.PROXMOX_SSH_PRIVATE_KEY }}
+
+      - name: Trust the PVE host key
+        run: ssh-keyscan -H 10.10.6.5 >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Init
+        run: tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate"
+
+      - name: Plan
+        run: |
+          set -o pipefail
+          tofu plan -input=false -no-color -out=tfplan 2>&1 | tee plan.txt
+
+      - name: Comment plan on PR
+        if: always()
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- tofu-plan-prod -->';
+            let plan = '(no plan output captured — the plan step likely failed before producing output)';
+            try { plan = fs.readFileSync('tofu/clusters/prod/plan.txt', 'utf8'); } catch (e) {}
+            const MAX = 60000;
+            if (plan.length > MAX) plan = '...(truncated, showing tail)...\n' + plan.slice(-MAX);
+            const body = [
+              marker,
+              '#### `tofu plan` — prod',
+              '<details><summary>Show plan output</summary>',
+              '',
+              '```hcl',
+              plan,
+              '```',
+              '',
+              '</details>',
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const { data: comments } = await github.rest.issues.listComments({ owner, repo, issue_number });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
