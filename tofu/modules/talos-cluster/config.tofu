@@ -1,0 +1,113 @@
+locals {
+  controlplane_nodes = { for k, v in var.talos_nodes : k => v if v.machine_type == "controlplane" }
+
+  first_cp_key = sort(keys(local.controlplane_nodes))[0]
+  first_cp_ip  = local.controlplane_nodes[local.first_cp_key].ip
+
+  cluster_endpoint = "https://${var.cluster.vip}:6443"
+
+  node_ips         = [for k, v in var.talos_nodes : v.ip]
+  controlplane_ips = [for k, v in local.controlplane_nodes : v.ip]
+}
+
+resource "talos_machine_secrets" "this" {
+  talos_version = var.cluster.talos_version
+}
+
+data "talos_client_configuration" "this" {
+  cluster_name         = var.cluster.name
+  client_configuration = talos_machine_secrets.this.client_configuration
+  endpoints            = local.controlplane_ips
+  nodes                = local.node_ips
+}
+
+data "talos_machine_configuration" "this" {
+  for_each = var.talos_nodes
+
+  cluster_name     = var.cluster.name
+  cluster_endpoint = local.cluster_endpoint
+  machine_type     = each.value.machine_type
+  machine_secrets  = talos_machine_secrets.this.machine_secrets
+
+  talos_version      = var.cluster.talos_version
+  kubernetes_version = var.cluster.kubernetes_version
+
+  config_patches = concat(
+    [
+      templatefile("${path.module}/machine-config/common.yaml.tftpl", {
+        cluster_name       = var.cluster.name
+        node_name          = each.key
+        kubernetes_version = var.cluster.kubernetes_version
+      }),
+      templatefile("${path.module}/machine-config/hostname.yaml.tftpl", {
+        hostname = each.key
+      }),
+    ],
+    each.value.gpu ? [
+      templatefile("${path.module}/machine-config/nvidia.yaml.tftpl", {})
+    ] : [],
+    [
+      each.value.machine_type == "controlplane"
+      ? templatefile("${path.module}/machine-config/control-plane.yaml.tftpl", {
+        mac_address  = each.value.mac_address
+        ip           = each.value.ip
+        subnet_mask  = var.cluster.subnet_mask
+        gateway      = var.cluster.gateway
+        vip          = var.cluster.vip
+        pod_cidr     = var.cluster.pod_cidr
+        service_cidr = var.cluster.service_cidr
+      })
+      : templatefile("${path.module}/machine-config/worker.yaml.tftpl", {
+        mac_address = each.value.mac_address
+        ip          = each.value.ip
+        subnet_mask = var.cluster.subnet_mask
+        gateway     = var.cluster.gateway
+      })
+    ],
+  )
+}
+
+resource "talos_machine_configuration_apply" "this" {
+  for_each = var.talos_nodes
+
+  client_configuration        = talos_machine_secrets.this.client_configuration
+  machine_configuration_input = data.talos_machine_configuration.this[each.key].machine_configuration
+  node                        = each.value.ip
+  endpoint                    = each.value.ip
+
+  lifecycle {
+    # Re-apply config if the backing VM is recreated.
+    replace_triggered_by = [proxmox_virtual_environment_vm.this[each.key]]
+  }
+
+  depends_on = [proxmox_virtual_environment_vm.this]
+}
+
+resource "talos_machine_bootstrap" "this" {
+  client_configuration = talos_machine_secrets.this.client_configuration
+  node                 = local.first_cp_ip
+  endpoint             = local.first_cp_ip
+
+  depends_on = [talos_machine_configuration_apply.this]
+}
+
+data "talos_cluster_health" "this" {
+  client_configuration = talos_machine_secrets.this.client_configuration
+  endpoints            = local.controlplane_ips
+  control_plane_nodes  = local.controlplane_ips
+  worker_nodes         = [for k, v in var.talos_nodes : v.ip if v.machine_type == "worker"]
+
+  # Nodes stay NotReady until Cilium is installed in the bootstrap phase; only
+  # gate on Talos/etcd health here, not Kubernetes node readiness.
+  skip_kubernetes_checks = true
+
+  depends_on = [talos_machine_bootstrap.this]
+}
+
+resource "talos_cluster_kubeconfig" "this" {
+  client_configuration = talos_machine_secrets.this.client_configuration
+  node                 = local.first_cp_ip
+  endpoint             = local.first_cp_ip
+
+  depends_on = [talos_machine_bootstrap.this]
+}

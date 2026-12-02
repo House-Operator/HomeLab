@@ -1,0 +1,83 @@
+resource "proxmox_virtual_environment_vm" "this" {
+  for_each = var.talos_nodes
+
+  name      = each.key
+  node_name = each.value.host_node
+  vm_id     = each.value.vm_id
+
+  description = "Talos ${each.value.machine_type} — ${var.cluster.name} (managed by OpenTofu)"
+  tags        = sort(compact(["talos", var.cluster.name, each.value.machine_type, each.value.gpu ? "gpu" : ""]))
+
+  machine       = "q35"
+  scsi_hardware = "virtio-scsi-single"
+  bios          = "seabios"
+
+  agent {
+    enabled = true
+  }
+
+  cpu {
+    cores = each.value.cpu
+    type  = "host" # required for GPU passthrough; no live migration on a single host
+  }
+
+  memory {
+    dedicated = each.value.ram
+  }
+
+  network_device {
+    bridge      = var.proxmox.bridge
+    mac_address = each.value.mac_address
+    vlan_id     = var.cluster.vlan_id # <-- both clusters live on VLAN 4 (IoT)
+  }
+
+  disk {
+    datastore_id = var.proxmox.datastore_id
+    file_id      = proxmox_virtual_environment_download_file.talos["${each.value.host_node}_${each.value.gpu ? "nvidia" : "base"}"].id
+    interface    = "scsi0"
+    file_format  = "raw"
+    size         = each.value.disk
+  }
+
+  # Static IP for the node via the nocloud image's cloud-init network config,
+  # so the Talos provider can reach the node to apply its machine config.
+  initialization {
+    datastore_id = var.proxmox.datastore_id
+
+    ip_config {
+      ipv4 {
+        address = "${each.value.ip}/${var.cluster.subnet_mask}"
+        gateway = var.cluster.gateway
+      }
+    }
+
+    dns {
+      servers = var.cluster.dns_servers
+    }
+  }
+
+  # GPU passthrough via a Proxmox PCI resource mapping — only on nodes flagged gpu=true.
+  dynamic "hostpci" {
+    for_each = each.value.gpu ? [1] : []
+    content {
+      device  = "hostpci0"
+      mapping = var.proxmox.gpu_mapping
+      pcie    = true
+      rombar  = true
+    }
+  }
+
+  operating_system {
+    type = "l26"
+  }
+
+  boot_order = ["scsi0"]
+
+  lifecycle {
+    ignore_changes = [
+      # The Talos image is swapped by re-provisioning, not in place; ignore churn
+      # on the initial disk image reference from download-file id changes.
+      initialization[0].datastore_id,
+    ]
+  }
+}
