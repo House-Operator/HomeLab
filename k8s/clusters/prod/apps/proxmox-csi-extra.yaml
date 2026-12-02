@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: proxmox-csi-extra
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: homelab
+  source:
+    # StorageClass "nvme" + the user-committed proxmox-csi-config SealedSecret.
+    repoURL: https://github.com/ogizhelev/HomeLab.git
+    targetRevision: main
+    path: k8s/infra/storage/proxmox-csi/extra
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: csi-proxmox
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

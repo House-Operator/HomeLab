@@ -1,0 +1,33 @@
+# cert-manager — chart jetstack/cert-manager v1.21.3. Validated: helm template + kubeconform clean.
+# CRDs installed with the chart and kept on uninstall (Certificates survive a reinstall).
+crds:
+  enabled: true
+  keep: true
+
+# Gateway API integration: lets cert-manager watch the shared Gateway's
+# `cert-manager.io/cluster-issuer` annotation and mint its TLS cert (gateway shim).
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  enableGatewayAPI: true
+
+replicaCount: 2
+webhook:
+  replicaCount: 2
+
+global:
+  leaderElection:
+    namespace: cert-manager
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+
+# Enable once a Prometheus Operator is present.
+prometheus:
+  enabled: false

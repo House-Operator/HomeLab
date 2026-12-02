@@ -1,0 +1,27 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager-pki
+  namespace: argocd
+  annotations:
+    # After the cert-manager webhook is Ready; selfHeal retries any early rejection.
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/ogizhelev/HomeLab.git
+    targetRevision: main
+    path: k8s/infra/controllers/cert-manager/pki
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

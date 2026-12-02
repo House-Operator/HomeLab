@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: proxmox-csi
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: homelab
+  sources:
+    # OCI Helm chart. If Argo rejects it, register the repo once with
+    # `argocd repo add ghcr.io/sergelogvinov/charts --type helm --enable-oci`.
+    - repoURL: ghcr.io/sergelogvinov/charts
+      chart: proxmox-csi-plugin
+      targetRevision: 0.5.17
+      helm:
+        valueFiles:
+          - $values/k8s/infra/storage/proxmox-csi/values.yaml
+    - repoURL: https://github.com/ogizhelev/HomeLab.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: csi-proxmox
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

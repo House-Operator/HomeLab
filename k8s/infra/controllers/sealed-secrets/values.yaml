@@ -1,0 +1,12 @@
+# Sealed Secrets controller — chart sealed-secrets/sealed-secrets 2.22.0 (appVersion v0.41.2).
+# Validated: helm template + kubeconform 10/10 valid.
+# kubeseal locates the controller by this name in kube-system, so keep it stable:
+#   kubeseal --controller-name sealed-secrets-controller --controller-namespace kube-system
+fullnameOverride: sealed-secrets-controller
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi

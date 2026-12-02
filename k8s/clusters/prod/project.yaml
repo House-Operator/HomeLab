@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: homelab
+  namespace: argocd
+spec:
+  description: Homelab platform + applications
+  sourceRepos:
+    - https://github.com/ogizhelev/HomeLab.git
+    - https://helm.cilium.io
+    - https://charts.jetstack.io
+    - https://bitnami-labs.github.io/sealed-secrets
+    - https://argoproj.github.io/argo-helm
+    - ghcr.io/sergelogvinov/charts
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

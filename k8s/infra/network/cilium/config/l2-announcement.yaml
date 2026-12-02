@@ -1,0 +1,17 @@
+# Announce LoadBalancer / externalIP VIPs over L2 (ARP) from the worker nodes.
+# Control-plane (.11) is excluded to keep LB traffic off the single CP node.
+# `interfaces` matches the Proxmox VM NIC on VLAN 4 (eth0/ens18/enp*). If a node
+# has multiple "e*" NICs, tighten this to the exact VIP-facing interface.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: l2-announce-default
+spec:
+  externalIPs: true
+  loadBalancerIPs: true
+  interfaces:
+    - "^e.*"
+  nodeSelector:
+    matchExpressions:
+      - key: node-role.kubernetes.io/control-plane
+        operator: DoesNotExist

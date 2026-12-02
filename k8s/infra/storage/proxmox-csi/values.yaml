@@ -1,0 +1,26 @@
+# Proxmox CSI plugin — OCI chart ghcr.io/sergelogvinov/charts/proxmox-csi-plugin 0.5.17
+# (appVersion v0.23.0). Validated: helm template + kubeconform 11 resources valid.
+# The Proxmox cluster config (incl. API token) is supplied via the Sealed Secret
+# `proxmox-csi-config` (key config.yaml) — no plaintext creds in git/values.
+existingConfigSecret: proxmox-csi-config
+existingConfigSecretKey: config.yaml
+
+# StorageClass is managed as a raw manifest (extra/storageclass.yaml), not the chart.
+storageClass: []
+
+# Controller may run on the (schedulable) control-plane node.
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    effect: NoSchedule
+
+node:
+  kubeletDir: /var/lib/kubelet # Talos standard
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      effect: NoSchedule
+    - key: node.kubernetes.io/unschedulable
+      operator: Exists
+      effect: NoSchedule
+    - key: node.kubernetes.io/disk-pressure
+      operator: Exists
+      effect: NoSchedule

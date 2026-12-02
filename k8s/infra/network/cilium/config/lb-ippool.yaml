@@ -1,0 +1,10 @@
+# Cilium L2 LoadBalancer VIP pool on VLAN 4 (must be inside the node subnet
+# 10.10.4.0/24 for ARP/L2 to work). Reserved outside the DHCP pool (.100+).
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: lb-pool-vlan4
+spec:
+  blocks:
+    - start: "10.10.4.60"
+      stop: "10.10.4.90"

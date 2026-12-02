@@ -1,0 +1,74 @@
+# Cilium CNI — chart cilium/cilium 1.20.5, kube-proxy-less on Talos.
+# Validated: `helm template` + kubeconform 40/40 valid.
+# Talos boots the cluster with cni=none and proxy.disabled=true, so Cilium IS
+# the CNI and the kube-proxy replacement.
+kubeProxyReplacement: true
+k8sServiceHost: 10.10.4.10 # control-plane VIP
+k8sServicePort: 6443
+
+# Talos runs cilium-agent unprivileged; grant exactly the caps Talos docs require.
+securityContext:
+  capabilities:
+    ciliumAgent:
+      - CHOWN
+      - KILL
+      - NET_ADMIN
+      - NET_RAW
+      - IPC_LOCK
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    cleanCiliumState:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_RESOURCE
+
+# Talos already mounts cgroup v2; do not auto-mount onto the immutable rootfs.
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+
+# cluster-pool IPAM: the operator carves /24s out of the pod CIDR. Chosen over
+# "kubernetes" mode because Talos (cni=none) does not populate node.spec.podCIDR.
+ipam:
+  mode: cluster-pool
+  operator:
+    clusterPoolIPv4PodCIDRList:
+      - 10.244.0.0/16
+    clusterPoolIPv4MaskSize: 24
+
+routingMode: tunnel
+tunnelProtocol: vxlan
+
+# L2 (ARP) LoadBalancer announcements for the 10.10.4.60-90 VIP pool.
+l2announcements:
+  enabled: true
+externalIPs:
+  enabled: true
+loadBalancer:
+  algorithm: maglev
+  mode: snat
+
+# l2announcements uses leader-election leases against the apiserver.
+k8sClientRateLimit:
+  qps: 20
+  burst: 40
+
+hubble:
+  enabled: true
+  relay:
+    enabled: true
+  ui:
+    enabled: true
+
+# We front services with Gateway API (GatewayClass "cilium").
+gatewayAPI:
+  enabled: true
+
+# Single Proxmox host -> single operator replica.
+operator:
+  replicas: 1
