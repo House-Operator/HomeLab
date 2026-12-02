@@ -1,12 +1,18 @@
+# Talos 1.14 uses a multi-document machine config. Node labels moved OUT of the
+# v1alpha1 `machine.nodeLabels` field into the dedicated `KubeNodeConfig` document;
+# setting them in v1alpha1 now conflicts. sysctls remain in v1alpha1 `machine`.
 machine:
-  nodeLabels:
-    # topology labels are consumed by the Proxmox CSI driver:
-    #   region = the Proxmox cluster/region key (must match the CSI config.yaml)
-    #   zone   = the Proxmox NODE that runs this VM (disks attach per-node)
-    topology.kubernetes.io/region: ${region}
-    topology.kubernetes.io/zone: ${zone}
   sysctls:
     fs.inotify.max_user_watches: "1048576"
     fs.inotify.max_user_instances: "8192"
     net.core.default_qdisc: fq
     net.ipv4.tcp_congestion_control: bbr
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+# topology labels are consumed by the Proxmox CSI driver:
+#   region = the Proxmox cluster/region key (must match the CSI config.yaml)
+#   zone   = the Proxmox NODE that runs this VM (disks attach per-node)
+labels:
+  topology.kubernetes.io/region: ${region}
+  topology.kubernetes.io/zone: ${zone}

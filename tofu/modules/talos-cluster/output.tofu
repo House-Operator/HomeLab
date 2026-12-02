@@ -16,17 +16,23 @@ output "kubeconfig" {
   sensitive   = true
 }
 
+# The IP-bearing outputs below are marked sensitive so OpenTofu prints
+# "(sensitive value)" instead of the addresses in plan/apply logs. Retrieve
+# them locally when needed with `tofu output -raw <name>`.
 output "cluster_endpoint" {
   description = "Kubernetes API endpoint (VIP)."
   value       = local.cluster_endpoint
+  sensitive   = true
 }
 
 output "controlplane_ips" {
   description = "Control-plane node IPs."
   value       = local.controlplane_ips
+  sensitive   = true
 }
 
 output "node_ips" {
   description = "All node IPs."
   value       = local.node_ips
+  sensitive   = true
 }

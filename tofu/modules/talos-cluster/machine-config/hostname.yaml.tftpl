@@ -1,3 +1,7 @@
-machine:
-  network:
-    hostname: ${hostname}
+# Talos 1.14: the static hostname moved from v1alpha1 `machine.network.hostname`
+# into the dedicated `HostnameConfig` document. `hostname` conflicts with `auto`,
+# so disable the auto-generator (`auto: "off"`) and set the static name.
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: ${hostname}

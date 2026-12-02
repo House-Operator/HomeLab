@@ -22,13 +22,16 @@ resource "local_sensitive_file" "talosconfig" {
 }
 
 output "cluster_endpoint" {
-  value = module.talos.cluster_endpoint
+  value     = module.talos.cluster_endpoint
+  sensitive = true
 }
 
 output "controlplane_ips" {
-  value = module.talos.controlplane_ips
+  value     = module.talos.controlplane_ips
+  sensitive = true
 }
 
 output "node_ips" {
-  value = module.talos.node_ips
+  value     = module.talos.node_ips
+  sensitive = true
 }

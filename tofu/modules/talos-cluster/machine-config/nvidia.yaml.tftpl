@@ -1,3 +1,6 @@
+# GPU node extras. Kernel modules stay in v1alpha1 `machine.kernel`; the GPU
+# label moved into the KubeNodeConfig document (Talos 1.14). This merges with the
+# topology labels set in common.yaml.tftpl's KubeNodeConfig patch.
 machine:
   kernel:
     modules:
@@ -5,7 +8,10 @@ machine:
       - name: nvidia_uvm
       - name: nvidia_drm
       - name: nvidia_modeset
-  nodeLabels:
-    # Selected by the NVIDIA device-plugin DaemonSet (nodeSelector) so it runs
-    # only on GPU nodes.
-    nvidia.com/gpu.present: "true"
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+# Selected by the NVIDIA device-plugin DaemonSet (nodeSelector) so it runs
+# only on GPU nodes.
+labels:
+  nvidia.com/gpu.present: "true"

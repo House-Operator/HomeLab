@@ -1,3 +1,14 @@
+# Talos 1.14 multi-document config. The VIP + interface stay in v1alpha1
+# `machine.network`; etcd args stay in v1alpha1 `cluster.etcd`. Everything that
+# used to live under v1alpha1 `cluster.*` (proxy, CNI, scheduler, controller-
+# manager) moved into dedicated documents and now conflicts if set the old way:
+#   cluster.proxy.disabled      -> KubeProxyConfig.enabled: false
+#   cluster.network.cni: none   -> delete the KubeFlannelCNIConfig document
+#   cluster.scheduler           -> KubeSchedulerConfig
+#   cluster.controllerManager   -> KubeControllerManagerConfig
+# podSubnets/serviceSubnets are the Talos defaults (10.244.0.0/16, 10.96.0.0/12),
+# so KubeNetworkConfig is left untouched. The control plane keeps its default
+# NoSchedule taint (workloads run on the three dedicated workers).
 machine:
   network:
     interfaces:
@@ -12,22 +23,27 @@ machine:
         vip:
           ip: ${vip}
 cluster:
-  allowSchedulingOnControlPlanes: true
-  network:
-    cni:
-      name: none
-    podSubnets:
-      - ${pod_cidr}
-    serviceSubnets:
-      - ${service_cidr}
-  proxy:
-    disabled: true
-  controllerManager:
-    extraArgs:
-      bind-address: 0.0.0.0
-  scheduler:
-    extraArgs:
-      bind-address: 0.0.0.0
   etcd:
     extraArgs:
       listen-metrics-urls: http://0.0.0.0:2381
+---
+# Cilium is the kube-proxy replacement.
+apiVersion: v1alpha1
+kind: KubeProxyConfig
+enabled: false
+---
+# cni: none — remove the built-in Flannel CNI so Cilium owns pod networking.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+# Expose metrics on all interfaces so kube-prometheus-stack can scrape them.
+apiVersion: v1alpha1
+kind: KubeControllerManagerConfig
+extraArgs:
+  bind-address: 0.0.0.0
+---
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+extraArgs:
+  bind-address: 0.0.0.0
