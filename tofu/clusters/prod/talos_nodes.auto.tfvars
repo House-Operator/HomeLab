@@ -1,0 +1,60 @@
+# prod cluster node map — THE surface for managing VMs via Git.
+# Add a worker  = add one entry here -> PR -> GitHub Actions `tofu apply`.
+# Remove a worker = delete its entry (drain in k8s first).
+#
+# Fields:
+#   host_node    Proxmox node that runs the VM (single host for now = "hp")
+#   machine_type "controlplane" | "worker"
+#   gpu          true => RTX 4000 PCIe passthrough + NVIDIA Talos image + cpu=host
+#   ip           static node IP on VLAN 4 (below the DHCP pool .100)
+#   mac_address  stable MAC (QEMU OUI bc:24:11); keep unique
+#   vm_id        Proxmox VMID (4100-range: 4 = VLAN, keeps IDs > 100)
+#   cpu / ram    vCPU / MiB
+#   disk         OS disk GiB (thin on rpool); app data uses PVCs, not this disk
+
+talos_nodes = {
+  "prod-cp-00" = {
+    host_node    = "hp"
+    machine_type = "controlplane"
+    gpu          = false
+    ip           = "10.10.4.11"
+    mac_address  = "bc:24:11:04:11:00"
+    vm_id        = 4110
+    cpu          = 4
+    ram          = 8192
+    disk         = 40
+  }
+  "prod-work-00" = {
+    host_node    = "hp"
+    machine_type = "worker"
+    gpu          = false
+    ip           = "10.10.4.12"
+    mac_address  = "bc:24:11:04:12:00"
+    vm_id        = 4120
+    cpu          = 6
+    ram          = 12288
+    disk         = 100
+  }
+  "prod-work-01" = {
+    host_node    = "hp"
+    machine_type = "worker"
+    gpu          = false
+    ip           = "10.10.4.13"
+    mac_address  = "bc:24:11:04:13:00"
+    vm_id        = 4130
+    cpu          = 6
+    ram          = 12288
+    disk         = 100
+  }
+  "prod-work-gpu-00" = {
+    host_node    = "hp"
+    machine_type = "worker"
+    gpu          = true # RTX 4000 passthrough; runs Frigate + Ollama
+    ip           = "10.10.4.14"
+    mac_address  = "bc:24:11:04:14:00"
+    vm_id        = 4140
+    cpu          = 8
+    ram          = 16384
+    disk         = 200
+  }
+}
