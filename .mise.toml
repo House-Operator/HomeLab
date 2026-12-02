@@ -1,0 +1,15 @@
+# Pinned toolchain for this repo. Run `mise install` to fetch.
+# `mise up` proposes upgrades; verify versions are current stable before bumping.
+# (Renovate also opens PRs for these — see .github/renovate.json5)
+
+[tools]
+talosctl = "1.14.7"          # MUST match the Talos image version used by the cluster
+opentofu = "latest"          # pin to the exact version after first `mise install`
+kubectl  = "latest"
+helm     = "latest"
+kubeseal = "latest"          # Sealed Secrets CLI
+# argocd CLI + terraform already present system-wide; add here if you want them pinned too.
+
+[settings]
+# Keep experimental features off for reproducibility.
+experimental = false

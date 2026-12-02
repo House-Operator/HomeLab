@@ -1,0 +1,43 @@
+# ---- Secrets / credentials (NEVER commit) ----
+# Talos & Kubernetes access creds (regenerate on demand)
+kubeconfig
+*.kubeconfig
+talosconfig
+*.talosconfig
+clusterconfig/
+controlplane.yaml
+worker.yaml
+
+# age / sops / signing keys
+*.agekey
+age.key
+*.key.txt
+*_private*
+*.pem
+
+# generic secret material
+.env
+.env.*
+*secret*.tfvars
+*secrets*.tfvars
+*.decrypted.*
+*.dec.yaml
+
+# ---- OpenTofu / Terraform ----
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# NOTE: .terraform.lock.hcl and *.auto.tfvars ARE committed (config, no secrets)
+
+# ---- Local reference / scratch ----
+ClusterCreator/
+.DS_Store
+*.swp
+tmp/
