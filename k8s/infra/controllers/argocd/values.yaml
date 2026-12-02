@@ -2,6 +2,16 @@
 # Validated: helm template + kubeconform 42 valid / 0 invalid.
 global:
   domain: argocd.local
+  # Keep all Argo CD components off the GPU node — that node is reserved for
+  # GPU workloads (Frigate, Ollama). The GPU node carries the label
+  # nvidia.com/gpu.present=true set by its Talos KubeNodeConfig document.
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: nvidia.com/gpu.present
+                operator: DoesNotExist
 
 configs:
   params:

@@ -12,6 +12,10 @@ machine:
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 # Selected by the NVIDIA device-plugin DaemonSet (nodeSelector) so it runs
-# only on GPU nodes.
+# only on GPU nodes. The taint keeps general-purpose workloads off this node;
+# GPU workloads must set a matching toleration (nvidia.com/gpu.present:NoSchedule).
 labels:
   nvidia.com/gpu.present: "true"
+taints:
+  - key: nvidia.com/gpu.present
+    effect: NoSchedule
