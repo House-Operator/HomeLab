@@ -111,5 +111,12 @@
       matchUpdateTypes: ["major", "minor"],
       enabled: false,
     },
+    // proxmox-csi-plugin lives on ghcr.io/sergelogvinov (third-party); our GitHub App
+    // token is scoped to ogizhelev/HomeLab only, so the ghcr.io token exchange returns
+    // 403. Disable tracking to prevent the lookup failure from blocking other updates.
+    {
+      matchPackageNames: ["ghcr.io/sergelogvinov/proxmox-csi-plugin"],
+      enabled: false,
+    },
   ],
 }
