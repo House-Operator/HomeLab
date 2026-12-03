@@ -23,6 +23,10 @@ spec:
             imageRegistry: ghcr.io
             security:
               allowInsecureImages: true
+            imagePullSecrets:
+              - lpr-ghcr-pull
+          imagePullSecrets:
+            - name: lpr-ghcr-pull
           image:
             digest: "sha256:d118f9415e1c3d46b1ccc6340b44a8acf526e74d84dd4b1ee0d82359fd921fe5"
           topology: monolith
