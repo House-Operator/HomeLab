@@ -106,6 +106,10 @@ data "talos_cluster_health" "this" {
   skip_kubernetes_checks = true
 
   depends_on = [talos_machine_bootstrap.this]
+
+  timeouts {
+    read = "20m"
+  }
 }
 
 resource "talos_cluster_kubeconfig" "this" {
