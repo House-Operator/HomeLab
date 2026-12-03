@@ -12,6 +12,7 @@ spec:
       namespace: gateway
       sectionName: lan
   hostnames:
+    - frigate.ogizhelev.com
     - frigate.lan
   rules:
     - matches:
