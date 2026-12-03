@@ -358,7 +358,7 @@ data:
     detectors:
       nvidia0:
         type: onnx
-        device: 0
+        device: GPU
 
     face_recognition:
       enabled: true
