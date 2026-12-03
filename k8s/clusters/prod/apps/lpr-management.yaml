@@ -1,0 +1,58 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lpr-management
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: homelab
+  sources:
+    - repoURL: https://github.com/ogizhelev/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/lpr-management
+    - repoURL: https://github.com/ogizhelev/FrigateLPRManagement.v2.git
+      targetRevision: v0.0.5
+      path: charts/frigate-lpr
+      helm:
+        releaseName: lpr
+        valuesObject:
+          image:
+            digest: "sha256:d118f9415e1c3d46b1ccc6340b44a8acf526e74d84dd4b1ee0d82359fd921fe5"
+          topology: monolith
+          httpRoute:
+            enabled: true
+            hostname: lpr.ogizhelev.com
+            parentRefs:
+              - name: shared
+                namespace: gateway
+                sectionName: https
+          secrets:
+            create: false
+            existingSecret: lpr-secrets
+          postgresql:
+            enabled: true
+            auth:
+              existingSecret: lpr-secrets
+          redis:
+            enabled: true
+            auth:
+              existingSecret: lpr-secrets
+          app:
+            adminEmail: admin@lpr.ogizhelev.com
+          serviceMonitor:
+            enabled: true
+          migrations:
+            runInHook: false
+          persistence:
+            storageClass: ""
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lpr-management
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
