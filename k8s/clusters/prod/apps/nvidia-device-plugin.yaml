@@ -17,6 +17,9 @@ spec:
     - repoURL: https://github.com/ogizhelev/HomeLab.git
       targetRevision: main
       ref: values
+    - repoURL: https://github.com/ogizhelev/HomeLab.git
+      targetRevision: main
+      path: k8s/infra/gpu/nvidia-device-plugin-ns
   destination:
     server: https://kubernetes.default.svc
     namespace: nvidia-device-plugin

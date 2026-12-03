@@ -24,3 +24,6 @@ node:
     - key: node.kubernetes.io/disk-pressure
       operator: Exists
       effect: NoSchedule
+    - key: nvidia.com/gpu.present
+      operator: Exists
+      effect: NoExecute
