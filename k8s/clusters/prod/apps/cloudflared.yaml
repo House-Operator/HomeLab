@@ -9,7 +9,7 @@ spec:
   project: homelab
   source:
     # Deployment + ConfigMap; the cloudflared-credentials SealedSecret is committed
-    # here too by the operator (see README.md). Remember to set REPLACE_TUNNEL_ID.
+    # here too by the operator (see README.md).
     repoURL: https://github.com/ogizhelev/HomeLab.git
     targetRevision: main
     path: k8s/infra/network/cloudflared

@@ -34,6 +34,8 @@ env:
 extraArgs:
   # Proxied (orange cloud) is REQUIRED for a tunnel CNAME to serve traffic.
   - --cloudflare-proxied
-  # Point every discovered hostname at the tunnel. SUBSTITUTE REPLACE_TUNNEL_ID
-  # with the migrated tunnel's UUID (same one used in cloudflared's config).
-  - --default-targets=REPLACE_TUNNEL_ID.cfargotunnel.com
+  # Force the tunnel CNAME as target even when the Gateway provides a local IP;
+  # without this flag external-dns would try to create a proxied A record for
+  # 10.10.4.60 which Cloudflare rejects (private IPs can't be proxied).
+  - --force-default-targets
+  - --default-targets=9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
