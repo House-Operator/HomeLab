@@ -1,6 +1,6 @@
-# Grafana, exposed via the shared Gateway -> cloudflared -> Cloudflare.
-# external-dns sees this HTTPRoute and auto-creates grafana.ogizhelev.com (proxied CNAME
-# to the tunnel).
+# Grafana — public via cloudflared + local via Pi-hole DNS.
+# external-dns (Cloudflare) sees grafana.ogizhelev.com → creates proxied CNAME to tunnel.
+# external-dns (Pi-hole) sees grafana.lan → creates A record 10.10.4.60 in Pi-hole.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -11,8 +11,12 @@ spec:
     - name: shared
       namespace: gateway
       sectionName: https
+    - name: shared
+      namespace: gateway
+      sectionName: lan
   hostnames:
     - grafana.ogizhelev.com
+    - grafana.lan
   rules:
     - matches:
         - path:

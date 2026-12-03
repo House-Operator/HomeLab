@@ -37,3 +37,10 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    - name: lan
+      protocol: HTTP
+      port: 80
+      hostname: "*.lan"
+      allowedRoutes:
+        namespaces:
+          from: All
