@@ -5,7 +5,7 @@ metadata:
   namespace: temp-network
 spec:
   endpoints:
-    # Direct A records (not proxied through Cloudflare)
+    # Direct A records — unproxied, bypass tunnel
     - dnsName: cams.ogizhelev.com
       recordTTL: 300
       recordType: A
@@ -14,3 +14,17 @@ spec:
       providerSpecific:
         - name: external-dns.alpha.kubernetes.io/cloudflare-proxied
           value: "false"
+    - dnsName: cctv.ogizhelev.com
+      recordTTL: 300
+      recordType: A
+      targets:
+        - 77.70.108.236
+      providerSpecific:
+        - name: external-dns.alpha.kubernetes.io/cloudflare-proxied
+          value: "false"
+    # Proxied CNAMEs → Cloudflare tunnel (cloudflared routes to LAN backend)
+    - dnsName: ogizhelev.com
+      recordTTL: 1
+      recordType: CNAME
+      targets:
+        - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
