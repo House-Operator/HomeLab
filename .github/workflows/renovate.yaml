@@ -21,17 +21,6 @@ jobs:
           private-key: ${{ secrets.K8S_HOMELAB_APP_PRIVATE_KEY }}
           repositories: HomeLab
 
-      - name: Verify token can access repo
-        run: |
-          echo "=== REST permissions ==="
-          gh api repos/${{ github.repository }} --jq '.permissions'
-          echo "=== GraphQL viewerPermission ==="
-          gh api graphql \
-            -f query='query { repository(owner: "ogizhelev", name: "HomeLab") { nameWithOwner viewerPermission } }' \
-            --jq '.'
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-
       - name: Renovate
         uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
         with:
