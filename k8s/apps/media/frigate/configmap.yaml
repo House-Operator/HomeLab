@@ -358,7 +358,7 @@ data:
     detectors:
       nvidia0:
         type: onnx
-        device: GPU
+        device: Tensorrt
 
     model:
       path: /config/model_cache/custom/yolov8n.onnx
