@@ -22,6 +22,28 @@ spec:
           operator: Exists
           effect: NoExecute
       runtimeClassName: nvidia
+      initContainers:
+        - name: model-downloader
+          image: curlimages/curl:latest
+          securityContext:
+            runAsUser: 0
+          command:
+            - sh
+            - -c
+            - |
+              MODEL_PATH=/config/model_cache/custom/yolov8n.onnx
+              if [ -f "$MODEL_PATH" ]; then
+                echo "Model already exists at $MODEL_PATH, skipping download."
+                exit 0
+              fi
+              mkdir -p /config/model_cache/custom
+              echo "Downloading yolov8n ONNX model..."
+              curl -fL -o "$MODEL_PATH" \
+                "https://github.com/ultralytics/assets/releases/latest/download/yolov8n.onnx"
+              echo "Downloaded $(du -sh $MODEL_PATH | cut -f1)"
+          volumeMounts:
+            - name: config
+              mountPath: /config
       containers:
         - name: frigate
           image: ghcr.io/blakeblackshear/frigate:0.18.3

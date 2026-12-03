@@ -362,11 +362,12 @@ data:
 
     model:
       path: /config/model_cache/custom/yolov8n.onnx
-      model_type: yolov8
+      model_type: yolo-generic
       width: 640
       height: 640
       input_tensor: nchw
       input_pixel_format: rgb
+      input_dtype: float
       labelmap_path: /labelmap/coco-80.txt
 
     face_recognition:
