@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: temp-network
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/ogizhelev/HomeLab.git
+    targetRevision: main
+    path: k8s/infra/network/temp-network
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: temp-network
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

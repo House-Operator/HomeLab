@@ -37,6 +37,21 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    # Separate listener for the apex domain — *.ogizhelev.com wildcards do not
+    # match ogizhelev.com itself in Gateway API hostname matching.
+    - name: https-apex
+      protocol: HTTPS
+      port: 443
+      hostname: "ogizhelev.com"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            group: ""
+            name: shared-gateway-apex-tls
+      allowedRoutes:
+        namespaces:
+          from: All
     - name: lan
       protocol: HTTP
       port: 80
