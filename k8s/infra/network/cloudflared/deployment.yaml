@@ -114,3 +114,7 @@ data:
       - service: https://cilium-gateway-shared.gateway.svc.cluster.local:443
         originRequest:
           noTLSVerify: true
+          # Cilium Gateway's TLS filter chain requires SNI matching *.ogizhelev.com.
+          # Without this, cloudflared sends the k8s service FQDN as SNI, which
+          # doesn't match and causes envoy to RST the TLS handshake.
+          originServerName: gateway.ogizhelev.com
