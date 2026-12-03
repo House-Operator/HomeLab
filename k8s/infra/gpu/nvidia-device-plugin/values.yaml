@@ -4,6 +4,7 @@
 runtimeClassName: nvidia
 
 image:
+  # renovate: depName=nvcr.io/nvidia/k8s-device-plugin
   tag: "v0.20.2@sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463"
 
 # Only schedule onto the GPU node (labeled by the Talos machine config).

@@ -3,6 +3,7 @@
 global:
   domain: argocd.lan
   image:
+    # renovate: depName=quay.io/argoproj/argocd
     tag: "v3.6.4@sha256:49f36ec5292e8009ef43e6404bdc123d59c0d52f992f9a6c9ec85e011a735121"
   # Keep all Argo CD components off the GPU node — that node is reserved for
   # GPU workloads (Frigate, Ollama). The GPU node carries the label
@@ -67,6 +68,7 @@ applicationSet:
 redis:
   enabled: true
   image:
+    # renovate: depName=docker.io/library/redis
     tag: "8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
   resources:
     requests:

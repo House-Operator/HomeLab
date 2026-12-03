@@ -24,23 +24,49 @@
   "helm-values": {
     managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
   },
-  // Custom managers for the tag@sha256 pin format used in values overrides.
-  // Renovate extracts the semver tag, looks up the latest release, and proposes
-  // a new tag+digest string. The depName/registryUrl annotations in each file
-  // tell Renovate which registry to query (add them to values files as needed).
+  // Three custom managers handle the SHA-pin formats used across values files.
+  // Each requires a # renovate: comment immediately before the pinned field.
+  //
+  // Format 1 — tag@sha256 (most charts):
+  //   # renovate: depName=registry/image
+  //   tag: "v1.2.3@sha256:abcdef..."
+  //
+  // Format 2 — digest: "sha256:hex" (cert-manager, node-exporter):
+  //   # renovate: depName=registry/image tag=v1.2.3
+  //   digest: "sha256:abcdef..."
+  //
+  // Format 3 — sha: "hex" or sha: "sha256:hex" (kube-prometheus-stack):
+  //   # renovate: depName=registry/image tag=v1.2.3
+  //   sha: "abcdef..."
   customManagers: [
     {
       customType: "regex",
-      description: "image.tag pins in Helm values (tag@sha256 format)",
+      description: "Format 1: tag@sha256 pins in Helm values",
       fileMatch: ["/k8s/.*values.*\\.yaml$"],
       matchStrings: [
-        // e.g.  tag: "v1.2.3@sha256:abcdef..."
-        '\\s+tag:\\s+"(?<currentValue>[^@"]+)@sha256:(?<currentDigest>[a-f0-9]+)"',
+        "# renovate: depName=(?<depName>[^\\n]+)\\n\\s+tag:\\s+\"(?<currentValue>[^@\"]+)@sha256:(?<currentDigest>[a-f0-9]+)\"",
       ],
-      // depName and registryUrl must be supplied via comments in the values file:
-      //   # renovate: depName=quay.io/argoproj/argocd registryUrl=https://quay.io
-      depNameTemplate: "{{#if depName}}{{{depName}}}{{/if}}",
-      registryUrlTemplate: "{{#if registryUrl}}{{{registryUrl}}}{{/if}}",
+      datasourceTemplate: "docker",
+      versioningTemplate: "docker",
+    },
+    {
+      customType: "regex",
+      description: "Format 2: digest-only pins in Helm values",
+      fileMatch: ["/k8s/.*values.*\\.yaml$"],
+      matchStrings: [
+        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+digest:\\s+\"sha256:(?<currentDigest>[a-f0-9]+)\"",
+      ],
+      datasourceTemplate: "docker",
+      versioningTemplate: "docker",
+    },
+    {
+      customType: "regex",
+      description: "Format 3: sha-only pins in Helm values (kube-prometheus-stack)",
+      fileMatch: ["/k8s/.*values.*\\.yaml$"],
+      matchStrings: [
+        // Handles both "hexonly" and "sha256:hexonly" in the sha field.
+        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+sha:\\s+\"(?:sha256:)?(?<currentDigest>[a-f0-9]+)\"",
+      ],
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
     },
@@ -58,7 +84,7 @@
       groupName: "helm images",
       commitMessageTopic: "image {{depName}}",
     },
-    // Container image tag+digest pins (custom regex manager).
+    // Container image SHA pins (all three custom regex managers).
     {
       matchManagers: ["custom.regex"],
       groupName: "helm image pins",
