@@ -18,7 +18,8 @@ spec:
         releaseName: lpr
         valuesObject:
           fullnameOverride: lpr
-          image: {}
+          image:
+            digest: "sha256:c245efa91550e2c74dcb0d43d06ddeb3fbabdc61b2065d9c38b5daff4296feec"
           topology: monolith
           httpRoute:
             enabled: true
