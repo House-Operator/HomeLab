@@ -10,7 +10,7 @@ image:
 
 # upsert-only: never deletes DNS (safe on a shared real zone). Switch to "sync"
 # for automatic cleanup once you trust the domainFilter.
-policy: upsert-only
+policy: sync
 
 registry: txt
 txtOwnerId: homelab-prod
