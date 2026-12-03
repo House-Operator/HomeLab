@@ -20,7 +20,50 @@
   terraform: {
     managerFilePatterns: ["/\\.tofu$/"],
   },
+  // Scan Helm values overrides for image tag updates.
+  "helm-values": {
+    managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
+  },
+  // Custom managers for the tag@sha256 pin format used in values overrides.
+  // Renovate extracts the semver tag, looks up the latest release, and proposes
+  // a new tag+digest string. The depName/registryUrl annotations in each file
+  // tell Renovate which registry to query (add them to values files as needed).
+  customManagers: [
+    {
+      customType: "regex",
+      description: "image.tag pins in Helm values (tag@sha256 format)",
+      fileMatch: ["/k8s/.*values.*\\.yaml$"],
+      matchStrings: [
+        // e.g.  tag: "v1.2.3@sha256:abcdef..."
+        '\\s+tag:\\s+"(?<currentValue>[^@"]+)@sha256:(?<currentDigest>[a-f0-9]+)"',
+      ],
+      // depName and registryUrl must be supplied via comments in the values file:
+      //   # renovate: depName=quay.io/argoproj/argocd registryUrl=https://quay.io
+      depNameTemplate: "{{#if depName}}{{{depName}}}{{/if}}",
+      registryUrlTemplate: "{{#if registryUrl}}{{{registryUrl}}}{{/if}}",
+      datasourceTemplate: "docker",
+      versioningTemplate: "docker",
+    },
+  ],
   packageRules: [
+    // Helm chart versions updated via ArgoCD Application targetRevision.
+    {
+      matchManagers: ["argocd"],
+      groupName: "helm charts",
+      commitMessageTopic: "helm chart {{depName}}",
+    },
+    // Container image updates from values.yaml (helm-values manager).
+    {
+      matchManagers: ["helm-values"],
+      groupName: "helm images",
+      commitMessageTopic: "image {{depName}}",
+    },
+    // Container image tag+digest pins (custom regex manager).
+    {
+      matchManagers: ["custom.regex"],
+      groupName: "helm image pins",
+      commitMessageTopic: "image {{depName}}",
+    },
     {
       matchManagers: ["terraform"],
       groupName: "opentofu providers",
