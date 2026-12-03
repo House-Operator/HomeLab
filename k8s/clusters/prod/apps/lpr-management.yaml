@@ -12,14 +12,13 @@ spec:
       targetRevision: main
       path: k8s/apps/lpr-management
     - repoURL: https://github.com/ogizhelev/FrigateLPRManagement.v2.git
-      targetRevision: v0.0.5
+      targetRevision: v0.0.6
       path: charts/frigate-lpr
       helm:
         releaseName: lpr
         valuesObject:
           fullnameOverride: lpr
-          image:
-            digest: "sha256:d118f9415e1c3d46b1ccc6340b44a8acf526e74d84dd4b1ee0d82359fd921fe5"
+          image: {}
           topology: monolith
           httpRoute:
             enabled: true
