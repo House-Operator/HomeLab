@@ -26,4 +26,3 @@ jobs:
           token: ${{ steps.token.outputs.token }}
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
-          LOG_LEVEL: debug
