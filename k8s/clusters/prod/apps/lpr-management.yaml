@@ -30,7 +30,7 @@ spec:
                 sectionName: https
             annotations:
               monitoring.homelab.io/enabled: "true"
-              monitoring.homelab.io/path: /health
+              monitoring.homelab.io/path: /health/status
               monitoring.homelab.io/alert-contacts: "8307662"
           secrets:
             create: false
