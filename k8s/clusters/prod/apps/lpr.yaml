@@ -36,8 +36,12 @@ spec:
             existingSecret: lpr-secrets
           postgresql:
             enabled: false
+          externalDatabase:
+            host: lpr-postgresql
           redis:
             enabled: false
+          externalRedis:
+            host: lpr-redis-master
           app:
             adminEmail: admin@lpr.ogizhelev.com
           serviceMonitor:
