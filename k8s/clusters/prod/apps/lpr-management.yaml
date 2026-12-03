@@ -24,18 +24,14 @@ spec:
           httpRoute:
             enabled: true
             hostname: lpr.ogizhelev.com
-            extraHostnames:
-              - lpr.lan
             parentRefs:
               - name: shared
                 namespace: gateway
                 sectionName: https
-              - name: shared
-                namespace: gateway
-                sectionName: lan
             annotations:
               monitoring.homelab.io/enabled: "true"
               monitoring.homelab.io/path: /health
+              monitoring.homelab.io/alert-contacts: "8307662"
           secrets:
             create: false
             existingSecret: lpr-secrets
