@@ -1,0 +1,7 @@
+# uptimerobot-operator — chart ghcr.io/darkcitylab/charts/uptimerobot-operator 0.3.2.
+# API key comes from the SealedSecret in this directory (uptimerobot-api-key).
+uptimerobot:
+  apiKeySecretName: uptimerobot-api-key
+  apiKeyKey: apiKey
+  # UptimeRobot Free plan allows 10 req/min; bump for paid plans.
+  rateLimitPerMinute: 10

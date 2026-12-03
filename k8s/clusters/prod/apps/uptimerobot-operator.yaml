@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: uptimerobot-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: homelab
+  sources:
+    # OCI Helm chart. If Argo rejects it, register the repo once with
+    # `argocd repo add ghcr.io/darkcitylab/charts --type helm --enable-oci`.
+    - repoURL: ghcr.io/darkcitylab/charts
+      chart: uptimerobot-operator
+      targetRevision: 0.3.2
+      helm:
+        valueFiles:
+          - $values/k8s/infra/controllers/uptimerobot-operator/values.yaml
+    - repoURL: https://github.com/ogizhelev/HomeLab.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: uptimerobot-operator
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
