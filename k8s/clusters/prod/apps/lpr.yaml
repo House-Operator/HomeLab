@@ -44,6 +44,8 @@ spec:
             adminEmail: admin@lpr.ogizhelev.com
           serviceMonitor:
             enabled: true
+          migrations:
+            runInHook: false
           persistence:
             storageClass: ""
   destination:
