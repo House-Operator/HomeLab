@@ -21,16 +21,16 @@ spec:
       recordType: CNAME
       targets:
         - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
-    - dnsName: cf4.ogizhelev.com
-      recordTTL: 1
-      recordType: CNAME
-      targets:
-        - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
-    - dnsName: tv.ogizhelev.com
-      recordTTL: 1
-      recordType: CNAME
-      targets:
-        - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
+    # - dnsName: cf4.ogizhelev.com
+    #   recordTTL: 1
+    #   recordType: CNAME
+    #   targets:
+    #     - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
+    # - dnsName: tv.ogizhelev.com
+    #   recordTTL: 1
+    #   recordType: CNAME
+    #   targets:
+    #     - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
 
     # ── Proxied CNAMEs → cf6 tunnel ────────────────────────────────────────────
     - dnsName: cctv.ogizhelev.com
@@ -38,21 +38,21 @@ spec:
       recordType: CNAME
       targets:
         - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
-    - dnsName: cf6.ogizhelev.com
-      recordTTL: 1
-      recordType: CNAME
-      targets:
-        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
-    - dnsName: jellyfin.ogizhelev.com
-      recordTTL: 1
-      recordType: CNAME
-      targets:
-        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
-    - dnsName: j.ogizhelev.com
-      recordTTL: 1
-      recordType: CNAME
-      targets:
-        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+    # - dnsName: cf6.ogizhelev.com
+    #   recordTTL: 1
+    #   recordType: CNAME
+    #   targets:
+    #     - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+    # - dnsName: jellyfin.ogizhelev.com
+    #   recordTTL: 1
+    #   recordType: CNAME
+    #   targets:
+    #     - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+    # - dnsName: j.ogizhelev.com
+    #   recordTTL: 1
+    #   recordType: CNAME
+    #   targets:
+    #     - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
 
     # ── Unproxied CNAMEs ───────────────────────────────────────────────────────
     - dnsName: sig1._domainkey.ogizhelev.com
