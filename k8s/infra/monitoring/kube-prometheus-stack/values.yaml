@@ -3,10 +3,32 @@
 crds:
   enabled: true
 
+prometheusOperator:
+  image:
+    sha: "7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29"
+  prometheusConfigReloader:
+    image:
+      sha: "cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+  admissionWebhooks:
+    deployment:
+      image:
+        sha: "1445e32820a3776de17f2165d56a0febfc43c79326ba535db98727a33dbbcd47"
+    patch:
+      image:
+        sha: "8009b04f9873f7279b5adee37fdd03b6a9aa7b6751d4f69fde2683010e41cd1f"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
 prometheus:
   service:
     type: ClusterIP
   prometheusSpec:
+    image:
+      sha: "9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
     retention: 15d
     retentionSize: "18GiB"
     scrapeInterval: 30s
@@ -37,6 +59,19 @@ alertmanager:
 
 grafana:
   enabled: true
+  image:
+    sha: "d9425e704fa9dff189966b827fbc9b63befc5b443999c7b82193f1b1a73c74f7"
+  sidecar:
+    image:
+      sha: "52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880"
+    dashboards:
+      enabled: true
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+  initChownData:
+    image:
+      sha: "a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
   service:
     type: ClusterIP
   # Admin creds come from a Sealed Secret (see manifests/README.md) — never hardcoded.
@@ -56,32 +91,24 @@ grafana:
       memory: 256Mi
     limits:
       memory: 1Gi
-  sidecar:
-    dashboards:
-      enabled: true
-      searchNamespace: ALL
-    datasources:
-      enabled: true
 
 kubeStateMetrics:
   enabled: true
+kube-state-metrics:
+  image:
+    sha: "sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b"
+
 nodeExporter:
   enabled: true
 prometheus-node-exporter:
+  image:
+    digest: "sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7"
   resources:
     requests:
       cpu: 20m
       memory: 32Mi
     limits:
       memory: 64Mi
-
-prometheusOperator:
-  resources:
-    requests:
-      cpu: 50m
-      memory: 128Mi
-    limits:
-      memory: 256Mi
 
 # Cluster is Cilium kube-proxy-less — don't scrape a non-existent kube-proxy.
 kubeProxy:

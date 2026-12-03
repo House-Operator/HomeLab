@@ -4,6 +4,9 @@
 #   kubeseal --controller-name sealed-secrets-controller --controller-namespace kube-system
 fullnameOverride: sealed-secrets-controller
 
+image:
+  tag: "0.41.2@sha256:e63ec6ec2b12a471bf781081bd370a93ca7b7b3999e5b9243341379aeb801d0b"
+
 resources:
   requests:
     cpu: 50m

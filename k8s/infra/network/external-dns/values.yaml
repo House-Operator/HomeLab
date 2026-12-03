@@ -4,6 +4,9 @@
 provider:
   name: cloudflare
 
+image:
+  tag: "v0.24.0@sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9"
+
 # upsert-only: never deletes DNS (safe on a shared real zone). Switch to "sync"
 # for automatic cleanup once you trust the domainFilter.
 policy: upsert-only
