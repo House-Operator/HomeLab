@@ -23,6 +23,9 @@ configs:
   # cascade-delete every Application in the cluster.
   crds:
     keep: true
+  secret:
+    argocdServerAdminPassword: "$2b$10$iLag8.jGLraLpc9LAQRXqu91dn0ug6QYecL8uFgUzDKdxx5XB451i"
+    argocdServerAdminPasswordMtime: "2026-12-03T00:00:00Z"
 
 controller:
   replicas: 1
