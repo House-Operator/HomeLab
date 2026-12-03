@@ -100,8 +100,8 @@ spec:
           persistentVolumeClaim:
             claimName: frigate-config
         - name: config-yaml
-          configMap:
-            name: frigate-config
+          secret:
+            secretName: frigate-config
         - name: media
           persistentVolumeClaim:
             claimName: frigate-media
