@@ -22,7 +22,6 @@ domainFilters:
 sources:
   - gateway-httproute
   - gateway-grpcroute
-  - crd
 
 logLevel: info
 interval: 1m

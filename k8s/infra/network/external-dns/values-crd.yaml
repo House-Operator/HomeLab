@@ -1,0 +1,36 @@
+# external-dns (Cloudflare, CRD source) — same chart, separate deployment.
+# Watches DNSEndpoint CRDs only. No --force-default-targets so explicit
+# targets in DNSEndpoint are used as-is (A records, direct CNAMEs, etc.).
+# --cloudflare-proxied still defaults records to proxied; individual entries
+# override with providerSpecific cloudflare-proxied=false where needed.
+provider:
+  name: cloudflare
+
+image:
+  # renovate: depName=registry.k8s.io/external-dns/external-dns
+  tag: "v0.24.0@sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9"
+
+policy: sync
+
+registry: txt
+txtOwnerId: homelab-prod
+
+domainFilters:
+  - ogizhelev.com
+
+sources:
+  - crd
+
+logLevel: info
+interval: 1m
+triggerLoopOnEvent: true
+
+env:
+  - name: CF_API_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: cloudflare-api-token
+        key: cloudflare_api_token
+
+extraArgs:
+  - --cloudflare-proxied
