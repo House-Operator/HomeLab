@@ -118,5 +118,14 @@
       matchPackageNames: ["ghcr.io/sergelogvinov/proxmox-csi-plugin"],
       enabled: false,
     },
+    // Custom regex Format 1 (tag: "version@sha256:digest") already captures both version
+    // and digest in one match — the version-bump update handles both together. A separate
+    // pinDigest update targets the same replaceString and runs first, then the version
+    // bump can't find the original text → collision. Disable the redundant pinDigest.
+    {
+      matchManagers: ["custom.regex"],
+      matchUpdateTypes: ["pinDigest"],
+      enabled: false,
+    },
   ],
 }
