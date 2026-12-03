@@ -107,11 +107,10 @@ data:
     metrics: 0.0.0.0:2000
     no-autoupdate: true
     protocol: quic
-    # Catch-all: forward every hostname Cloudflare routes down this tunnel to the
-    # Cilium shared Gateway. Per-hostname DNS is created by external-dns, so there
-    # are NO static per-hostname rules here. Host header is preserved for routing.
+    # Single catch-all rule: forward every hostname Cloudflare routes down this
+    # tunnel to the Cilium shared Gateway. Per-hostname DNS is created by
+    # external-dns, so there are NO static per-hostname rules here.
     ingress:
       - service: https://cilium-gateway-shared.gateway.svc.cluster.local:443
         originRequest:
           noTLSVerify: true
-      - service: http_status:404
