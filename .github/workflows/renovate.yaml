@@ -35,3 +35,4 @@ jobs:
           RENOVATE_HOST_RULES: >-
             [{"matchHost":"ghcr.io","hostType":"docker","token":"${{ steps.token.outputs.token }}"}]
           RENOVATE_FORCE: ${{ inputs.bypass_schedule && '{"schedule":[]}' || '{}' }}
+          LOG_LEVEL: debug
