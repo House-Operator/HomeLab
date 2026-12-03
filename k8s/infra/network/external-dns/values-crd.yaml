@@ -13,7 +13,7 @@ image:
 policy: sync
 
 registry: txt
-txtOwnerId: homelab-prod
+txtOwnerId: homelab-prod-crd
 
 domainFilters:
   - ogizhelev.com
