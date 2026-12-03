@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: uptimerobot-operator-config
+  namespace: argocd
+  annotations:
+    # Secret must land before the operator chart tries to reference it.
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/ogizhelev/HomeLab.git
+    targetRevision: main
+    path: k8s/infra/controllers/uptimerobot-operator
+    directory:
+      # values.yaml is a Helm values file, not a Kubernetes manifest — skip it.
+      exclude: 'values.yaml'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: uptimerobot-operator
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
