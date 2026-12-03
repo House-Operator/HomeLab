@@ -107,14 +107,16 @@ data:
     metrics: 0.0.0.0:2000
     no-autoupdate: true
     protocol: quic
-    # Single catch-all rule: forward every hostname Cloudflare routes down this
-    # tunnel to the Cilium shared Gateway. Per-hostname DNS is created by
-    # external-dns, so there are NO static per-hostname rules here.
+    # Specific rules first; catch-all last.
+    # ogizhelev.com is served by a standalone service at 10.10.4.5 (VLAN 4),
+    # not by the k8s Gateway — keep routing there directly.
     ingress:
+      - hostname: ogizhelev.com
+        service: http://10.10.4.5
+      # Everything else goes to the Cilium shared Gateway (k8s services).
+      # originServerName overrides the TLS SNI cloudflared sends so that envoy's
+      # filter chain (server_names: ['*.ogizhelev.com']) matches correctly.
       - service: https://cilium-gateway-shared.gateway.svc.cluster.local:443
         originRequest:
           noTLSVerify: true
-          # Cilium Gateway's TLS filter chain requires SNI matching *.ogizhelev.com.
-          # Without this, cloudflared sends the k8s service FQDN as SNI, which
-          # doesn't match and causes envoy to RST the TLS handshake.
           originServerName: gateway.ogizhelev.com
