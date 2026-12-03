@@ -20,6 +20,18 @@ configs:
   params:
     # TLS terminates at the shared Gateway later; run the server in HTTP mode.
     server.insecure: true
+  cm:
+    # ArgoCD excludes both Endpoints and EndpointSlice by default to avoid
+    # noise from Kubernetes-managed resources. Keep Endpoints excluded (the
+    # controller auto-creates them for every Service with a selector) but
+    # allow EndpointSlice so manually-created slices for external IPs are managed.
+    resource.exclusions: |
+      - apiGroups:
+        - ""
+        kinds:
+        - Endpoints
+        clusters:
+        - "*"
   # Keep the Application/AppProject CRDs on uninstall so a self-sync can never
   # cascade-delete every Application in the cluster.
   crds:
