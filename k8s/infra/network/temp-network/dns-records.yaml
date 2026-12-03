@@ -5,7 +5,7 @@ metadata:
   namespace: temp-network
 spec:
   endpoints:
-    # Direct A records — unproxied, bypass tunnel
+    # ── A Records ──────────────────────────────────────────────────────────────
     - dnsName: cams.ogizhelev.com
       recordTTL: 300
       recordType: A
@@ -14,17 +14,86 @@ spec:
       providerSpecific:
         - name: external-dns.alpha.kubernetes.io/cloudflare-proxied
           value: "false"
-    - dnsName: cctv.ogizhelev.com
-      recordTTL: 300
-      recordType: A
-      targets:
-        - 77.70.108.236
-      providerSpecific:
-        - name: external-dns.alpha.kubernetes.io/cloudflare-proxied
-          value: "false"
-    # Proxied CNAMEs → Cloudflare tunnel (cloudflared routes to LAN backend)
+
+    # ── Proxied CNAMEs → cf4 tunnel ────────────────────────────────────────────
     - dnsName: ogizhelev.com
       recordTTL: 1
       recordType: CNAME
       targets:
         - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
+    - dnsName: cf4.ogizhelev.com
+      recordTTL: 1
+      recordType: CNAME
+      targets:
+        - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
+    - dnsName: tv.ogizhelev.com
+      recordTTL: 1
+      recordType: CNAME
+      targets:
+        - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
+
+    # ── Proxied CNAMEs → cf6 tunnel ────────────────────────────────────────────
+    - dnsName: cctv.ogizhelev.com
+      recordTTL: 1
+      recordType: CNAME
+      targets:
+        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+    - dnsName: cf6.ogizhelev.com
+      recordTTL: 1
+      recordType: CNAME
+      targets:
+        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+    - dnsName: jellyfin.ogizhelev.com
+      recordTTL: 1
+      recordType: CNAME
+      targets:
+        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+    - dnsName: j.ogizhelev.com
+      recordTTL: 1
+      recordType: CNAME
+      targets:
+        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+
+    # ── Unproxied CNAMEs ───────────────────────────────────────────────────────
+    - dnsName: sig1._domainkey.ogizhelev.com
+      recordTTL: 3600
+      recordType: CNAME
+      targets:
+        - sig1.dkim.ogizhelev.com.at.icloudmailadmin.com
+      providerSpecific:
+        - name: external-dns.alpha.kubernetes.io/cloudflare-proxied
+          value: "false"
+    - dnsName: vpn.ogizhelev.com
+      recordTTL: 300
+      recordType: CNAME
+      targets:
+        - hjq0athsejg.sn.mynetname.net
+      providerSpecific:
+        - name: external-dns.alpha.kubernetes.io/cloudflare-proxied
+          value: "false"
+
+    # ── MX Records ─────────────────────────────────────────────────────────────
+    - dnsName: ogizhelev.com
+      recordTTL: 1
+      recordType: MX
+      targets:
+        - "77 route1.mx.cloudflare.net"
+        - "96 route3.mx.cloudflare.net"
+        - "99 route2.mx.cloudflare.net"
+
+    # ── TXT Records ────────────────────────────────────────────────────────────
+    - dnsName: ogizhelev.com
+      recordTTL: 1
+      recordType: TXT
+      targets:
+        - "v=spf1 include:_spf.mx.cloudflare.net ~all"
+    - dnsName: _dmarc.ogizhelev.com
+      recordTTL: 1
+      recordType: TXT
+      targets:
+        - "v=DMARC1; p=none; rua=mailto:a6abb9adf8324e92bb0b779dbb4faec7@dmarc-reports.cloudflare.net,mailto:ogizhelev@gmail.com"
+    - dnsName: cf2024-1._domainkey.ogizhelev.com
+      recordTTL: 3600
+      recordType: TXT
+      targets:
+        - "v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiweykoi+o48IOGuP7GR3X0MOExCUDY/BCRHoWBnh3rChl7WhdyCxW3jgq1daEjPPqoi7sJvdg5hEQVsgVRQP4DcnQDVjGMbASQtrY4WmB1VebF+RPJB2ECPsEDTpeiI5ZyUAwJaVX7r6bznU67g7LvFq35yIo4sdlmtZGV+i0H4cpYH9+3JJ78km4KXwaf9xUJCWF6nxeD+qG6Fyruw1Qlbds2r85U9dkNDVAS3gioCvELryh1TxKGiVTkg4wqHTyHfWsp7KD3WQHYJn0RyfJJu6YEmL77zonn7p2SRMvTMP3ZEXibnC9gz3nnhR6wcYL8Q7zXypKTMD58bTixDSJwIDAQAB"
