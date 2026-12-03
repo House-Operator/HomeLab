@@ -107,7 +107,7 @@ data "talos_cluster_health" "this" {
 
   depends_on = [talos_machine_bootstrap.this]
 
-  timeouts {
+  timeouts = {
     read = "20m"
   }
 }
