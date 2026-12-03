@@ -18,7 +18,7 @@ prometheusOperator:
         sha: "1445e32820a3776de17f2165d56a0febfc43c79326ba535db98727a33dbbcd47"
     patch:
       image:
-        # image: registry.k8s.io/ingress-nginx/kube-webhook-certgen — add tag= once verified
+        # renovate: depName=ghcr.io/jkroepke/kube-webhook-certgen tag=1.11.1
         sha: "8009b04f9873f7279b5adee37fdd03b6a9aa7b6751d4f69fde2683010e41cd1f"
   resources:
     requests:
@@ -32,7 +32,7 @@ prometheus:
     type: ClusterIP
   prometheusSpec:
     image:
-      # image: quay.io/prometheus/prometheus — add tag= once verified
+      # renovate: depName=quay.io/prometheus/prometheus tag=v3.16.0-distroless
       sha: "9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba"
     retention: 15d
     retentionSize: "18GiB"
