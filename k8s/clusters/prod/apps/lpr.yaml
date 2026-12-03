@@ -14,7 +14,7 @@ spec:
       path: k8s/apps/lpr
     # Helm chart from public FrigateLPRManagement.v2 repo
     - repoURL: https://github.com/ogizhelev/FrigateLPRManagement.v2.git
-      targetRevision: v0.0.3
+      targetRevision: v0.0.4
       path: charts/frigate-lpr
       helm:
         releaseName: lpr
