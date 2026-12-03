@@ -33,3 +33,4 @@ jobs:
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_FORCE: ${{ inputs.bypass_schedule && '{"schedule":[]}' || '{}' }}
+          LOG_LEVEL: debug
