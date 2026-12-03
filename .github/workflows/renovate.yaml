@@ -1,7 +1,12 @@
 name: Renovate
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      bypass_schedule:
+        description: "Open all pending PRs immediately (ignore schedule)"
+        type: boolean
+        default: false
   schedule:
     # Run every 6 hours; offset to avoid peak times.
     - cron: "17 */6 * * *"
@@ -29,3 +34,4 @@ jobs:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_HOST_RULES: >-
             [{"matchHost":"ghcr.io","hostType":"docker","token":"${{ steps.token.outputs.token }}"}]
+          RENOVATE_FORCE: ${{ inputs.bypass_schedule && '{"schedule":[]}' || '{}' }}
