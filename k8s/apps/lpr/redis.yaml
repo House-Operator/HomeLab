@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lpr-redis-master
+  namespace: lpr
+spec:
+  ports:
+    - port: 6379
+      targetPort: 6379
+  selector:
+    app: lpr-redis
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: lpr-redis-master
+  namespace: lpr
+spec:
+  serviceName: lpr-redis-master
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lpr-redis
+  template:
+    metadata:
+      labels:
+        app: lpr-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:8-alpine
+          command:
+            - /bin/sh
+            - -c
+            - redis-server --requirepass "$REDIS_PASSWORD"
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lpr-secrets
+                  key: redis-password
+          ports:
+            - containerPort: 6379
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

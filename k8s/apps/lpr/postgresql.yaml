@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lpr-postgresql
+  namespace: lpr
+spec:
+  ports:
+    - port: 5432
+      targetPort: 5432
+  selector:
+    app: lpr-postgresql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: lpr-postgresql
+  namespace: lpr
+spec:
+  serviceName: lpr-postgresql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lpr-postgresql
+  template:
+    metadata:
+      labels:
+        app: lpr-postgresql
+    spec:
+      containers:
+        - name: postgresql
+          image: postgres:17-alpine
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lpr-secrets
+                  key: postgresql-password
+            - name: POSTGRES_USER
+              value: lpr
+            - name: POSTGRES_DB
+              value: frigate_lpr
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

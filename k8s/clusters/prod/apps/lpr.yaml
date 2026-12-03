@@ -19,12 +19,6 @@ spec:
       helm:
         releaseName: lpr
         valuesObject:
-          global:
-            imageRegistry: ghcr.io
-            security:
-              allowInsecureImages: true
-            imagePullSecrets:
-              - lpr-ghcr-pull
           imagePullSecrets:
             - name: lpr-ghcr-pull
           image:
@@ -41,15 +35,9 @@ spec:
             create: false
             existingSecret: lpr-secrets
           postgresql:
-            enabled: true
-            auth:
-              existingSecret: lpr-secrets
-              secretKeys:
-                userPasswordKey: postgresql-password
+            enabled: false
           redis:
-            enabled: true
-            auth:
-              existingSecret: lpr-secrets
+            enabled: false
           app:
             adminEmail: admin@lpr.ogizhelev.com
           serviceMonitor:
