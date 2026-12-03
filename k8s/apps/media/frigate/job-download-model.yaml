@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: frigate-download-model
+  namespace: frigate
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      tolerations:
+        - key: nvidia.com/gpu.present
+          operator: Exists
+          effect: NoExecute
+      securityContext:
+        runAsUser: 0
+      containers:
+        - name: downloader
+          image: curlimages/curl:latest
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /config/model_cache/custom
+              echo "Downloading yolov8n ONNX model..."
+              curl -fL -o /config/model_cache/custom/yolov8n.onnx \
+                "https://github.com/ultralytics/assets/releases/latest/download/yolov8n.onnx"
+              echo "Done. File size:"
+              ls -lh /config/model_cache/custom/yolov8n.onnx
+          volumeMounts:
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: frigate-config
