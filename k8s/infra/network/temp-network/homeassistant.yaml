@@ -32,7 +32,7 @@ spec:
   parentRefs:
     - name: shared
       namespace: gateway
-      sectionName: https
+      sectionName: https-apex
   hostnames:
     - ogizhelev.com
   rules:
