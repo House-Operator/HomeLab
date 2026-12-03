@@ -1,7 +1,7 @@
 # Argo CD — chart argo/argo-cd 10.20.4 (appVersion v3.6.4). Single-instance homelab.
 # Validated: helm template + kubeconform 42 valid / 0 invalid.
 global:
-  domain: argocd.local
+  domain: argocd.lan
   # Keep all Argo CD components off the GPU node — that node is reserved for
   # GPU workloads (Frigate, Ollama). The GPU node carries the label
   # nvidia.com/gpu.present=true set by its Talos KubeNodeConfig document.
