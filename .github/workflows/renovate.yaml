@@ -27,3 +27,5 @@ jobs:
           token: ${{ steps.token.outputs.token }}
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_HOST_RULES: >-
+            [{"matchHost":"ghcr.io","hostType":"docker","token":"${{ steps.token.outputs.token }}"}]
