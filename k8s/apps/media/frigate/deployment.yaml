@@ -24,7 +24,7 @@ spec:
       runtimeClassName: nvidia
       initContainers:
         - name: model-downloader
-          image: curlimages/curl:latest
+          image: curlimages/curl:latest@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
           securityContext:
             runAsUser: 0
           command:
@@ -46,7 +46,7 @@ spec:
               mountPath: /config
       containers:
         - name: frigate
-          image: ghcr.io/blakeblackshear/frigate:stable-tensorrt
+          image: ghcr.io/blakeblackshear/frigate:stable-tensorrt@sha256:e1576bbceb8bfd4f954a9f67190bb350f99ff2398a1db75fb8b5241d31f3fd9b
           envFrom:
             - secretRef:
                 name: frigate-credentials
