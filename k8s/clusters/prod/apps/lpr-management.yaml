@@ -35,6 +35,7 @@ spec:
                 sectionName: lan
             annotations:
               monitoring.homelab.io/enabled: "true"
+              monitoring.homelab.io/monitor-name: "lpr"
               monitoring.homelab.io/path: /health/status
               monitoring.homelab.io/alert-contacts: "8307662"
           secrets:
