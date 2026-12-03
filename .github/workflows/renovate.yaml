@@ -21,6 +21,6 @@ jobs:
           private-key: ${{ secrets.K8S_HOMELAB_APP_PRIVATE_KEY }}
 
       - name: Renovate
-        uses: renovatebot/github-action@v48
+        uses: renovatebot/github-action@v48.0.1
         with:
           token: ${{ steps.token.outputs.token }}
