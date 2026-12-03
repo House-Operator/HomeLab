@@ -105,7 +105,9 @@ data "talos_cluster_health" "this" {
   # gate on Talos/etcd health here, not Kubernetes node readiness.
   skip_kubernetes_checks = true
 
-  depends_on = [talos_machine_bootstrap.this]
+  # Deferred until after all machine configs are applied so the health check
+  # uses IPs that actually exist on the network.
+  depends_on = [talos_machine_bootstrap.this, talos_machine_configuration_apply.this]
 
   timeouts = {
     read = "20m"
