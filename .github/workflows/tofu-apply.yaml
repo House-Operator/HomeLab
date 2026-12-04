@@ -1,18 +1,18 @@
 name: tofu-apply
 
-# Applies infra changes after they merge to main. Gated by the `prod` GitHub
-# Environment — add required reviewers there so every apply needs a human OK.
-# Also runnable on demand via the Actions tab (workflow_dispatch).
+# Applies infra changes. Manual-only (see trigger note). Secrets come from Vault
+# via OIDC (no GitHub secrets). State uses the local backend on the runner and is
+# mirrored to Cloudflare R2: restored from R2 if the local copy is missing, and
+# uploaded back to R2 after a successful apply.
 
 on:
   # Manual-only: apply never runs automatically on push. The GitHub `prod`
   # environment can't enforce required reviewers on this repo's plan, so an
   # ungated push trigger would mean `tofu apply -auto-approve` on every merge.
-  # Trigger deliberately from the Actions tab (or `gh workflow run tofu-apply`)
-  # after reviewing the plan.
   workflow_dispatch: {}
 
 permissions:
+  id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
 
 concurrency:
@@ -21,20 +21,29 @@ concurrency:
 
 env:
   TF_IN_AUTOMATION: "true"
-  TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
-  TF_VAR_tf_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
   TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
-  PROXMOX_HOST: ${{ secrets.PROXMOX_HOST }}
 
 jobs:
   apply:
     runs-on: [self-hosted, homelab]
-    environment: prod # protect this environment with required reviewers
     defaults:
       run:
         working-directory: tofu/clusters/prod
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch secrets from Vault
+        uses: ./.github/actions/vault-secrets
+        with:
+          secrets: |
+            house-operator/data/proxmox api_token         | TF_VAR_proxmox_api_token
+            house-operator/data/proxmox host              | PROXMOX_HOST
+            house-operator/data/proxmox ssh_private_key   | PROXMOX_SSH_PRIVATE_KEY
+            house-operator/data/tofu    state_passphrase  | TF_VAR_tf_state_passphrase
+            house-operator/data/r2      account_id        | R2_ACCOUNT_ID
+            house-operator/data/r2      bucket            | R2_BUCKET
+            house-operator/data/r2      access_key_id     | R2_ACCESS_KEY_ID
+            house-operator/data/r2      secret_access_key | R2_SECRET_ACCESS_KEY
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -44,10 +53,31 @@ jobs:
       - name: Start SSH agent (bpg needs SSH to the PVE node)
         uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
-          ssh-private-key: ${{ secrets.PROXMOX_SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ env.PROXMOX_SSH_PRIVATE_KEY }}
 
       - name: Trust the PVE host key
         run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Restore state from R2 if local copy missing
+        working-directory: .
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_REGION: auto
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ env.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
+            echo "Local state missing — attempting restore from R2..."
+            mkdir -p "${TF_STATE_DIR}"
+            rclone copyto "r2:${R2_BUCKET}/prod.tfstate" "${TF_STATE_DIR}/prod.tfstate" \
+              && echo "Restored state from R2." \
+              || echo "No R2 copy found (first run?) — continuing with empty state."
+          else
+            echo "Local state present — skipping R2 restore."
+          fi
 
       - name: Init
         run: tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate"
@@ -55,7 +85,21 @@ jobs:
       - name: Apply
         run: |
           set -o pipefail
-          # Redact every IPv4 address so no node/VIP/subnet IPs land in the CI log
-          # (-u keeps the stream line-buffered so logs stay live).
+          # Redact every IPv4 address so no node/VIP/subnet IPs land in the CI log.
           tofu apply -input=false -no-color -auto-approve 2>&1 \
             | sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g'
+
+      - name: Back up state to R2
+        if: success()
+        working-directory: .
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_REGION: auto
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ env.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          rclone copyto "${TF_STATE_DIR}/prod.tfstate" "r2:${R2_BUCKET}/prod.tfstate"
+          echo "Uploaded encrypted state to r2:${R2_BUCKET}/prod.tfstate"

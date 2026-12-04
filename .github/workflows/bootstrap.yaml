@@ -17,6 +17,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
+  id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
 
 # Serialize against tofu plan/apply so nobody reads state mid-write.
@@ -26,21 +27,49 @@ concurrency:
 
 env:
   TF_IN_AUTOMATION: "true"
-  TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
-  TF_VAR_tf_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
   TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
 
 jobs:
   bootstrap:
     runs-on: [self-hosted, homelab]
-    environment: prod # gated by the same reviewers as apply
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch secrets from Vault
+        uses: ./.github/actions/vault-secrets
+        with:
+          secrets: |
+            house-operator/data/proxmox api_token         | TF_VAR_proxmox_api_token
+            house-operator/data/tofu    state_passphrase  | TF_VAR_tf_state_passphrase
+            house-operator/data/argocd  app_id            | APP_ID
+            house-operator/data/argocd  installation_id   | APP_INSTALL_ID
+            house-operator/data/argocd  private_key       | APP_PRIVATE_KEY
+            house-operator/data/r2      account_id        | R2_ACCOUNT_ID
+            house-operator/data/r2      bucket            | R2_BUCKET
+            house-operator/data/r2      access_key_id     | R2_ACCESS_KEY_ID
+            house-operator/data/r2      secret_access_key | R2_SECRET_ACCESS_KEY
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
+
+      - name: Restore state from R2 if local copy missing
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_REGION: auto
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: https://${{ env.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
+            echo "Local state missing — attempting restore from R2..."
+            mkdir -p "${TF_STATE_DIR}"
+            rclone copyto "r2:${R2_BUCKET}/prod.tfstate" "${TF_STATE_DIR}/prod.tfstate" \
+              && echo "Restored state from R2." || echo "No R2 copy found — continuing."
+          fi
 
       - name: Fetch kubeconfig from tofu state
         working-directory: tofu/clusters/prod
@@ -107,10 +136,6 @@ jobs:
             --wait --timeout 6m
 
       - name: Configure Argo CD repo access (GitHub App)
-        env:
-          APP_ID: ${{ secrets.ARGOCD_GITHUB_APP_ID }}
-          APP_INSTALL_ID: ${{ secrets.ARGOCD_GITHUB_APP_INSTALLATION_ID }}
-          APP_PRIVATE_KEY: ${{ secrets.ARGOCD_GITHUB_APP_PRIVATE_KEY }}
         run: |
           exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
           umask 077

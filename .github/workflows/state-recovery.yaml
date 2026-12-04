@@ -13,6 +13,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
+  id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
 
 concurrency:
@@ -21,20 +22,25 @@ concurrency:
 
 env:
   TF_IN_AUTOMATION: "true"
-  TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
-  TF_VAR_tf_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
   TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
-  PROXMOX_HOST: ${{ secrets.PROXMOX_HOST }}
 
 jobs:
   recover:
     runs-on: [self-hosted, homelab]
-    environment: prod # gated by required reviewers
     defaults:
       run:
         working-directory: tofu/clusters/prod
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch secrets from Vault
+        uses: ./.github/actions/vault-secrets
+        with:
+          secrets: |
+            house-operator/data/proxmox api_token        | TF_VAR_proxmox_api_token
+            house-operator/data/proxmox host             | PROXMOX_HOST
+            house-operator/data/proxmox ssh_private_key  | PROXMOX_SSH_PRIVATE_KEY
+            house-operator/data/tofu    state_passphrase | TF_VAR_tf_state_passphrase
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -44,7 +50,7 @@ jobs:
       - name: Start SSH agent (bpg needs SSH to the PVE node)
         uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
-          ssh-private-key: ${{ secrets.PROXMOX_SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ env.PROXMOX_SSH_PRIVATE_KEY }}
 
       - name: Trust the PVE host key
         run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null

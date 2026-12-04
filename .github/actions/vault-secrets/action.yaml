@@ -1,0 +1,24 @@
+name: vault-secrets
+description: >
+  Authenticate to Vault via GitHub OIDC (JWT auth mount "github-actions", role
+  "house-operator") and export the requested house-operator KV secrets as
+  environment variables for subsequent job steps.
+
+inputs:
+  secrets:
+    description: |
+      vault-action secrets spec, one per line:
+        house-operator/data/<path> <key> | <ENV_VAR_NAME>
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+      with:
+        url: http://vault.lan
+        method: jwt
+        path: github-actions
+        role: house-operator
+        jwtGithubAudience: https://github.com/House-Operator
+        secrets: ${{ inputs.secrets }}
