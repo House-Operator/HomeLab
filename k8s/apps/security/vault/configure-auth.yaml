@@ -22,30 +22,51 @@ spec:
               set -e
               ADDR=http://vault-active.vault:8200
 
-              # Wait for an active, unsealed node
               until vault status -address="$ADDR" 2>/dev/null | grep -q "Sealed.*false"; do
                 echo "waiting for vault to be active and unsealed..."
                 sleep 5
               done
 
-              # Idempotent: skip if github auth already enabled
+              # ── GitHub personal auth (PAT-based) ─────────────────────────
               if vault auth list -address="$ADDR" 2>/dev/null | grep -q "^github/"; then
-                echo "GitHub auth already configured, nothing to do."
-                exit 0
+                echo "GitHub PAT auth already configured."
+              else
+                echo "Enabling GitHub auth..."
+                vault auth enable -address="$ADDR" github
+                vault write -address="$ADDR" auth/github/config organization=House-Operator
+
+                printf 'path "*" {\n  capabilities = ["create","read","update","delete","list","sudo"]\n}\n' \
+                  | vault policy write -address="$ADDR" admin -
+
+                vault write -address="$ADDR" auth/github/map/users/ogizhelev value=admin
+                echo "GitHub PAT auth configured."
               fi
 
-              echo "Enabling GitHub auth..."
-              vault auth enable -address="$ADDR" github
-              vault write -address="$ADDR" auth/github/config organization=House-Operator
+              # ── GitHub Actions OIDC (JWT) ─────────────────────────────────
+              if vault auth list -address="$ADDR" 2>/dev/null | grep -q "^jwt/"; then
+                echo "JWT/OIDC auth already configured."
+              else
+                echo "Enabling JWT auth for GitHub Actions OIDC..."
+                vault auth enable -address="$ADDR" jwt
 
-              vault policy write -address="$ADDR" admin - <<'POLICY'
-              path "*" {
-                capabilities = ["create", "read", "update", "delete", "list", "sudo"]
-              }
-              POLICY
+                vault write -address="$ADDR" auth/jwt/config \
+                  oidc_discovery_url="https://token.actions.githubusercontent.com" \
+                  bound_issuer="https://token.actions.githubusercontent.com"
 
-              # Map your GitHub user to the admin policy
-              vault write -address="$ADDR" auth/github/map/users/ogizhelev value=admin
+                printf 'path "secret/data/homelab/*" {\n  capabilities = ["read"]\n}\npath "secret/metadata/homelab/*" {\n  capabilities = ["list"]\n}\n' \
+                  | vault policy write -address="$ADDR" github-actions -
+
+                vault write -address="$ADDR" auth/jwt/role/github-actions \
+                  role_type="jwt" \
+                  bound_audiences="https://github.com/House-Operator" \
+                  user_claim="sub" \
+                  bound_claims_type="glob" \
+                  bound_claims='{"repository_owner":"House-Operator"}' \
+                  policies="github-actions" \
+                  ttl="1h"
+
+                echo "JWT/OIDC auth configured."
+              fi
 
               echo "Done."
           env:
