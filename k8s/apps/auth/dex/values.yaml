@@ -34,14 +34,18 @@ config:
   staticClients:
     - id: kubernetes
       name: Kubernetes
-      secret: $KUBERNETES_CLIENT_SECRET
+      # secretHash: bcrypt of the kubernetesClientSecret stored in dex-clients secret.
+      # Using secretHash avoids relying on Dex env-var expansion for staticClients.secret,
+      # which does not work in Dex v2.44+.
+      secretHash: "$2y$10$7uN.obczYxsJXHOQGSoYAe8VDUkckyn9HbeuHTwlWWmN8MOfXYjTi"
       redirectURIs:
         - http://localhost:8000
         - http://localhost:18000
         - urn:ietf:wg:oauth:2.0:oob
     - id: vault
       name: Vault
-      secret: $VAULT_CLIENT_SECRET
+      # secretHash: bcrypt of the vaultClientSecret stored in dex-clients / dex-vault-client secrets.
+      secretHash: "$2y$10$RqP3e8/V6VDfzcccPIswt.qidjCUt0.qUuvmqQef94etXjY.mudPy"
       redirectURIs:
         - http://vault.lan/ui/vault/auth/oidc/oidc/callback
         - http://localhost:8250/oidc/callback
@@ -57,16 +61,6 @@ envVars:
       secretKeyRef:
         name: dex-github-oauth
         key: clientSecret
-  - name: KUBERNETES_CLIENT_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: dex-clients
-        key: kubernetesClientSecret
-  - name: VAULT_CLIENT_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: dex-clients
-        key: vaultClientSecret
 
 resources:
   requests:
