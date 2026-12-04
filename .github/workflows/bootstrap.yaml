@@ -39,6 +39,8 @@ jobs:
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
 
       - name: Fetch kubeconfig from tofu state
         working-directory: tofu/clusters/prod
