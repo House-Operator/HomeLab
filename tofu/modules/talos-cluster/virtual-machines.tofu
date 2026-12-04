@@ -77,10 +77,15 @@ resource "proxmox_virtual_environment_vm" "this" {
     ignore_changes = [
       # These attributes do not round-trip on `tofu import` (bpg populates them
       # only at create time or as computed defaults), so after importing an
-      # existing VM they would otherwise show spurious drift — and disk.file_id
-      # would force a destroy/recreate of a running node. The Talos image is
-      # swapped by re-provisioning / talosctl upgrade, never in place.
-      disk[0].file_id,
+      # existing VM they would otherwise show spurious drift.
+      #
+      # `disk` is ignored WHOLESALE on purpose: (1) disk[0].file_id is a
+      # creation-time image ref that would force destroy/recreate of a running
+      # node, and (2) the Proxmox CSI driver attaches extra disks (vm-*-pvc-*)
+      # to worker VMs at runtime for PersistentVolumeClaims — tofu must NEVER
+      # detach those (doing so destroys PVC data). The OS disk is set at create
+      # and resized out-of-band; we do not reconcile it here.
+      disk,
       initialization,
       vga,
       hotplug,

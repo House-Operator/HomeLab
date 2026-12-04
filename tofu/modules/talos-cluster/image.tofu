@@ -68,4 +68,12 @@ resource "proxmox_virtual_environment_download_file" "talos" {
   url                     = "${local.factory_url}/image/${local.schematic_id[each.value[0].variant]}/${var.cluster.talos_version}/nocloud-amd64.raw.gz"
   decompression_algorithm = "gz"
   overwrite               = false
+
+  lifecycle {
+    # url + decompression_algorithm are download-time attributes that bpg cannot
+    # read back, so they do not round-trip on import and would otherwise force a
+    # destroy/recreate (re-download) of an already-present image. They are still
+    # used at create time on a fresh build.
+    ignore_changes = [url, decompression_algorithm, overwrite]
+  }
 }
