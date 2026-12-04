@@ -1,0 +1,6 @@
+# Code owners for the HomeLab repo.
+# https://docs.github.com/en/repositories/managing-your-repos-settings-and-features/customizing-your-repository/about-code-owners
+#
+# The admins team owns everything. Enable "Require review from Code Owners"
+# in the branch protection rule for `main` to enforce it.
+* @House-Operator/admins
