@@ -48,6 +48,10 @@
       matchStrings: [
         "# renovate: depName=(?<depName>[^\\n]+)\\n\\s+tag:\\s+\"(?<currentValue>[^@\"]+)@sha256:(?<currentDigest>[a-f0-9]+)\"",
       ],
+      // Tag + digest live on ONE line, so a version bump rewrites both together.
+      // Tagged so the packageRule below can suppress the redundant standalone
+      // digest update that would otherwise collide with the version bump.
+      depTypeTemplate: "image-combined",
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
     },
@@ -127,6 +131,18 @@
     {
       matchManagers: ["custom.regex"],
       matchUpdateTypes: ["pinDigest"],
+      enabled: false,
+    },
+    // Same collision for Format 1 via standalone `digest` updates: Renovate offers
+    // both "bump version (rewrites tag@sha)" and "re-pin digest of current tag"
+    // for the same line, and both land in the shared helm-image-pins branch ->
+    // upgrade collision -> "Error updating branch: update failure" -> no PR.
+    // The version bump already refreshes the digest, so drop the standalone digest
+    // update for Format 1 only (Format 2/3 are digest-only pins and keep theirs).
+    {
+      matchManagers: ["custom.regex"],
+      matchDepTypes: ["image-combined"],
+      matchUpdateTypes: ["digest"],
       enabled: false,
     },
   ],
