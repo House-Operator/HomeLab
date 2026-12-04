@@ -26,6 +26,9 @@ env:
 jobs:
   apply:
     runs-on: [self-hosted, homelab]
+    # Gate self-hosted execution behind the `homelab` environment's required
+    # reviewers (admins) — a manual run pauses for approval before any step runs.
+    environment: homelab
     defaults:
       run:
         working-directory: tofu/clusters/prod

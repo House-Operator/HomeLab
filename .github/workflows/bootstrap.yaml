@@ -31,6 +31,9 @@ env:
 jobs:
   bootstrap:
     runs-on: [self-hosted, homelab]
+    # Gate self-hosted execution behind the `homelab` environment's required
+    # reviewers (admins) — the run pauses for approval before any step runs.
+    environment: homelab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
