@@ -59,3 +59,19 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    # TLS for *.lan — required because Kubernetes OIDC demands an https issuer
+    # (Dex is served here as https://dex.lan). cert-manager mints the cert from
+    # internal-ca into the Secret below via the gateway-wide shim annotation.
+    - name: lan-tls
+      protocol: HTTPS
+      port: 443
+      hostname: "*.lan"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            group: ""
+            name: shared-gateway-lan-tls
+      allowedRoutes:
+        namespaces:
+          from: All

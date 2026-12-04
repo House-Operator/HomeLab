@@ -9,6 +9,9 @@ spec:
     - name: shared
       namespace: gateway
       sectionName: lan
+    - name: shared
+      namespace: gateway
+      sectionName: lan-tls
   hostnames:
     - dex.lan
   rules:
