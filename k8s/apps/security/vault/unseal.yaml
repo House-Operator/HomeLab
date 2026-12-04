@@ -1,0 +1,72 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-unseal
+  namespace: vault
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vault-unseal
+  namespace: vault
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vault-unseal
+  template:
+    metadata:
+      labels:
+        app: vault-unseal
+    spec:
+      serviceAccountName: vault-unseal
+      containers:
+        - name: unseal
+          image: hashicorp/vault:1.17.2
+          command:
+            - /bin/sh
+            - -c
+            - |
+              while true; do
+                for pod in vault-0 vault-1 vault-2; do
+                  addr="http://${pod}.vault-internal:8200"
+                  sealed=$(vault status -address="$addr" -format=json 2>/dev/null | grep '"sealed"' | grep -c 'true' || true)
+                  if [ "$sealed" -gt 0 ]; then
+                    echo "Unsealing $pod"
+                    vault operator unseal -address="$addr" "$UNSEAL_KEY_1"
+                    vault operator unseal -address="$addr" "$UNSEAL_KEY_2"
+                    vault operator unseal -address="$addr" "$UNSEAL_KEY_3"
+                  fi
+                done
+                sleep 30
+              done
+          env:
+            - name: UNSEAL_KEY_1
+              valueFrom:
+                secretKeyRef:
+                  name: vault-init
+                  key: unseal-key-1
+            - name: UNSEAL_KEY_2
+              valueFrom:
+                secretKeyRef:
+                  name: vault-init
+                  key: unseal-key-2
+            - name: UNSEAL_KEY_3
+              valueFrom:
+                secretKeyRef:
+                  name: vault-init
+                  key: unseal-key-3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 100
+            capabilities:
+              drop: ["ALL"]
