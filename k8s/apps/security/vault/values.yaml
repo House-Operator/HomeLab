@@ -44,6 +44,11 @@ server:
   serviceAccount:
     create: true
 
+  tolerations:
+    - key: nvidia.com/gpu.present
+      operator: Exists
+      effect: NoSchedule
+
   # Return 204 (not 503) for sealed/uninitialized state so the pod
   # starts and can be reached for init/unseal without crashing.
   readinessProbe:
