@@ -120,18 +120,16 @@
       matchPackageNames: ["ghcr.io/sergelogvinov/proxmox-csi-plugin"],
       enabled: false,
     },
-    // All three custom regex formats capture BOTH the version (tag, in the field
-    // or the comment) and the digest in one matched block, so a version bump
-    // rewrites tag+digest together. Renovate also offers standalone pinDigest and
-    // `digest` updates for the same block; grouped into the shared helm-image-pins
-    // branch they target the same lines as the version bump → upgrade collision →
-    // "Error updating branch: update failure" → no PR. The images are pinned to
-    // immutable version tags, so digest drift without a version change doesn't
-    // happen — disable both standalone update types; version bumps carry the sha.
+    // Keep digest/pinDigest refreshes in a SEPARATE branch from the version
+    // bumps. Both rewrite the same pinned line, so sharing one branch caused
+    // upgrade collisions AND tripped the "fewer deps after autoreplace" guard
+    // (disabling digest entirely broke the version bump's own digest, writing
+    // an unmatchable tag). The version bump still carries its new digest; this
+    // separate branch only covers digest drift on an unchanged tag.
     {
       matchManagers: ["custom.regex"],
-      matchUpdateTypes: ["pinDigest", "digest"],
-      enabled: false,
+      matchUpdateTypes: ["digest", "pinDigest"],
+      groupName: "helm image digests",
     },
   ],
 }
