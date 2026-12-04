@@ -1,0 +1,35 @@
+name: vault-ci-test
+
+# Smoke test: proves GitHub Actions can authenticate to Vault via OIDC (JWT auth
+# method mounted at `github-actions`, role `house-operator`) and read a secret
+# from the house-operator KV v2 engine. Manual-only.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  id-token: write # required: lets the job mint a GitHub OIDC token
+  contents: read
+
+jobs:
+  test:
+    runs-on: [self-hosted, homelab]
+    steps:
+      - name: Fetch a secret from Vault via OIDC
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: http://vault.lan
+          method: jwt
+          path: github-actions # the JWT auth mount
+          role: house-operator
+          jwtGithubAudience: https://github.com/House-Operator
+          secrets: |
+            house-operator/data/ci-smoke-test hello | SMOKE_VALUE
+
+      - name: Verify (value stays masked)
+        run: |
+          if [ -n "$SMOKE_VALUE" ]; then
+            echo "OK: authenticated and read a non-empty secret (length ${#SMOKE_VALUE})"
+          else
+            echo "FAIL: secret came back empty"; exit 1
+          fi
