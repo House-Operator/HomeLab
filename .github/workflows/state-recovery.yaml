@@ -1,0 +1,86 @@
+name: state-recovery
+
+# One-shot recovery of the prod OpenTofu state after it was lost with the old
+# runner. Imports the existing cluster (secrets + VMs + bootstrap) into a fresh
+# encrypted state, then runs `tofu plan` ONLY — never applies. Review the plan
+# before any tofu-apply.
+#
+# Prerequisite: /opt/homelab/secrets.yaml must exist on the runner (the Talos
+# secrets bundle reconstructed from the live node). Place it out-of-band; it is
+# never committed.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tofu-prod
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_proxmox_api_token: ${{ secrets.PROXMOX_API_TOKEN }}
+  TF_VAR_tf_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+  TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
+  PROXMOX_HOST: ${{ secrets.PROXMOX_HOST }}
+
+jobs:
+  recover:
+    runs-on: [self-hosted, homelab]
+    environment: prod # gated by required reviewers
+    defaults:
+      run:
+        working-directory: tofu/clusters/prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+      - name: Start SSH agent (bpg needs SSH to the PVE node)
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.PROXMOX_SSH_PRIVATE_KEY }}
+
+      - name: Trust the PVE host key
+        run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Preflight — secrets bundle present
+        run: |
+          test -f /opt/homelab/secrets.yaml || {
+            echo "::error::/opt/homelab/secrets.yaml missing — place the reconstructed Talos secrets bundle on the runner first."
+            exit 1
+          }
+
+      - name: Init
+        run: tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate"
+
+      - name: Import existing cluster into state (idempotent)
+        run: |
+          set -o pipefail
+          imp() { # addr, id
+            if tofu state show "$1" >/dev/null 2>&1; then
+              echo "already in state: $1"
+            else
+              echo "importing: $1"
+              tofu import -input=false -no-color "$1" "$2" 2>&1 \
+                | sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g'
+            fi
+          }
+          imp 'module.talos.talos_machine_secrets.this' /opt/homelab/secrets.yaml
+          imp 'module.talos.proxmox_virtual_environment_vm.this["prod-cp-00"]'       hp/4110
+          imp 'module.talos.proxmox_virtual_environment_vm.this["prod-work-00"]'     hp/4120
+          imp 'module.talos.proxmox_virtual_environment_vm.this["prod-work-01"]'     hp/4130
+          imp 'module.talos.proxmox_virtual_environment_vm.this["prod-work-gpu-00"]' hp/4140
+          imp 'module.talos.talos_machine_bootstrap.this' 10.10.4.11
+
+      - name: Plan (NO apply) — review before any tofu-apply
+        run: |
+          set -o pipefail
+          tofu plan -input=false -no-color 2>&1 \
+            | sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g' \
+            | tee /tmp/recovery-plan.txt
+          echo "---- plan summary ----"
+          grep -E "^(Plan:|No changes|  # .* will be)" /tmp/recovery-plan.txt || true
