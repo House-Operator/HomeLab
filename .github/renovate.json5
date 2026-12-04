@@ -46,7 +46,7 @@
       description: "Format 1: tag@sha256 pins in Helm values",
       managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
       matchStrings: [
-        "# renovate: depName=(?<depName>[^\\n]+)\\n\\s+tag:\\s+\"(?<currentValue>[^@\"]+)@sha256:(?<currentDigest>[a-f0-9]+)\"",
+        "# renovate: depName=(?<depName>[^\\n]+)\\n\\s+tag:\\s+\"(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]+)\"",
       ],
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
@@ -56,7 +56,7 @@
       description: "Format 2: digest-only pins in Helm values",
       managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
       matchStrings: [
-        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+digest:\\s+\"sha256:(?<currentDigest>[a-f0-9]+)\"",
+        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+digest:\\s+\"(?<currentDigest>sha256:[a-f0-9]+)\"",
       ],
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
@@ -66,8 +66,10 @@
       description: "Format 3: sha-only pins in Helm values (kube-prometheus-stack)",
       managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
       matchStrings: [
-        // Handles both "hexonly" and "sha256:hexonly" in the sha field.
-        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+sha:\\s+\"(?:sha256:)?(?<currentDigest>[a-f0-9]+)\"",
+        // Capture the WHOLE digest (optional sha256: prefix) so Renovate's
+        // newDigest (always sha256:<hex>) replaces it cleanly rather than
+        // substring-replacing the bare hex and producing sha256:sha256:<hex>.
+        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+sha:\\s+\"(?<currentDigest>(?:sha256:)?[a-f0-9]+)\"",
       ],
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
