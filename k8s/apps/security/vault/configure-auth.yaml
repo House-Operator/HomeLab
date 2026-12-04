@@ -43,30 +43,25 @@ spec:
               fi
 
               # ── GitHub Actions OIDC (JWT) ─────────────────────────────────
-              if vault auth list -address="$ADDR" 2>/dev/null | grep -q "^jwt/"; then
-                echo "JWT/OIDC auth already configured."
-              else
-                echo "Enabling JWT auth for GitHub Actions OIDC..."
-                vault auth enable -address="$ADDR" jwt
-
-                vault write -address="$ADDR" auth/jwt/config \
-                  oidc_discovery_url="https://token.actions.githubusercontent.com" \
-                  bound_issuer="https://token.actions.githubusercontent.com"
-
-                printf 'path "secret/data/homelab/*" {\n  capabilities = ["read"]\n}\npath "secret/metadata/homelab/*" {\n  capabilities = ["list"]\n}\n' \
-                  | vault policy write -address="$ADDR" github-actions -
-
-                vault write -address="$ADDR" auth/jwt/role/github-actions \
-                  role_type="jwt" \
-                  bound_audiences="https://github.com/House-Operator" \
-                  user_claim="sub" \
-                  bound_claims_type="glob" \
-                  bound_claims='{"repository_owner":"House-Operator"}' \
-                  policies="github-actions" \
-                  ttl="1h"
-
-                echo "JWT/OIDC auth configured."
+              # Mounted at path "github-actions" (self-documenting). Role
+              # "house-operator" lets any repo in the House-Operator org read
+              # the house-operator KV v2 engine. Config written idempotently.
+              if ! vault auth list -address="$ADDR" 2>/dev/null | grep -q "^github-actions/"; then
+                echo "Enabling JWT auth at path github-actions..."
+                vault auth enable -address="$ADDR" -path=github-actions jwt
               fi
+
+              vault write -address="$ADDR" auth/github-actions/config \
+                oidc_discovery_url="https://token.actions.githubusercontent.com" \
+                bound_issuer="https://token.actions.githubusercontent.com"
+
+              printf 'path "house-operator/data/*" {\n  capabilities = ["read"]\n}\npath "house-operator/metadata/*" {\n  capabilities = ["read","list"]\n}\n' \
+                | vault policy write -address="$ADDR" house-operator-ci -
+
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository_owner":"House-Operator"},"token_policies":["house-operator-ci"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+                | vault write -address="$ADDR" auth/github-actions/role/house-operator -
+
+              echo "GitHub Actions JWT auth configured."
 
               # ── Vault OIDC via Dex ────────────────────────────────────────
               # Dex is served over TLS (https), trusted via the internal CA
