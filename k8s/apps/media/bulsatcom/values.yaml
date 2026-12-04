@@ -1,0 +1,37 @@
+# Helm values override for the bulsatcom chart (helm/bulsatcom in the
+# House-Operator/bulsatcom-k8s repo). Chart ingress is disabled — exposure is
+# via the shared Gateway HTTPRoute in this directory.
+
+image:
+  repository: ghcr.io/house-operator/bulsatcom-k8s
+  tag: "1.0.0" # chart appVersion; pin by digest once published
+  pullPolicy: IfNotPresent
+
+# Private GHCR package — pull via the sealed dockerconfigjson secret.
+imagePullSecrets:
+  - name: bulsatcom-ghcr
+
+# Upstream Bulsatcom account creds (username/password) + the shared access
+# token, all from a SealedSecret mounted at /etc/bulsatcom.
+credentials:
+  existingSecret: bulsatcom-credentials
+  usernameKey: username
+  passwordKey: password
+
+# Public endpoint — gate every data endpoint behind a shared token (read from
+# the credentials Secret under `token`); the playlist embeds it so players work.
+auth:
+  enabled: true
+  tokenKey: token
+
+config:
+  publicBaseUrl: "https://m3u.ogizhelev.com"
+  debug: false
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Exposure handled by the Gateway API HTTPRoute, not the chart's Ingress.
+ingress:
+  enabled: false
