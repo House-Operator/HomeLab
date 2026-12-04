@@ -1,0 +1,71 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vault-configure-auth
+  namespace: vault
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: HookSucceeded
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: configure
+          image: hashicorp/vault:1.17.2
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              ADDR=http://vault-active.vault:8200
+
+              # Wait for an active, unsealed node
+              until vault status -address="$ADDR" 2>/dev/null | grep -q "Sealed.*false"; do
+                echo "waiting for vault to be active and unsealed..."
+                sleep 5
+              done
+
+              vault login -address="$ADDR" "$ROOT_TOKEN" > /dev/null
+
+              # Idempotent: skip if github auth already enabled
+              if vault auth list -address="$ADDR" 2>/dev/null | grep -q "^github/"; then
+                echo "GitHub auth already configured, nothing to do."
+                exit 0
+              fi
+
+              echo "Enabling GitHub auth..."
+              vault auth enable -address="$ADDR" github
+              vault write -address="$ADDR" auth/github/config organization=House-Operator
+
+              vault policy write -address="$ADDR" admin - <<'POLICY'
+              path "*" {
+                capabilities = ["create", "read", "update", "delete", "list", "sudo"]
+              }
+              POLICY
+
+              # Map your GitHub user to the admin policy
+              vault write -address="$ADDR" auth/github/map/users/ogizhelev value=admin
+
+              echo "Done."
+          env:
+            - name: ROOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: vault-init
+                  key: root-token
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 100
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
