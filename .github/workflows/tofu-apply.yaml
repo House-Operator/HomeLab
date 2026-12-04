@@ -5,12 +5,11 @@ name: tofu-apply
 # Also runnable on demand via the Actions tab (workflow_dispatch).
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "tofu/clusters/prod/**"
-      - "tofu/modules/**"
-      - ".github/workflows/tofu-apply.yaml"
+  # Manual-only: apply never runs automatically on push. The GitHub `prod`
+  # environment can't enforce required reviewers on this repo's plan, so an
+  # ungated push trigger would mean `tofu apply -auto-approve` on every merge.
+  # Trigger deliberately from the Actions tab (or `gh workflow run tofu-apply`)
+  # after reviewing the plan.
   workflow_dispatch: {}
 
 permissions:
