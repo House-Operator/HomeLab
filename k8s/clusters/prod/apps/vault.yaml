@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vault
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: homelab
+  sources:
+    - repoURL: https://helm.releases.hashicorp.com
+      chart: vault
+      # renovate: depName=vault registryUrl=https://helm.releases.hashicorp.com
+      targetRevision: 0.28.1
+      helm:
+        releaseName: vault
+        valueFiles:
+          - $values/k8s/apps/security/vault/values.yaml
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/security/vault
+      directory:
+        include: "httproute.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vault
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

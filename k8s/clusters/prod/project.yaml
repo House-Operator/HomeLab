@@ -9,6 +9,7 @@ spec:
     - https://github.com/House-Operator/HomeLab.git
     - https://github.com/ogizhelev/FrigateLPRManagement.v2.git
     - https://helm.cilium.io
+    - https://helm.releases.hashicorp.com
     - https://charts.jetstack.io
     - https://bitnami.github.io/sealed-secrets
     - https://argoproj.github.io/argo-helm
