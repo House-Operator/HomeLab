@@ -1,7 +1,7 @@
 replicaCount: 1
 
 config:
-  issuer: http://dex.lan/dex
+  issuer: https://dex.lan/dex
 
   storage:
     type: kubernetes
