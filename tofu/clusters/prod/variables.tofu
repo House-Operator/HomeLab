@@ -29,6 +29,8 @@ variable "cluster" {
     cilium_version     = optional(string)
     pod_cidr           = string
     service_cidr       = string
+    oidc_issuer        = optional(string, "")
+    oidc_client_id     = optional(string, "")
   })
 }
 

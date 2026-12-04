@@ -28,7 +28,19 @@ variable "cluster" {
     cilium_version     = optional(string) # installed in the bootstrap phase, not by this module
     pod_cidr           = string
     service_cidr       = string
+    # OIDC for kube-apiserver (Talos 1.14 KubeAuthenticationConfig). Optional:
+    # on a fresh build these are empty and OIDC is added post-bootstrap once the
+    # in-cluster CA exists (scripts/apply-apiserver-oidc.sh). For an existing
+    # cluster, set oidc_* so the generated control-plane config matches reality.
+    oidc_issuer    = optional(string, "")
+    oidc_client_id = optional(string, "")
   })
+}
+
+variable "oidc_ca_pem" {
+  description = "PEM of the CA that signs the OIDC issuer's TLS cert (internal-ca). Empty on fresh builds (OIDC applied post-bootstrap). Sourced via file() in the root module."
+  type        = string
+  default     = ""
 }
 
 variable "proxmox" {

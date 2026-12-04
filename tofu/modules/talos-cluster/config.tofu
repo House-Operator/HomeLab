@@ -53,13 +53,16 @@ data "talos_machine_configuration" "this" {
     [
       each.value.machine_type == "controlplane"
       ? templatefile("${path.module}/machine-config/control-plane.yaml.tftpl", {
-        mac_address  = each.value.mac_address
-        ip           = each.value.ip
-        subnet_mask  = var.cluster.subnet_mask
-        gateway      = var.cluster.gateway
-        vip          = var.cluster.vip
-        pod_cidr     = var.cluster.pod_cidr
-        service_cidr = var.cluster.service_cidr
+        mac_address    = each.value.mac_address
+        ip             = each.value.ip
+        subnet_mask    = var.cluster.subnet_mask
+        gateway        = var.cluster.gateway
+        vip            = var.cluster.vip
+        pod_cidr       = var.cluster.pod_cidr
+        service_cidr   = var.cluster.service_cidr
+        oidc_issuer    = var.cluster.oidc_issuer
+        oidc_client_id = var.cluster.oidc_client_id
+        oidc_ca_pem    = var.oidc_ca_pem
       })
       : templatefile("${path.module}/machine-config/worker.yaml.tftpl", {
         mac_address = each.value.mac_address
