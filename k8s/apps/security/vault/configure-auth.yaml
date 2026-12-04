@@ -28,8 +28,6 @@ spec:
                 sleep 5
               done
 
-              vault login -address="$ADDR" "$ROOT_TOKEN" > /dev/null
-
               # Idempotent: skip if github auth already enabled
               if vault auth list -address="$ADDR" 2>/dev/null | grep -q "^github/"; then
                 echo "GitHub auth already configured, nothing to do."
@@ -51,7 +49,7 @@ spec:
 
               echo "Done."
           env:
-            - name: ROOT_TOKEN
+            - name: VAULT_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: vault-init
