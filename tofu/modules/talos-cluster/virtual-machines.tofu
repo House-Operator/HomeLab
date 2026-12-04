@@ -75,9 +75,19 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   lifecycle {
     ignore_changes = [
-      # The Talos image is swapped by re-provisioning, not in place; ignore churn
-      # on the initial disk image reference from download-file id changes.
-      initialization[0].datastore_id,
+      # These attributes do not round-trip on `tofu import` (bpg populates them
+      # only at create time or as computed defaults), so after importing an
+      # existing VM they would otherwise show spurious drift — and disk.file_id
+      # would force a destroy/recreate of a running node. The Talos image is
+      # swapped by re-provisioning / talosctl upgrade, never in place.
+      disk[0].file_id,
+      initialization,
+      vga,
+      hotplug,
+      cpu[0].units,
+      cpu[0].flags,
+      network_device[0].trunks,
+      network_device[0].disconnected,
     ]
   }
 }

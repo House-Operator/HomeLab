@@ -70,6 +70,8 @@ jobs:
             fi
           }
           imp 'module.talos.talos_machine_secrets.this' /opt/homelab/secrets.yaml
+          imp 'module.talos.proxmox_virtual_environment_download_file.talos["hp_base"]'   'hp/local:iso/talos-v1.14.7-base-nocloud-amd64.img'
+          imp 'module.talos.proxmox_virtual_environment_download_file.talos["hp_nvidia"]' 'hp/local:iso/talos-v1.14.7-nvidia-nocloud-amd64.img'
           imp 'module.talos.proxmox_virtual_environment_vm.this["prod-cp-00"]'       hp/4110
           imp 'module.talos.proxmox_virtual_environment_vm.this["prod-work-00"]'     hp/4120
           imp 'module.talos.proxmox_virtual_environment_vm.this["prod-work-01"]'     hp/4130
