@@ -23,7 +23,7 @@ spec:
       targetRevision: main
       path: k8s/apps/security/vault
       directory:
-        include: "{httproute.yaml,unseal.yaml,configure-auth.yaml,*.sealedsecret.yaml}"
+        exclude: "values.yaml"
   destination:
     server: https://kubernetes.default.svc
     namespace: vault
