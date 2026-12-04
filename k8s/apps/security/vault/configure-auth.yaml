@@ -91,7 +91,7 @@ spec:
                   bound_audiences="vault" \
                   user_claim="email" \
                   groups_claim="groups" \
-                  oidc_scopes="email,profile" \
+                  oidc_scopes="email,profile,groups" \
                   allowed_redirect_uris="http://vault.lan/ui/vault/auth/oidc/oidc/callback" \
                   allowed_redirect_uris="http://localhost:8250/oidc/callback" \
                   policies="default" \
