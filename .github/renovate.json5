@@ -122,6 +122,16 @@
       matchPackageNames: ["ghcr.io/sergelogvinov/proxmox-csi-plugin"],
       enabled: false,
     },
+    // ArgoCD bundles redis and pulls it from ecr-public.aws.com, not docker.io.
+    // Renovate (depName=docker.io/library/redis) computes a Docker Hub digest
+    // that doesn't resolve on that registry, so a bump breaks the pod with
+    // ImagePullBackOff ("no match for platform in manifest"). The redis version
+    // tracks the argo-cd chart version — don't let Renovate bump it on its own.
+    {
+      matchFileNames: ["k8s/infra/controllers/argocd/values.yaml"],
+      matchPackageNames: ["docker.io/library/redis"],
+      enabled: false,
+    },
     // Keep digest/pinDigest refreshes in a SEPARATE branch from the version
     // bumps. Both rewrite the same pinned line, so sharing one branch caused
     // upgrade collisions AND tripped the "fewer deps after autoreplace" guard
