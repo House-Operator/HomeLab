@@ -6,7 +6,7 @@ metadata:
 spec:
   description: Homelab platform + applications
   sourceRepos:
-    - https://github.com/ogizhelev/HomeLab.git
+    - https://github.com/House-Operator/HomeLab.git
     - https://github.com/ogizhelev/FrigateLPRManagement.v2.git
     - https://helm.cilium.io
     - https://charts.jetstack.io

@@ -10,7 +10,7 @@ spec:
   source:
     # Deployment + ConfigMap; the cloudflared-credentials SealedSecret is committed
     # here too by the operator (see README.md).
-    repoURL: https://github.com/ogizhelev/HomeLab.git
+    repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/network/cloudflared
   destination:

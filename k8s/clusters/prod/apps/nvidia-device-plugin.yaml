@@ -14,10 +14,10 @@ spec:
       helm:
         valueFiles:
           - $values/k8s/infra/gpu/nvidia-device-plugin/values.yaml
-    - repoURL: https://github.com/ogizhelev/HomeLab.git
+    - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       ref: values
-    - repoURL: https://github.com/ogizhelev/HomeLab.git
+    - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       path: k8s/infra/gpu/nvidia-device-plugin-ns
   destination:

@@ -9,7 +9,7 @@ metadata:
 spec:
   project: homelab
   source:
-    repoURL: https://github.com/ogizhelev/HomeLab.git
+    repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/network/gateway-api/routes
   destination:

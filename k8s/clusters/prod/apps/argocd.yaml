@@ -14,7 +14,7 @@ spec:
       helm:
         valueFiles:
           - $values/k8s/infra/controllers/argocd/values.yaml
-    - repoURL: https://github.com/ogizhelev/HomeLab.git
+    - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       ref: values
   destination:

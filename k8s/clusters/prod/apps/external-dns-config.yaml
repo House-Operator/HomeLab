@@ -9,7 +9,7 @@ spec:
   project: homelab
   source:
     # Cloudflare API token SealedSecret (committed by the operator; see manifests/README.md).
-    repoURL: https://github.com/ogizhelev/HomeLab.git
+    repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/network/external-dns/manifests
   destination:

@@ -19,7 +19,7 @@ App**, and applies the root app-of-apps. It is idempotent, so re-running is safe
 1. GitHub → Settings → Developer settings → **GitHub Apps → New GitHub App**. Permissions:
    **Repository → Contents: Read-only** (nothing else). No webhook. Create it.
 2. Note the **App ID**. Generate a **private key** (downloads a `.pem`).
-3. **Install** the App on `ogizhelev/HomeLab` only. From the install URL
+3. **Install** the App on `House-Operator/HomeLab` only. From the install URL
    (`.../installations/<id>`) note the **Installation ID**.
 4. Add three repo secrets (Settings → Secrets and variables → Actions):
    `ARGOCD_GITHUB_APP_ID`, `ARGOCD_GITHUB_APP_INSTALLATION_ID`,
@@ -70,7 +70,7 @@ Using the **GitHub App** created above (App ID, Installation ID, private-key PEM
 ```sh
 kubectl create secret generic repo-homelab -n argocd \
   --from-literal=type=git \
-  --from-literal=url=https://github.com/ogizhelev/HomeLab.git \
+  --from-literal=url=https://github.com/House-Operator/HomeLab.git \
   --from-literal=githubAppID='<APP_ID>' \
   --from-literal=githubAppInstallationID='<INSTALLATION_ID>' \
   --from-file=githubAppPrivateKey=<path-to-app.pem>

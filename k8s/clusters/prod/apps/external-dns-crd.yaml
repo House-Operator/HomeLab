@@ -15,7 +15,7 @@ spec:
         releaseName: external-dns-crd
         valueFiles:
           - $values/k8s/infra/network/external-dns/values-crd.yaml
-    - repoURL: https://github.com/ogizhelev/HomeLab.git
+    - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       ref: values
   destination:

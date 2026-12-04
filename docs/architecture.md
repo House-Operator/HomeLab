@@ -8,7 +8,7 @@ and the build order.
 
 ```mermaid
 flowchart TB
-  subgraph GH["GitHub — ogizhelev/HomeLab (private)"]
+  subgraph GH["GitHub — House-Operator/HomeLab (private)"]
     REPO[(Repo: tofu/ + k8s/ + .github/)]
     ACT[GitHub Actions\ntofu plan/apply + validate]
   end

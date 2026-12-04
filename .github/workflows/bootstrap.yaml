@@ -117,7 +117,7 @@ jobs:
           # the multi-line PEM intact; the Secret body is never echoed to the log.
           kubectl create secret generic repo-homelab -n argocd \
             --from-literal=type=git \
-            --from-literal=url=https://github.com/ogizhelev/HomeLab.git \
+            --from-literal=url=https://github.com/House-Operator/HomeLab.git \
             --from-literal=githubAppID="$APP_ID" \
             --from-literal=githubAppInstallationID="$APP_INSTALL_ID" \
             --from-file=githubAppPrivateKey="$RUNNER_TEMP/ghapp.pem" \

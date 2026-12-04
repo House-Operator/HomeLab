@@ -16,7 +16,7 @@ spec:
       helm:
         valueFiles:
           - $values/k8s/infra/controllers/uptimerobot-operator/values.yaml
-    - repoURL: https://github.com/ogizhelev/HomeLab.git
+    - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       ref: values
   destination:

@@ -8,7 +8,7 @@ metadata:
 spec:
   project: homelab
   sources:
-    - repoURL: https://github.com/ogizhelev/HomeLab.git
+    - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       path: k8s/apps/lpr-management
     - repoURL: https://github.com/ogizhelev/FrigateLPRManagement.v2.git

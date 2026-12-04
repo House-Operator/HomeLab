@@ -9,7 +9,7 @@ spec:
   project: homelab
   source:
     # StorageClass "nvme" + the user-committed proxmox-csi-config SealedSecret.
-    repoURL: https://github.com/ogizhelev/HomeLab.git
+    repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/storage/proxmox-csi/extra
   destination:
