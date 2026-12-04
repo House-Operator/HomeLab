@@ -47,7 +47,7 @@ jobs:
             house-operator/data/proxmox host | PROXMOX_HOST ;
             house-operator/data/proxmox ssh_private_key | PROXMOX_SSH_PRIVATE_KEY ;
             house-operator/data/tofu state_passphrase | TF_VAR_tf_state_passphrase ;
-            house-operator/data/r2 account_id | R2_ACCOUNT_ID ;
+            house-operator/data/r2 s3_api | R2_S3_API ;
             house-operator/data/r2 bucket | R2_BUCKET ;
             house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
             house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY
@@ -73,7 +73,7 @@ jobs:
           RCLONE_CONFIG_R2_REGION: auto
           RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
           RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: https://${{ env.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ env.R2_S3_API }}
         run: |
           set -euo pipefail
           if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
