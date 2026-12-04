@@ -2,19 +2,21 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: [
     "config:recommended",
-    ":dependencyDashboard",
     ":semanticCommits",
     // Pin third-party GitHub Actions to commit SHAs (supply-chain hardening).
     "helpers:pinGitHubActionDigests",
   ],
   labels: ["dependencies"],
   assignees: ["ogizhelev"],
-  // Keep noise low: batch into a weekly window.
-  schedule: ["before 6am on monday"],
+  // Open PRs directly instead of a Dependency Dashboard issue, with no
+  // schedule gate or rate limits — every pending update becomes a PR.
+  dependencyDashboard: false,
+  prHourlyLimit: 0,
+  prConcurrentLimit: 0,
+  branchConcurrentLimit: 0,
   // Refresh .terraform.lock.hcl provider hashes.
   lockFileMaintenance: {
     enabled: true,
-    schedule: ["before 6am on monday"],
   },
   // OpenTofu uses the .tofu extension; point the terraform manager at it.
   terraform: {
