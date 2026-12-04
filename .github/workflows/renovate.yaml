@@ -12,18 +12,35 @@ on:
     - cron: "17 */6 * * *"
 
 permissions:
+  id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
 
 jobs:
   renovate:
-    runs-on: ubuntu-latest
+    # Self-hosted so it can reach Vault (vault.lan) for the GitHub App creds.
+    # Needs Docker for renovatebot/github-action (installed on the runner).
+    runs-on: [self-hosted, homelab]
     steps:
-      - name: Generate token from k8sHomeLab GitHub App
+      - name: Fetch GitHub App creds from Vault
+        id: secrets
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: http://vault.lan
+          method: jwt
+          path: github-actions
+          role: house-operator
+          jwtGithubAudience: https://github.com/House-Operator
+          exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
+          secrets: |
+            house-operator/data/github-app app_id | APP_ID ;
+            house-operator/data/github-app private_key | APP_PRIVATE_KEY
+
+      - name: Generate token from GitHub App
         id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ secrets.K8S_HOMELAB_APP_ID }}
-          private-key: ${{ secrets.K8S_HOMELAB_APP_PRIVATE_KEY }}
+          app-id: ${{ steps.secrets.outputs.APP_ID }}
+          private-key: ${{ steps.secrets.outputs.APP_PRIVATE_KEY }}
           repositories: HomeLab
 
       - name: Renovate
