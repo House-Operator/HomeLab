@@ -1,0 +1,76 @@
+replicaCount: 1
+
+config:
+  issuer: http://dex.lan/dex
+
+  storage:
+    type: kubernetes
+    config:
+      inCluster: true
+
+  web:
+    http: 0.0.0.0:5556
+
+  logger:
+    level: info
+    format: json
+
+  oauth2:
+    skipApprovalScreen: true
+
+  connectors:
+    - type: github
+      id: github
+      name: GitHub
+      config:
+        clientID: $GITHUB_CLIENT_ID
+        clientSecret: $GITHUB_CLIENT_SECRET
+        redirectURI: http://dex.lan/dex/callback
+        orgs:
+          - name: House-Operator
+        loadAllGroups: false
+        teamNameField: slug
+
+  staticClients:
+    - id: kubernetes
+      name: Kubernetes
+      secret: $KUBERNETES_CLIENT_SECRET
+      redirectURIs:
+        - http://localhost:8000
+        - http://localhost:18000
+        - urn:ietf:wg:oauth:2.0:oob
+    - id: vault
+      name: Vault
+      secret: $VAULT_CLIENT_SECRET
+      redirectURIs:
+        - http://vault.lan/ui/vault/auth/oidc/oidc/callback
+        - http://localhost:8250/oidc/callback
+
+envVars:
+  - name: GITHUB_CLIENT_ID
+    valueFrom:
+      secretKeyRef:
+        name: dex-github-oauth
+        key: clientID
+  - name: GITHUB_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: dex-github-oauth
+        key: clientSecret
+  - name: KUBERNETES_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: dex-clients
+        key: kubernetesClientSecret
+  - name: VAULT_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: dex-clients
+        key: vaultClientSecret
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
