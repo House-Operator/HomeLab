@@ -77,7 +77,7 @@ jobs:
           if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
             echo "Local state missing — attempting restore from R2..."
             mkdir -p "${TF_STATE_DIR}"
-            rclone copyto "r2:${R2_BUCKET}/prod.tfstate" "${TF_STATE_DIR}/prod.tfstate" \
+            rclone copyto --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate" "${TF_STATE_DIR}/prod.tfstate" \
               && echo "Restored state from R2." \
               || echo "No R2 copy found (first run?) — continuing with empty state."
           else
@@ -106,5 +106,5 @@ jobs:
           RCLONE_CONFIG_R2_ENDPOINT: https://${{ env.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
         run: |
           set -euo pipefail
-          rclone copyto "${TF_STATE_DIR}/prod.tfstate" "r2:${R2_BUCKET}/prod.tfstate"
+          rclone copyto --s3-no-check-bucket "${TF_STATE_DIR}/prod.tfstate" "r2:${R2_BUCKET}/prod.tfstate"
           echo "Uploaded encrypted state to r2:${R2_BUCKET}/prod.tfstate"
