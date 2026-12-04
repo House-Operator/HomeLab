@@ -1,9 +1,9 @@
 name: tofu-apply
 
 # Applies infra changes. Manual-only (see trigger note). Secrets come from Vault
-# via OIDC (no GitHub secrets). State uses the local backend on the runner and is
-# mirrored to Cloudflare R2: restored from R2 if the local copy is missing, and
-# uploaded back to R2 after a successful apply.
+# via OIDC and are consumed as step OUTPUTS scoped per-step (exportEnv: false) so
+# no secret sits in the ambient job environment. State uses the local backend on
+# the runner and is mirrored to Cloudflare R2 (restore-if-missing + backup).
 
 on:
   # Manual-only: apply never runs automatically on push. The GitHub `prod`
@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch secrets from Vault
+        id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: http://vault.lan
@@ -40,11 +41,12 @@ jobs:
           path: github-actions
           role: house-operator
           jwtGithubAudience: https://github.com/House-Operator
+          exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
-            house-operator/data/proxmox api_token | TF_VAR_proxmox_api_token ;
+            house-operator/data/proxmox api_token | PROXMOX_API_TOKEN ;
             house-operator/data/proxmox host | PROXMOX_HOST ;
             house-operator/data/proxmox ssh_private_key | PROXMOX_SSH_PRIVATE_KEY ;
-            house-operator/data/tofu state_passphrase | TF_VAR_tf_state_passphrase ;
+            house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE ;
             house-operator/data/r2 s3_api | R2_S3_API ;
             house-operator/data/r2 bucket | R2_BUCKET ;
             house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
@@ -58,20 +60,23 @@ jobs:
       - name: Start SSH agent (bpg needs SSH to the PVE node)
         uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
-          ssh-private-key: ${{ env.PROXMOX_SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ steps.secrets.outputs.PROXMOX_SSH_PRIVATE_KEY }}
 
       - name: Trust the PVE host key
+        env:
+          PROXMOX_HOST: ${{ steps.secrets.outputs.PROXMOX_HOST }}
         run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
       - name: Restore state from R2 if local copy missing
         working-directory: .
         env:
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare
           RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ env.R2_S3_API }}
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
         run: |
           set -euo pipefail
           if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
@@ -85,9 +90,15 @@ jobs:
           fi
 
       - name: Init
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
         run: tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate"
 
       - name: Apply
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
         run: |
           set -o pipefail
           # Redact every IPv4 address so no node/VIP/subnet IPs land in the CI log.
@@ -98,12 +109,13 @@ jobs:
         if: success()
         working-directory: .
         env:
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare
           RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ env.R2_S3_API }}
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
         run: |
           set -euo pipefail
           rclone copyto --s3-no-check-bucket "${TF_STATE_DIR}/prod.tfstate" "r2:${R2_BUCKET}/prod.tfstate"

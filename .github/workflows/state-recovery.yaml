@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch secrets from Vault
+        id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: http://vault.lan
@@ -41,11 +42,12 @@ jobs:
           path: github-actions
           role: house-operator
           jwtGithubAudience: https://github.com/House-Operator
+          exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
-            house-operator/data/proxmox api_token | TF_VAR_proxmox_api_token ;
+            house-operator/data/proxmox api_token | PROXMOX_API_TOKEN ;
             house-operator/data/proxmox host | PROXMOX_HOST ;
             house-operator/data/proxmox ssh_private_key | PROXMOX_SSH_PRIVATE_KEY ;
-            house-operator/data/tofu state_passphrase | TF_VAR_tf_state_passphrase
+            house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -55,9 +57,11 @@ jobs:
       - name: Start SSH agent (bpg needs SSH to the PVE node)
         uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:
-          ssh-private-key: ${{ env.PROXMOX_SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ steps.secrets.outputs.PROXMOX_SSH_PRIVATE_KEY }}
 
       - name: Trust the PVE host key
+        env:
+          PROXMOX_HOST: ${{ steps.secrets.outputs.PROXMOX_HOST }}
         run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
       - name: Preflight — secrets bundle present
@@ -68,9 +72,15 @@ jobs:
           }
 
       - name: Init
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
         run: tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate"
 
       - name: Import existing cluster into state (idempotent)
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
         run: |
           set -o pipefail
           imp() { # addr, id
@@ -92,6 +102,9 @@ jobs:
           imp 'module.talos.talos_machine_bootstrap.this' 10.10.4.11
 
       - name: Plan (NO apply) — review before any tofu-apply
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
         run: |
           set -o pipefail
           tofu plan -input=false -no-color 2>&1 \

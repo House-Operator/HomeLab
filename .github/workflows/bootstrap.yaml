@@ -9,9 +9,8 @@ name: bootstrap
 # chart versions and values match the self-managing Applications exactly).
 #
 # Runs on the self-hosted runner because the cluster API (VLAN 4) is not reachable
-# from GitHub-hosted runners. Requires these repo secrets for Argo CD -> GitHub App
-# repository auth: ARGOCD_GITHUB_APP_ID, ARGOCD_GITHUB_APP_INSTALLATION_ID,
-# ARGOCD_GITHUB_APP_PRIVATE_KEY.
+# from GitHub-hosted runners. Secrets (incl. the GitHub App used for Argo CD repo
+# auth) come from Vault and are consumed as step outputs scoped per-step.
 
 on:
   workflow_dispatch: {}
@@ -36,6 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Fetch secrets from Vault
+        id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: http://vault.lan
@@ -43,12 +43,13 @@ jobs:
           path: github-actions
           role: house-operator
           jwtGithubAudience: https://github.com/House-Operator
+          exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
-            house-operator/data/proxmox api_token | TF_VAR_proxmox_api_token ;
-            house-operator/data/tofu state_passphrase | TF_VAR_tf_state_passphrase ;
-            house-operator/data/argocd app_id | APP_ID ;
-            house-operator/data/argocd installation_id | APP_INSTALL_ID ;
-            house-operator/data/argocd private_key | APP_PRIVATE_KEY ;
+            house-operator/data/proxmox api_token | PROXMOX_API_TOKEN ;
+            house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE ;
+            house-operator/data/github-app app_id | APP_ID ;
+            house-operator/data/github-app installation_id | APP_INSTALL_ID ;
+            house-operator/data/github-app private_key | APP_PRIVATE_KEY ;
             house-operator/data/r2 s3_api | R2_S3_API ;
             house-operator/data/r2 bucket | R2_BUCKET ;
             house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
@@ -61,12 +62,13 @@ jobs:
 
       - name: Restore state from R2 if local copy missing
         env:
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare
           RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ env.R2_S3_API }}
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
         run: |
           set -euo pipefail
           if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
@@ -78,6 +80,9 @@ jobs:
 
       - name: Fetch kubeconfig from tofu state
         working-directory: tofu/clusters/prod
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
         run: |
           set -o pipefail
           tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate" \
@@ -141,6 +146,10 @@ jobs:
             --wait --timeout 6m
 
       - name: Configure Argo CD repo access (GitHub App)
+        env:
+          APP_ID: ${{ steps.secrets.outputs.APP_ID }}
+          APP_INSTALL_ID: ${{ steps.secrets.outputs.APP_INSTALL_ID }}
+          APP_PRIVATE_KEY: ${{ steps.secrets.outputs.APP_PRIVATE_KEY }}
         run: |
           exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
           umask 077
