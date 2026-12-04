@@ -18,8 +18,8 @@ prometheusOperator:
         sha: "1445e32820a3776de17f2165d56a0febfc43c79326ba535db98727a33dbbcd47"
     patch:
       image:
-        # renovate: depName=ghcr.io/jkroepke/kube-webhook-certgen tag=1.11.1
-        sha: "8009b04f9873f7279b5adee37fdd03b6a9aa7b6751d4f69fde2683010e41cd1f"
+        # renovate: depName=ghcr.io/jkroepke/kube-webhook-certgen tag=1.11.2
+        sha: "sha256:37829ee2ea964422ab07eaac6b33d81245918173e69f0db9396724f48895672d"
   resources:
     requests:
       cpu: 50m

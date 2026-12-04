@@ -81,7 +81,7 @@ redis:
   enabled: true
   image:
     # renovate: depName=docker.io/library/redis
-    tag: "8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763"
+    tag: "8.12.1-alpine@sha256:eb37f58646a901dc7727cf448cae36daaefaba79de33b5058dab79aa4c04aefb"
   resources:
     requests:
       cpu: 50m
