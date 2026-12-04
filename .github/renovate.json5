@@ -48,10 +48,6 @@
       matchStrings: [
         "# renovate: depName=(?<depName>[^\\n]+)\\n\\s+tag:\\s+\"(?<currentValue>[^@\"]+)@sha256:(?<currentDigest>[a-f0-9]+)\"",
       ],
-      // Tag + digest live on ONE line, so a version bump rewrites both together.
-      // Tagged so the packageRule below can suppress the redundant standalone
-      // digest update that would otherwise collide with the version bump.
-      depTypeTemplate: "image-combined",
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
     },
@@ -124,25 +120,17 @@
       matchPackageNames: ["ghcr.io/sergelogvinov/proxmox-csi-plugin"],
       enabled: false,
     },
-    // Custom regex Format 1 (tag: "version@sha256:digest") already captures both version
-    // and digest in one match — the version-bump update handles both together. A separate
-    // pinDigest update targets the same replaceString and runs first, then the version
-    // bump can't find the original text → collision. Disable the redundant pinDigest.
+    // All three custom regex formats capture BOTH the version (tag, in the field
+    // or the comment) and the digest in one matched block, so a version bump
+    // rewrites tag+digest together. Renovate also offers standalone pinDigest and
+    // `digest` updates for the same block; grouped into the shared helm-image-pins
+    // branch they target the same lines as the version bump → upgrade collision →
+    // "Error updating branch: update failure" → no PR. The images are pinned to
+    // immutable version tags, so digest drift without a version change doesn't
+    // happen — disable both standalone update types; version bumps carry the sha.
     {
       matchManagers: ["custom.regex"],
-      matchUpdateTypes: ["pinDigest"],
-      enabled: false,
-    },
-    // Same collision for Format 1 via standalone `digest` updates: Renovate offers
-    // both "bump version (rewrites tag@sha)" and "re-pin digest of current tag"
-    // for the same line, and both land in the shared helm-image-pins branch ->
-    // upgrade collision -> "Error updating branch: update failure" -> no PR.
-    // The version bump already refreshes the digest, so drop the standalone digest
-    // update for Format 1 only (Format 2/3 are digest-only pins and keep theirs).
-    {
-      matchManagers: ["custom.regex"],
-      matchDepTypes: ["image-combined"],
-      matchUpdateTypes: ["digest"],
+      matchUpdateTypes: ["pinDigest", "digest"],
       enabled: false,
     },
   ],
