@@ -69,8 +69,10 @@ spec:
               fi
 
               # ── Vault OIDC via Dex ────────────────────────────────────────
-              # Always update the config so a rotated client secret is picked up.
-              if ! wget -q --timeout=5 --spider "http://dex.lan/dex/.well-known/openid-configuration" 2>/dev/null; then
+              # Dex is served over TLS (https), trusted via the internal CA
+              # mounted at /ca/ca.crt. Always update the config so a rotated
+              # client secret / CA is picked up.
+              if ! wget -q --timeout=5 --no-check-certificate --spider "https://dex.lan/dex/.well-known/openid-configuration" 2>/dev/null; then
                 echo "WARNING: Dex not reachable at dex.lan, skipping OIDC config."
                 echo "Re-sync the vault app after Dex is deployed."
               else
@@ -81,7 +83,8 @@ spec:
 
                 echo "Writing Dex OIDC config (always applied to pick up secret changes)..."
                 vault write -address="$ADDR" auth/oidc/config \
-                  oidc_discovery_url="http://dex.lan/dex" \
+                  oidc_discovery_url="https://dex.lan/dex" \
+                  oidc_discovery_ca_pem=@/ca/ca.crt \
                   oidc_client_id="vault" \
                   oidc_client_secret="$VAULT_DEX_CLIENT_SECRET" \
                   default_role="default"
@@ -123,6 +126,10 @@ spec:
                 secretKeyRef:
                   name: dex-vault-client
                   key: clientSecret
+          volumeMounts:
+            - name: dex-ca
+              mountPath: /ca
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -136,3 +143,7 @@ spec:
               memory: 32Mi
             limits:
               memory: 64Mi
+      volumes:
+        - name: dex-ca
+          configMap:
+            name: dex-ca

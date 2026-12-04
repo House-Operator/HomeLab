@@ -47,12 +47,3 @@ apiVersion: v1alpha1
 kind: KubeSchedulerConfig
 extraArgs:
   bind-address: 0.0.0.0
----
-# OIDC: validate tokens issued by Dex; groups claim carries House-Operator:<team-slug>.
-apiVersion: v1alpha1
-kind: KubeAPIServerConfig
-extraArgs:
-  oidc-issuer-url: http://dex.lan/dex
-  oidc-client-id: kubernetes
-  oidc-username-claim: email
-  oidc-groups-claim: groups
