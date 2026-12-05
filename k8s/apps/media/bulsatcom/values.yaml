@@ -9,7 +9,11 @@ image:
 
 # Private GHCR package — pull via the sealed dockerconfigjson secret.
 imagePullSecrets:
-  - name: bulsatcom-ghcr
+  - name: ghcr-pull
+
+serviceAccount:
+  create: false
+  name: bulsatcom-sa
 
 # Upstream Bulsatcom account creds (username/password) + the shared access
 # token, all from a SealedSecret mounted at /etc/bulsatcom.
