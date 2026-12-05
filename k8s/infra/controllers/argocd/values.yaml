@@ -21,10 +21,18 @@ configs:
     # TLS terminates at the shared Gateway later; run the server in HTTP mode.
     server.insecure: true
   cm:
-    # External base URL — drives OIDC redirect_uri (must match the Dex client
-    # redirectURI https://argocd.lan/auth/callback) and served over TLS via the
-    # shared Gateway lan-tls-argocd listener.
-    url: https://argocd.lan
+    # Canonical external base URL (public via Cloudflare). additionalUrls lets
+    # Argo CD build the OIDC redirect_uri from the request host, so browser SSO
+    # works on BOTH argocd.ogizhelev.com and argocd.lan (state/session cookies
+    # are host-scoped, so each host must own its own callback). Both callbacks
+    # are registered on the Dex argocd client.
+    url: https://argocd.ogizhelev.com
+    additionalUrls: |
+      - https://argocd.lan
+    # Disable the built-in local admin account — Argo CD is public, so Dex SSO
+    # (GitHub, House-Operator:admins → role:admin) is the only login. Re-enable
+    # via git if SSO is ever unavailable (break-glass).
+    admin.enabled: "false"
     # SSO via the cluster's central Dex (GitHub connector). Argo CD's bundled
     # Dex stays disabled; it talks to https://dex.ogizhelev.com/dex directly. The
     # client secret is read from the argocd-oidc-dex Secret (labelled part-of

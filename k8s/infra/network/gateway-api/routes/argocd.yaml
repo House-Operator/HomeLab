@@ -1,3 +1,6 @@
+# Argo CD — public via Cloudflare (argocd.ogizhelev.com) + LAN via Pi-hole
+# (argocd.lan). external-dns (Cloudflare) creates the proxied CNAME for the
+# public host; external-dns (Pi-hole) keeps the argocd.lan A record → 10.10.4.60.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -7,11 +10,15 @@ spec:
   parentRefs:
     - name: shared
       namespace: gateway
+      sectionName: https
+    - name: shared
+      namespace: gateway
       sectionName: lan
     - name: shared
       namespace: gateway
       sectionName: lan-tls-argocd
   hostnames:
+    - argocd.ogizhelev.com
     - argocd.lan
   rules:
     - matches:
