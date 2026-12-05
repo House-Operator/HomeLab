@@ -1,4 +1,8 @@
 ---
+# Dex — public SSO at dex.ogizhelev.com via the Cloudflare tunnel + shared
+# Gateway `https` listener. external-dns (Cloudflare) creates the proxied CNAME.
+# TLS to public clients terminates at Cloudflare (valid public cert); the in-
+# cluster hop (cloudflared → gateway) uses the internal-CA cert with noTLSVerify.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -8,12 +12,9 @@ spec:
   parentRefs:
     - name: shared
       namespace: gateway
-      sectionName: lan
-    - name: shared
-      namespace: gateway
-      sectionName: lan-tls
+      sectionName: https
   hostnames:
-    - dex.lan
+    - dex.ogizhelev.com
   rules:
     - matches:
         - path:

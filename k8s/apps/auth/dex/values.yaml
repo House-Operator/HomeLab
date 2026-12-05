@@ -1,7 +1,22 @@
-replicaCount: 1
+replicaCount: 2
+
+# Spread the 2 replicas across different nodes for HA. Dex storage is the
+# in-cluster kubernetes (CRD) backend, so all replicas share state/keys safely.
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: dex
+            app.kubernetes.io/instance: dex
+        topologyKey: kubernetes.io/hostname
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
 
 config:
-  issuer: https://dex.lan/dex
+  issuer: https://dex.ogizhelev.com/dex
 
   storage:
     type: kubernetes
@@ -25,7 +40,7 @@ config:
       config:
         clientID: $GITHUB_CLIENT_ID
         clientSecret: $GITHUB_CLIENT_SECRET
-        redirectURI: https://dex.lan/dex/callback
+        redirectURI: https://dex.ogizhelev.com/dex/callback
         orgs:
           - name: House-Operator
         loadAllGroups: false

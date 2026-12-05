@@ -19,9 +19,10 @@ cluster = {
   pod_cidr     = "10.244.0.0/16"
   service_cidr = "10.96.0.0/12"
 
-  # Kubernetes OIDC via Dex (served at https://dex.lan/dex, trusted via the
-  # internal-ca in dex-internal-ca.crt). Rendered into the control-plane
-  # KubeAuthenticationConfig so the generated config matches the live apiserver.
-  oidc_issuer    = "https://dex.lan/dex"
+  # Kubernetes OIDC via Dex (public at https://dex.ogizhelev.com/dex, served
+  # through Cloudflare with a publicly-valid cert → trusted via system roots,
+  # no CA pem). Rendered into the control-plane KubeAuthenticationConfig so the
+  # generated config matches the live apiserver.
+  oidc_issuer    = "https://dex.ogizhelev.com/dex"
   oidc_client_id = "kubernetes"
 }

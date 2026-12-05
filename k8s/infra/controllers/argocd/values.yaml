@@ -26,12 +26,12 @@ configs:
     # shared Gateway lan-tls-argocd listener.
     url: https://argocd.lan
     # SSO via the cluster's central Dex (GitHub connector). Argo CD's bundled
-    # Dex stays disabled; it talks to https://dex.lan/dex directly. The client
-    # secret is read from the argocd-oidc-dex Secret (labelled part-of argocd).
-    # rootCA lets Argo CD trust the internal-CA-signed Dex TLS cert.
+    # Dex stays disabled; it talks to https://dex.ogizhelev.com/dex directly. The
+    # client secret is read from the argocd-oidc-dex Secret (labelled part-of
+    # argocd). Dex is public (Cloudflare) with a valid cert — no rootCA needed.
     oidc.config: |
       name: Dex
-      issuer: https://dex.lan/dex
+      issuer: https://dex.ogizhelev.com/dex
       clientID: argocd
       clientSecret: $argocd-oidc-dex:clientSecret
       requestedScopes:
@@ -42,19 +42,6 @@ configs:
       requestedIDTokenClaims:
         groups:
           essential: true
-      rootCA: |
-        -----BEGIN CERTIFICATE-----
-        MIIBtzCCAT2gAwIBAgIUeu8Mc0vdEreS2dgHhgQvNeF2JyMwCgYIKoZIzj0EAwMw
-        GzEZMBcGA1UEAxMQcHJvZC1pbnRlcm5hbC1jYTAeFw0yNjEyMDMwMDA0MzFaFw0z
-        NjExMzAwMDA0MzFaMBsxGTAXBgNVBAMTEHByb2QtaW50ZXJuYWwtY2EwdjAQBgcq
-        hkjOPQIBBgUrgQQAIgNiAAR8mumgCtx3g3y/AWs26Hlek4YAR9SMa3WUsSyOYV9R
-        SVpOfZ9UVByHT7flxZ17+lFlUwaKf4MfdrfE3LJQ0JTHBEd/Mt1pKHL6SPWmWcPG
-        6dNV4OFehb9csKCSKoJuF8OjQjBAMA4GA1UdDwEB/wQEAwICpDAPBgNVHRMBAf8E
-        BTADAQH/MB0GA1UdDgQWBBRAP3q49rBujCQaXY3L6MbKPukCrDAKBggqhkjOPQQD
-        AwNoADBlAjAlGXh5GRKuHsXH6CTb2jIh7C32WuBx7BXnYvwFUp6Uo3Hu5dj49TBU
-        wSdiJ9TnbHkCMQCmutTinNvpMJDhuf2+tR+dCfzpvzd2cycYef/oWBSbIowlqfjm
-        7CqIm1F28pHGEoo=
-        -----END CERTIFICATE-----
     # ArgoCD excludes both Endpoints and EndpointSlice by default to avoid
     # noise from Kubernetes-managed resources. Keep Endpoints excluded (the
     # controller auto-creates them for every Service with a selector) but

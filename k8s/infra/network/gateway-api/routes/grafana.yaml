@@ -1,4 +1,5 @@
-# Grafana — LAN-only (Dex SSO requires dex.lan, which is not public).
+# Grafana — LAN-only for now (its public move is a follow-up). Auth is via the
+# public Dex (dex.ogizhelev.com); the browser redirects out to Dex and back.
 # external-dns (Pi-hole) sees grafana.lan → creates A record 10.10.4.60.
 # Served over HTTPS via the dedicated lan-tls-grafana listener (internal CA).
 apiVersion: gateway.networking.k8s.io/v1
