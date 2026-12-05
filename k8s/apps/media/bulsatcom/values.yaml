@@ -29,7 +29,7 @@ auth:
   tokenKey: token
 
 config:
-  # publicBaseUrl: ""
+  publicBaseUrl: "https://m3u.lan"
   debug: false
 
 service:
