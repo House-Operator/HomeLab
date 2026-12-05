@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: threadfin
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: homelab
+  sources:
+    - repoURL: oci://oci.trueforge.org/truecharts
+      chart: threadfin
+      # renovate: depName=threadfin registryUrl=oci://oci.trueforge.org/truecharts
+      targetRevision: 5.0.0
+      helm:
+        releaseName: threadfin
+        valueFiles:
+          - $values/k8s/apps/media/threadfin/values.yaml
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      ref: values
+    # HTTPRoute from this repo.
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/media/threadfin
+      directory:
+        exclude: "values.yaml"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: threadfin
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
