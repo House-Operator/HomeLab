@@ -21,6 +21,40 @@ configs:
     # TLS terminates at the shared Gateway later; run the server in HTTP mode.
     server.insecure: true
   cm:
+    # External base URL — drives OIDC redirect_uri (must match the Dex client
+    # redirectURI https://argocd.lan/auth/callback) and served over TLS via the
+    # shared Gateway lan-tls-argocd listener.
+    url: https://argocd.lan
+    # SSO via the cluster's central Dex (GitHub connector). Argo CD's bundled
+    # Dex stays disabled; it talks to https://dex.lan/dex directly. The client
+    # secret is read from the argocd-oidc-dex Secret (labelled part-of argocd).
+    # rootCA lets Argo CD trust the internal-CA-signed Dex TLS cert.
+    oidc.config: |
+      name: Dex
+      issuer: https://dex.lan/dex
+      clientID: argocd
+      clientSecret: $argocd-oidc-dex:clientSecret
+      requestedScopes:
+        - openid
+        - profile
+        - email
+        - groups
+      requestedIDTokenClaims:
+        groups:
+          essential: true
+      rootCA: |
+        -----BEGIN CERTIFICATE-----
+        MIIBtzCCAT2gAwIBAgIUeu8Mc0vdEreS2dgHhgQvNeF2JyMwCgYIKoZIzj0EAwMw
+        GzEZMBcGA1UEAxMQcHJvZC1pbnRlcm5hbC1jYTAeFw0yNjEyMDMwMDA0MzFaFw0z
+        NjExMzAwMDA0MzFaMBsxGTAXBgNVBAMTEHByb2QtaW50ZXJuYWwtY2EwdjAQBgcq
+        hkjOPQIBBgUrgQQAIgNiAAR8mumgCtx3g3y/AWs26Hlek4YAR9SMa3WUsSyOYV9R
+        SVpOfZ9UVByHT7flxZ17+lFlUwaKf4MfdrfE3LJQ0JTHBEd/Mt1pKHL6SPWmWcPG
+        6dNV4OFehb9csKCSKoJuF8OjQjBAMA4GA1UdDwEB/wQEAwICpDAPBgNVHRMBAf8E
+        BTADAQH/MB0GA1UdDgQWBBRAP3q49rBujCQaXY3L6MbKPukCrDAKBggqhkjOPQQD
+        AwNoADBlAjAlGXh5GRKuHsXH6CTb2jIh7C32WuBx7BXnYvwFUp6Uo3Hu5dj49TBU
+        wSdiJ9TnbHkCMQCmutTinNvpMJDhuf2+tR+dCfzpvzd2cycYef/oWBSbIowlqfjm
+        7CqIm1F28pHGEoo=
+        -----END CERTIFICATE-----
     # ArgoCD excludes both Endpoints and EndpointSlice by default to avoid
     # noise from Kubernetes-managed resources. Keep Endpoints excluded (the
     # controller auto-creates them for every Service with a selector) but
@@ -32,6 +66,14 @@ configs:
         - Endpoints
         clusters:
         - "*"
+  # SSO authorization: the GitHub team House-Operator:admins (surfaced by Dex
+  # as the group "House-Operator:admins") gets full Argo CD admin. Everyone else
+  # authenticates but receives no permissions. Mirrors the k8s cluster-admin
+  # ClusterRoleBinding for the same team.
+  rbac:
+    policy.csv: |
+      g, House-Operator:admins, role:admin
+    scopes: "[groups, email]"
   # Keep the Application/AppProject CRDs on uninstall so a self-sync can never
   # cascade-delete every Application in the cluster.
   crds:

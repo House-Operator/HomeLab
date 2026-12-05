@@ -77,3 +77,19 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    # TLS for argocd.lan — OIDC login via Dex requires HTTPS (secure cookies +
+    # redirect integrity). Exact hostname so the SAN is argocd.lan, not *.lan.
+    # cert-manager mints the cert from internal-ca via the gateway-wide shim.
+    - name: lan-tls-argocd
+      protocol: HTTPS
+      port: 443
+      hostname: "argocd.lan"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            group: ""
+            name: shared-gateway-lan-tls-argocd
+      allowedRoutes:
+        namespaces:
+          from: All

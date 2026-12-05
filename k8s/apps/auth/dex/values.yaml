@@ -45,6 +45,12 @@ config:
       redirectURIs:
         - http://vault.lan/ui/vault/auth/oidc/oidc/callback
         - http://localhost:8250/oidc/callback
+    - id: argocd
+      name: Argo CD
+      secretEnv: ARGOCD_CLIENT_SECRET
+      redirectURIs:
+        - https://argocd.lan/auth/callback
+        - http://localhost:8085/auth/callback # argocd CLI (--sso)
 
 envVars:
   - name: GITHUB_CLIENT_ID
@@ -67,6 +73,11 @@ envVars:
       secretKeyRef:
         name: dex-clients
         key: vaultClientSecret
+  - name: ARGOCD_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: dex-clients
+        key: argocdClientSecret
 
 resources:
   requests:
