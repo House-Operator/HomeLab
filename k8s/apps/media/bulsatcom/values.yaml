@@ -4,7 +4,7 @@
 
 image:
   repository: ghcr.io/house-operator/bulsatcom-k8s
-  tag: "1.0.0" # chart appVersion; pin by digest once published
+  tag: "1.0.1" # chart appVersion; pin by digest once published
   pullPolicy: IfNotPresent
 
 # Private GHCR package — pull via the sealed dockerconfigjson secret.
@@ -29,7 +29,7 @@ auth:
   tokenKey: token
 
 config:
-  publicBaseUrl: "https://m3u.ogizhelev.com"
+  # publicBaseUrl: ""
   debug: false
 
 service:
