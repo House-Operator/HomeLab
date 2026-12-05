@@ -8,6 +8,9 @@ spec:
     - name: shared
       namespace: gateway
       sectionName: lan
+    - name: shared
+      namespace: gateway
+      sectionName: lan-tls-argocd
   hostnames:
     - argocd.lan
   rules:
