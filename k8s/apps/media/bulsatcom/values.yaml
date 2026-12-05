@@ -29,7 +29,7 @@ auth:
   tokenKey: token
 
 config:
-  publicBaseUrl: "https://bulsatcom.lan"
+  publicBaseUrl: "https://m3u.ogizhelev.com"
   debug: false
 
 service:
