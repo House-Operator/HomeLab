@@ -16,7 +16,7 @@ spec:
       sectionName: lan
   hostnames:
     - m3u.ogizhelev.com
-    - m3u.lan
+    - bulsatcom.lan
   rules:
     - matches:
         - path:

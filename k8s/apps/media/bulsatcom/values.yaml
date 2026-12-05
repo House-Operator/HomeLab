@@ -29,7 +29,7 @@ auth:
   tokenKey: token
 
 config:
-  # publicBaseUrl: ""
+  publicBaseUrl: "https://bulsatcom.lan"
   debug: false
 
 service:
