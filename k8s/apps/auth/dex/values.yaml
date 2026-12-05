@@ -81,7 +81,7 @@ config:
       name: Grafana
       secretEnv: GRAFANA_CLIENT_SECRET
       redirectURIs:
-        - https://grafana.lan/login/generic_oauth
+        - https://grafana.ogizhelev.com/login/generic_oauth
 
 envVars:
   - name: GITHUB_CLIENT_ID
