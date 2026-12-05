@@ -6,10 +6,9 @@ module "talos" {
   proxmox           = var.proxmox
   proxmox_api_token = var.proxmox_api_token
 
-  # CA that signs the Dex (OIDC issuer) TLS cert. Present for this existing
-  # cluster so the generated control-plane config matches the live apiserver;
-  # absent on a fresh build (OIDC then applied post-bootstrap).
-  oidc_ca_pem = fileexists("${path.module}/dex-internal-ca.crt") ? file("${path.module}/dex-internal-ca.crt") : ""
+  # Dex (OIDC issuer) is public via Cloudflare with a publicly-valid cert, so
+  # the apiserver trusts it via system roots — no CA pem needed.
+  oidc_ca_pem = ""
 }
 
 # Write the kubeconfig + talosconfig to local files for bootstrap/debugging.
