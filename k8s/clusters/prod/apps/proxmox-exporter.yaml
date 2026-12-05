@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: proxmox-exporter
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: homelab
+  sources:
+    - repoURL: https://starttoaster.github.io/proxmox-exporter
+      chart: proxmox-exporter
+      # renovate: depName=proxmox-exporter registryUrl=https://starttoaster.github.io/proxmox-exporter
+      targetRevision: 0.3.1
+      helm:
+        releaseName: proxmox-exporter
+        valueFiles:
+          - $values/k8s/infra/monitoring/proxmox-exporter/values.yaml
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/infra/monitoring/proxmox-exporter
+      directory:
+        include: "{*.sealedsecret.yaml,*.configmap.yaml}"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: proxmox-exporter
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

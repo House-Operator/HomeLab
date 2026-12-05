@@ -20,6 +20,7 @@ spec:
     - https://kubernetes-sigs.github.io/external-dns
     - https://nvidia.github.io/k8s-device-plugin
     - https://charts.dexidp.io
+    - https://starttoaster.github.io/proxmox-exporter
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
