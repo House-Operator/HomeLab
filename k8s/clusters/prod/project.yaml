@@ -7,6 +7,7 @@ spec:
   description: Homelab platform + applications
   sourceRepos:
     - https://github.com/House-Operator/HomeLab.git
+    - https://github.com/House-Operator/bulsatcom-k8s.git
     - https://github.com/ogizhelev/FrigateLPRManagement.v2.git
     - https://helm.cilium.io
     - https://helm.releases.hashicorp.com

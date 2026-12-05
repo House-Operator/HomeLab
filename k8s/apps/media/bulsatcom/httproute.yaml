@@ -1,0 +1,27 @@
+# bulsatcom IPTV gateway — public via cloudflared (m3u.ogizhelev.com) + local
+# via Pi-hole DNS (m3u.lan). external-dns (Cloudflare) creates the proxied CNAME
+# to the tunnel; external-dns (Pi-hole) creates the A record to 10.10.4.60.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: bulsatcom
+  namespace: bulsatcom
+spec:
+  parentRefs:
+    - name: shared
+      namespace: gateway
+      sectionName: https
+    - name: shared
+      namespace: gateway
+      sectionName: lan
+  hostnames:
+    - m3u.ogizhelev.com
+    - m3u.lan
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: bulsatcom
+          port: 8080
