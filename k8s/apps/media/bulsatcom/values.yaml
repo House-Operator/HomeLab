@@ -29,7 +29,7 @@ auth:
   tokenKey: token
 
 config:
-  publicBaseUrl: "https://m3u.lan"
+  publicBaseUrl: "https://bulsatcom.lan"
   debug: false
 
 service:
