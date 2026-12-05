@@ -15,11 +15,11 @@ spec:
     - https://bitnami.github.io/sealed-secrets
     - https://argoproj.github.io/argo-helm
     - ghcr.io/sergelogvinov/charts
+    - ghcr.io/darkcitylab/charts
     - https://prometheus-community.github.io/helm-charts
     - https://kubernetes-sigs.github.io/external-dns
     - https://nvidia.github.io/k8s-device-plugin
     - https://charts.dexidp.io
-    - oci.trueforge.org/truecharts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"

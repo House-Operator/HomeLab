@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: threadfin
+  namespace: threadfin
+spec:
+  type: ClusterIP
+  selector:
+    app: threadfin
+  ports:
+    - port: 34400
+      targetPort: 34400
