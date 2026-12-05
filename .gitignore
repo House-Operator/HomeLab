@@ -36,6 +36,9 @@ override.tf.json
 *_override.tf.json
 # NOTE: .terraform.lock.hcl and *.auto.tfvars ARE committed (config, no secrets)
 
+# app-specific plaintext configs (sealed versions committed instead)
+k8s/apps/media/threadfin/settings.json
+
 # ---- Local reference / scratch ----
 ClusterCreator/
 .DS_Store
