@@ -1,5 +1,15 @@
 replicaCount: 2
 
+# Replace pods in-place on rollout. With hard anti-affinity and only 2
+# schedulable worker nodes, a surge pod (default maxSurge 25%→1) has no 3rd
+# node to land on and the rollout wedges; maxSurge 0 + maxUnavailable 1 frees
+# a node first, then schedules the new pod there (one replica down briefly).
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+
 # Spread the 2 replicas across different nodes for HA. Dex storage is the
 # in-cluster kubernetes (CRD) backend, so all replicas share state/keys safely.
 affinity:
