@@ -67,6 +67,36 @@ grafana:
   deploymentStrategy:
     type: Recreate
     rollingUpdate: ~
+  # Dex OIDC SSO (GitHub). Client secret comes from the grafana-oidc Secret via
+  # envFromSecret (key GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET → client_secret).
+  # Grafana's backend reaches https://dex.lan over the internal CA mounted below.
+  envFromSecret: grafana-oidc
+  extraConfigmapMounts:
+    - name: dex-ca
+      configMap: dex-internal-ca
+      mountPath: /etc/ssl/certs/dex
+      readOnly: true
+  grafana.ini:
+    server:
+      root_url: https://grafana.lan
+      domain: grafana.lan
+    auth:
+      disable_login_form: true
+    auth.generic_oauth:
+      enabled: true
+      name: Dex
+      client_id: grafana
+      scopes: "openid profile email groups"
+      auth_url: https://dex.lan/dex/auth
+      token_url: https://dex.lan/dex/token
+      api_url: https://dex.lan/dex/userinfo
+      login_attribute_path: preferred_username
+      groups_attribute_path: groups
+      # Only House-Operator:admins get Admin; everyone else is rejected (strict).
+      role_attribute_path: "contains(groups[*], 'House-Operator:admins') && 'Admin' || ''"
+      role_attribute_strict: true
+      tls_client_ca: /etc/ssl/certs/dex/ca.crt
+      use_pkce: true
   image:
     # renovate: depName=docker.io/grafana/grafana tag=13.3.2
     sha: "81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101"
