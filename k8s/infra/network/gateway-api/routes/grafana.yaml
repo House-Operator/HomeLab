@@ -1,6 +1,6 @@
-# Grafana — public via cloudflared + local via Pi-hole DNS.
-# external-dns (Cloudflare) sees grafana.ogizhelev.com → creates proxied CNAME to tunnel.
-# external-dns (Pi-hole) sees grafana.lan → creates A record 10.10.4.60 in Pi-hole.
+# Grafana — LAN-only (Dex SSO requires dex.lan, which is not public).
+# external-dns (Pi-hole) sees grafana.lan → creates A record 10.10.4.60.
+# Served over HTTPS via the dedicated lan-tls-grafana listener (internal CA).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -10,12 +10,11 @@ spec:
   parentRefs:
     - name: shared
       namespace: gateway
-      sectionName: https
+      sectionName: lan
     - name: shared
       namespace: gateway
-      sectionName: lan
+      sectionName: lan-tls-grafana
   hostnames:
-    - grafana.ogizhelev.com
     - grafana.lan
   rules:
     - matches:

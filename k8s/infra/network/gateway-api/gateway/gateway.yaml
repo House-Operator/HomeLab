@@ -93,3 +93,17 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    # TLS for grafana.lan — Grafana Dex SSO (generic_oauth) over HTTPS; LAN-only.
+    - name: lan-tls-grafana
+      protocol: HTTPS
+      port: 443
+      hostname: "grafana.lan"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            group: ""
+            name: shared-gateway-lan-tls-grafana
+      allowedRoutes:
+        namespaces:
+          from: All
