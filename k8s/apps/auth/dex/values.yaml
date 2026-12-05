@@ -74,6 +74,7 @@ config:
       name: Argo CD
       secretEnv: ARGOCD_CLIENT_SECRET
       redirectURIs:
+        - https://argocd.ogizhelev.com/auth/callback
         - https://argocd.lan/auth/callback
         - http://localhost:8085/auth/callback # argocd CLI (--sso)
     - id: grafana
