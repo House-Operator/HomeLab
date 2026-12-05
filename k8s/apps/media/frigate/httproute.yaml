@@ -7,12 +7,8 @@ spec:
   parentRefs:
     - name: shared
       namespace: gateway
-      sectionName: https
-    - name: shared
-      namespace: gateway
       sectionName: lan
   hostnames:
-    - frigate.ogizhelev.com
     - frigate.lan
   rules:
     - matches:
