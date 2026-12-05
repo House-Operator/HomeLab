@@ -48,7 +48,7 @@ jobs:
           jwtGithubAudience: https://github.com/House-Operator
           exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
-            house-operator/data/proxmox api_token | PROXMOX_API_TOKEN ;
+            house-operator/data/proxmox/hp provider_api_token | PROXMOX_API_TOKEN ;
             house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE ;
             house-operator/data/github-app app_id | APP_ID ;
             house-operator/data/github-app installation_id | APP_INSTALL_ID ;
