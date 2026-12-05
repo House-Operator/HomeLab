@@ -19,7 +19,7 @@ spec:
     - https://kubernetes-sigs.github.io/external-dns
     - https://nvidia.github.io/k8s-device-plugin
     - https://charts.dexidp.io
-    - oci://oci.trueforge.org/truecharts
+    - oci.trueforge.org/truecharts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
