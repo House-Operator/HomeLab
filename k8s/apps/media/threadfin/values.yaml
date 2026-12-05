@@ -1,0 +1,8 @@
+# Helm values override for the TrueCharts threadfin chart.
+# Chart: oci://oci.trueforge.org/truecharts/threadfin
+# Ingress is disabled — exposure is via the HTTPRoute in this directory.
+
+persistence:
+  config:
+    storageClass: nvme
+    size: 1Gi
