@@ -15,6 +15,12 @@ spec:
       labels:
         app: frigate
     spec:
+      # Host PID namespace: the NVIDIA driver records each GPU process's PID in the
+      # namespace where its CUDA context was created. Without hostPID those are
+      # Frigate's container-local PIDs, which don't exist in the host /proc, so
+      # nvidia_gpu_exporter reports process_name=[Not Found]/empty container_id.
+      # With hostPID, Frigate's GPU procs use host PIDs and the exporter resolves them.
+      hostPID: true
       nodeSelector:
         nvidia.com/gpu.present: "true"
       tolerations:
