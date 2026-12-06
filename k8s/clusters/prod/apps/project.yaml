@@ -8,7 +8,7 @@ spec:
   sourceRepos:
     - https://github.com/House-Operator/HomeLab.git
     - https://github.com/House-Operator/bulsatcom-k8s.git
-    - https://github.com/ogizhelev/FrigateLPRManagement.v2.git
+    - https://github.com/House-Operator/FrigateLPRManagement.v2.git
     - https://helm.cilium.io
     - https://helm.releases.hashicorp.com
     - https://charts.jetstack.io
