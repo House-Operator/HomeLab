@@ -49,12 +49,15 @@ spec:
               drop: ["ALL"]
             seccompProfile:
               type: RuntimeDefault
+          # Probe the lightweight landing page, NOT /metrics — hitting /metrics
+          # forces a full GPU collection each probe (too slow for the 1s default
+          # timeout -> broken pipe + never Ready).
           livenessProbe:
-            httpGet: { path: /metrics, port: metrics }
+            httpGet: { path: /, port: metrics }
             initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
-            httpGet: { path: /metrics, port: metrics }
+            httpGet: { path: /, port: metrics }
             initialDelaySeconds: 5
           resources:
             requests:
