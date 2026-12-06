@@ -91,7 +91,7 @@ spec:
               printf 'path "house-operator/data/proxmox/*" {\n  capabilities = ["read"]\n}\npath "house-operator/data/tofu" {\n  capabilities = ["read"]\n}\npath "house-operator/data/r2" {\n  capabilities = ["read"]\n}\npath "house-operator/metadata/*" {\n  capabilities = ["read","list"]\n}\n' \
                 | vault policy write -address="$ADDR" house-operator-plan -
 
-              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","event_name":"pull_request","base_ref":"refs/heads/main","actor_id":"20031065"},"token_policies":["house-operator-plan"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","event_name":"pull_request","base_ref":"main","actor_id":"20031065"},"token_policies":["house-operator-plan"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator-pr -
 
               echo "PR plan role + policy configured."
