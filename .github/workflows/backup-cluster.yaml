@@ -96,7 +96,6 @@ jobs:
       - name: Produce artifacts and back up to R2 (restic)
         env:
           TALOSCONFIG: ${{ runner.temp }}/talosconfig
-          VAULT_ADDR: http://vault.lan
           VAULT_TOKEN: ${{ steps.secrets.outputs.vault_token }}
           RESTIC_REPOSITORY: s3:${{ steps.secrets.outputs.R2_S3_API }}/${{ steps.secrets.outputs.R2_BUCKET }}/restic-cluster
           RESTIC_PASSWORD: ${{ steps.secrets.outputs.RESTIC_PASSWORD }}
@@ -118,8 +117,15 @@ jobs:
                       .items[].metadata.ownerReferences, .items[].metadata.generation)' \
             > "$WORK/sealed-secrets-key.yaml"
 
-          # (2) Vault raft snapshot (token scoped to the snapshot path only).
-          vault operator raft snapshot save "$WORK/vault-raft.snap"
+          # (2) Vault raft snapshot — taken INSIDE the cluster and streamed out.
+          # The snapshot API redirects to the active node's advertised api_addr
+          # (an internal pod IP:8200) which the runner can't route to, so run it
+          # via kubectl exec against vault-active (where the redirect resolves).
+          # The binary goes straight to the file (command-level '>'), not through
+          # the log sed. Token (vault-snapshot policy) passed into the pod.
+          kubectl -n vault exec vault-0 -- \
+            env VAULT_ADDR=http://vault-active.vault:8200 VAULT_TOKEN="$VAULT_TOKEN" \
+            vault operator raft snapshot save - > "$WORK/vault-raft.snap"
 
           # (3) Talos etcd snapshot.
           talosctl -n "$(cat "$RUNNER_TEMP/cp_ip")" etcd snapshot "$WORK/talos-etcd.snap"
