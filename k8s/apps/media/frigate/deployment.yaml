@@ -60,12 +60,13 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               # s6-overlay (PID 1) chowns runtime dirs, fixes perms, and drops
-              # privileges to service users; these are the caps it needs after
-              # drop ALL. Frigate stays root (runAsNonRoot/readOnlyRootFilesystem
+              # privileges to service users; NET_RAW lets Frigate open pcap
+              # handlers for per-interface network stats. Minimal set after drop
+              # ALL. Frigate stays root (runAsNonRoot/readOnlyRootFilesystem
               # accepted in .trivyignore.yaml).
               drop: ["ALL"]
               add:
-                ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "SETPCAP"]
+                ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "NET_RAW", "SETGID", "SETUID", "SETPCAP"]
             seccompProfile:
               type: RuntimeDefault
           envFrom:
