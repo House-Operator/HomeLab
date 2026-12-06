@@ -25,13 +25,13 @@ TF_STATE_DIR="${TF_STATE_DIR:-$HOME/dr-tfstate}"; mkdir -p "$TF_STATE_DIR"
 j() { jq -r "$2" "$BUNDLE/$1"; }
 
 # ── Secrets from the bundle ───────────────────────────────────────────────
-export TF_VAR_tf_state_passphrase="$(j vault-tofu.json .state_passphrase)"
-export TF_VAR_proxmox_api_token="$(j vault-proxmox-hp.json .provider_api_token)"
+TF_VAR_tf_state_passphrase="$(j vault-tofu.json .state_passphrase)"; export TF_VAR_tf_state_passphrase
+TF_VAR_proxmox_api_token="$(j vault-proxmox-hp.json .provider_api_token)"; export TF_VAR_proxmox_api_token
 PROXMOX_HOST="$(j vault-proxmox-hp.json .host)"
 R2_S3_API="$(j vault-r2.json .s3_api)"; R2_BUCKET="$(j vault-r2.json .bucket)"
 export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_REGION=auto
-export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$(j vault-r2.json .access_key_id)"
-export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(j vault-r2.json .secret_access_key)"
+RCLONE_CONFIG_R2_ACCESS_KEY_ID="$(j vault-r2.json .access_key_id)"; export RCLONE_CONFIG_R2_ACCESS_KEY_ID
+RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(j vault-r2.json .secret_access_key)"; export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY
 export RCLONE_CONFIG_R2_ENDPOINT="$R2_S3_API"
 
 # ── SSH to PVE (bpg provider needs it for image import) ───────────────────

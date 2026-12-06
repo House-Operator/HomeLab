@@ -58,6 +58,7 @@ done
 
 echo
 echo "Bundle staged. Contents:"
+# shellcheck disable=SC2012 # controlled bundle dir, filenames are known-safe; find -printf isn't portable to macOS
 ls -1 "$OUT" | sed 's/^/  /'
 echo
 echo "Encrypt to OFFLINE media (passphrase prompt), then shred the plaintext:"

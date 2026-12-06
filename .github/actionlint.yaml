@@ -1,0 +1,6 @@
+# actionlint config. Declare the self-hosted runner labels used in this repo so
+# `runs-on: [self-hosted, homelab]` is recognized (otherwise actionlint reports
+# the custom label as unknown).
+self-hosted-runner:
+  labels:
+    - homelab
