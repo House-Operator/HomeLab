@@ -1,0 +1,65 @@
+name: Stale
+
+# Daily housekeeping, combined into one file with two jobs:
+#   - stale          : mark then close inactive issues/PRs (actions/stale)
+#   - prune-branches : warn on then delete long-abandoned branches
+# Hosted runners, GITHUB_TOKEN only (no Vault). Actions are SHA-pinned with a
+# version comment so Dependabot (github-actions ecosystem) keeps them fresh.
+# The schedule minute is off :00 to dodge GitHub's top-of-hour scheduled-run
+# congestion (which can delay a 0-minute cron by many minutes).
+
+on:
+  schedule:
+    - cron: "17 2 * * *" # ~02:17 UTC daily
+  workflow_dispatch: {}
+
+# Least privilege by default; each job widens only what it needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: stale-${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  stale:
+    name: Stale issues + PRs
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write # label/comment/close issues
+      pull-requests: write # label/comment/close PRs
+      contents: write # delete-branch on closed stale PRs
+    steps:
+      - uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9.1.0
+        with:
+          stale-issue-message: "This issue has been automatically marked as stale because it has not had recent activity within the last 17 days. It will be closed in 3 days, if no further activity occurs. Thank you for your contributions."
+          stale-pr-message: "This PR has been automatically marked as stale because it has not had recent activity within the last 17 days. It will be closed in 3 days, if no further activity occurs. Thank you for your contributions."
+          close-issue-message: "This issue has been automatically closed, as no activity occurred within the last 20 days."
+          close-pr-message: "This PR has been automatically closed, as no activity occurred within the last 20 days."
+          days-before-issue-stale: 17
+          days-before-pr-stale: 17
+          days-before-issue-close: 3
+          days-before-pr-close: 3
+          stale-issue-label: stale
+          stale-pr-label: stale
+          operations-per-run: 800
+          delete-branch: true
+
+  prune-branches:
+    name: Remove stale branches
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # delete branches + post the stale-branch comment
+      pull-requests: write # read open PRs (ignore-branches-with-open-prs) + comment
+    steps:
+      - uses: fpicalausa/remove-stale-branches@9b829bc2975ade0c61e64e9613def53ec0732440 # v2.6.1
+        with:
+          dry-run: false
+          exempt-protected-branches: true
+          stale-branch-message: "@{author} Your branch [{branchName}]({branchUrl}) hasn't been updated in the last 60 days and is marked as stale. It will be removed in a week.\r\nIf you want to keep this branch around, delete this comment or add new commits to this branch."
+          days-before-branch-stale: 60
+          days-before-branch-delete: 7
+          operations-per-run: 1000
+          ignore-unknown-authors: true
+          default-recipient: ogizhelev
+          ignore-branches-with-open-prs: true
