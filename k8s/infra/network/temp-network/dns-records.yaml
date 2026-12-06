@@ -32,27 +32,13 @@ spec:
     #   targets:
     #     - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
 
-    # ── Proxied CNAMEs → cf6 tunnel ────────────────────────────────────────────
-    - dnsName: cctv.ogizhelev.com
-      recordTTL: 1
-      recordType: CNAME
-      targets:
-        - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
-    # - dnsName: cf6.ogizhelev.com
-    #   recordTTL: 1
-    #   recordType: CNAME
-    #   targets:
-    #     - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
-    # - dnsName: jellyfin.ogizhelev.com
-    #   recordTTL: 1
-    #   recordType: CNAME
-    #   targets:
-    #     - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
-    # - dnsName: j.ogizhelev.com
-    #   recordTTL: 1
-    #   recordType: CNAME
-    #   targets:
-    #     - aa6539b5-827a-45f5-b7c7-4b417f4b4c21.cfargotunnel.com
+    # cctv.ogizhelev.com is published by its HTTPRoute (temp-network/cctv) via
+    # external-dns' gateway-httproute source, which targets the current tunnel
+    # (--default-targets in external-dns/values.yaml). No static entry here, so
+    # it can't go stale when the tunnel rotates. The old "cf6" tunnel
+    # (aa6539b5-…) is dead; don't re-add hardcoded tunnel CNAMEs — add an
+    # HTTPRoute instead.
+
 
     # ── Unproxied CNAMEs ───────────────────────────────────────────────────────
     - dnsName: sig1._domainkey.ogizhelev.com
