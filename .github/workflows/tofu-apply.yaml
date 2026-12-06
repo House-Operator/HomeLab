@@ -35,6 +35,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Require a verified-signed commit before Vault
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}" --jq '.commit.verification.verified')
+          [ "$v" = "true" ] || { echo "::error::Commit ${{ github.sha }} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
+          echo "Commit signature verified."
+
       - name: Fetch secrets from Vault
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0

@@ -44,8 +44,12 @@ spec:
 
               # ── GitHub Actions OIDC (JWT) ─────────────────────────────────
               # Mounted at path "github-actions" (self-documenting). Role
-              # "house-operator" lets any repo in the House-Operator org read
-              # the house-operator KV v2 engine. Config written idempotently.
+              # "house-operator" is scoped to the HomeLab repo AND the main ref
+              # (bound_claims repository + ref) — so only workflows running from
+              # main can read the house-operator KV v2 engine. This covers every
+              # current and future workflow on that role (tofu-apply, bootstrap,
+              # backup-apps, renovate); PR/feature-branch runs are refused.
+              # Config written idempotently.
               if ! vault auth list -address="$ADDR" 2>/dev/null | grep -q "^github-actions/"; then
                 echo "Enabling JWT auth at path github-actions..."
                 vault auth enable -address="$ADDR" -path=github-actions jwt
@@ -58,7 +62,7 @@ spec:
               printf 'path "house-operator/data/*" {\n  capabilities = ["read"]\n}\npath "house-operator/metadata/*" {\n  capabilities = ["read","list"]\n}\n' \
                 | vault policy write -address="$ADDR" house-operator-ci -
 
-              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository_owner":"House-Operator"},"token_policies":["house-operator-ci"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main"},"token_policies":["house-operator-ci"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator -
 
               echo "GitHub Actions JWT auth configured."
@@ -71,7 +75,7 @@ spec:
               printf 'path "sys/storage/raft/snapshot" {\n  capabilities = ["read","sudo"]\n}\n' \
                 | vault policy write -address="$ADDR" vault-snapshot -
 
-              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository_owner":"House-Operator","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/backup-cluster.yaml@*"},"token_policies":["house-operator-ci","vault-snapshot"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/backup-cluster.yaml@refs/heads/main"},"token_policies":["house-operator-ci","vault-snapshot"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator-backup -
 
               echo "Backup snapshot role + policy configured."

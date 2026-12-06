@@ -83,6 +83,13 @@ runner. `talosctl` major/minor bumps are intentionally disabled — the Talos ve
 coupled to `talos_cluster.auto.tfvars` and must be bumped in both places together.
 
 ## Security notes
+- **Vault trust is main-only.** The `github-actions` JWT roles bind `repository: House-Operator/HomeLab` **and** `ref: refs/heads/main` (`configure-auth.yaml`), so a workflow can only read secrets when it runs **from main** — any PR / feature-branch / other-repo run is refused. This applies to every current and future workflow on the `house-operator` role automatically. `house-operator-backup` additionally pins `job_workflow_ref` to `backup-cluster.yaml@refs/heads/main`.
+  - Consequence: `tofu-plan` no longer runs on PRs (it used to hand the Proxmox token + PVE SSH key + state passphrase + R2 creds to PR branches). It's now manual (`workflow_dispatch`) from main; PR-time checks are `tofu-validate` (no secrets).
+- **Signed-commit gate before Vault.** Every Vault-using workflow runs a step that calls `gh api .../commits/${{ github.sha }}` and aborts unless `commit.verification.verified == true` — so secrets are never fetched for an unverified commit. PR merges via the GitHub UI produce **GitHub-signed** merge commits (`verified`), so main's HEAD always passes; a direct unsigned push to main would be refused.
+  - Recommended hardening (not auto-enabled — it changes merge ergonomics): add a **"require signed commits"** rule to the `default-branch` ruleset so unsigned commits can't reach main at all. With merge-commit PRs that pulls in unsigned PR commits, so pair it with **squash-merge** (one GitHub-signed commit) or sign your PR commits:
+    ```sh
+    # via the ruleset UI, or add a {"type":"required_signatures"} rule to the default-branch ruleset
+    ```
 - The repo is **private** and single-owner, so `pull_request` on a self-hosted runner is safe.
   If you ever add outside collaborators, set **Actions → Require approval for all external
   contributors** so their PRs can't run on the runner with secrets.
