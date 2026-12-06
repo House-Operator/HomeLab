@@ -66,11 +66,14 @@
       description: "Format 3: sha-only pins in Helm values (kube-prometheus-stack)",
       managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
       matchStrings: [
-        // Capture the WHOLE digest (optional sha256: prefix) so Renovate's
-        // newDigest (always sha256:<hex>) replaces it cleanly rather than
-        // substring-replacing the bare hex and producing sha256:sha256:<hex>.
-        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+sha:\\s+\"(?<currentDigest>(?:sha256:)?[a-f0-9]+)\"",
+        // Capture the indentation so autoReplace preserves the varying nesting.
+        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n(?<indent>[ \\t]+)sha:\\s+\"(?<currentDigest>(?:sha256:)?[a-f0-9]+)\"",
       ],
+      // The chart template hardcodes @sha256:{{ .image.sha }}, so the sha value
+      // MUST be BARE hex. Renovate's newDigest is always sha256:<hex>, so strip
+      // that prefix on write — else it re-injects it and the chart renders
+      // @sha256:sha256:<hex> (ImagePullBackOff). Prior recurrence: commit 7ac2070.
+      autoReplaceStringTemplate: "# renovate: depName={{{depName}}} tag={{#if newValue}}{{{newValue}}}{{else}}{{{currentValue}}}{{/if}}\n{{{indent}}}sha: \"{{#if newDigest}}{{{replace 'sha256:' '' newDigest}}}{{else}}{{{replace 'sha256:' '' currentDigest}}}{{/if}}\"",
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
     },
