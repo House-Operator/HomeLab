@@ -1,0 +1,30 @@
+# Explicit uptime monitor for cctv.ogizhelev.com (the NVR UI behind the
+# temp-network/cctv HTTPRoute). Replaces the monitoring.homelab.io/* annotations
+# that used to live on the HTTPRoute, so there's a single source of truth with
+# full control over interval / SSL / stats.
+apiVersion: monitoring.homelab.io/v1alpha1
+kind: Monitor
+metadata:
+  name: cctv
+  namespace: temp-network
+spec:
+  type: HTTP
+  friendlyName: cctv
+  url: https://cctv.ogizhelev.com/
+  interval: 300 # 5 min
+  timeout: 30
+  responseTimeThreshold: 2000 # ms
+  alertContacts:
+    - alertContactId: 8307662
+  http:
+    method: GET
+    successHttpResponseCodes: ["2xx", "3xx"]
+    followRedirections: true
+    checkSSLErrors: true
+    sslExpirationReminder: true
+    domainExpirationReminder: true
+  config:
+    ipVersion: ipv4Only
+    applicationErrorRetries: 3
+  collectStats: true
+  statsRefreshInterval: 15m
