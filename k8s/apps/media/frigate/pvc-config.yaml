@@ -9,4 +9,4 @@ spec:
   storageClassName: nvme
   resources:
     requests:
-      storage: 20Gi
+      storage: 2Gi
