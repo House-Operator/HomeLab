@@ -1,0 +1,138 @@
+apiVersion: v1
+data:
+  config.yml: |
+    modules:
+      frigate:
+        metrics:
+          - name: frigate_stats_plate_recognition_speed_ms
+            path: '{.embeddings.plate_recognition_speed}'
+            help: "License plate recognition inference time (ms)"
+          - name: frigate_stats_face_recognition_speed_ms
+            path: '{.embeddings.face_recognition_speed}'
+            help: "Face recognition inference time (ms)"
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.back_yard.reconnects_last_hour}'
+            labels: {camera: back_yard}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.back_yard.stalls_last_hour}'
+            labels: {camera: back_yard}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.back_yard.expected_fps}'
+            labels: {camera: back_yard}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.back_yard.detection_enabled}'
+            labels: {camera: back_yard}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.basement.reconnects_last_hour}'
+            labels: {camera: basement}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.basement.stalls_last_hour}'
+            labels: {camera: basement}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.basement.expected_fps}'
+            labels: {camera: basement}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.basement.detection_enabled}'
+            labels: {camera: basement}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.building_entrance.reconnects_last_hour}'
+            labels: {camera: building_entrance}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.building_entrance.stalls_last_hour}'
+            labels: {camera: building_entrance}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.building_entrance.expected_fps}'
+            labels: {camera: building_entrance}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.building_entrance.detection_enabled}'
+            labels: {camera: building_entrance}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.garage.reconnects_last_hour}'
+            labels: {camera: garage}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.garage.stalls_last_hour}'
+            labels: {camera: garage}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.garage.expected_fps}'
+            labels: {camera: garage}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.garage.detection_enabled}'
+            labels: {camera: garage}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.garage_ramp.reconnects_last_hour}'
+            labels: {camera: garage_ramp}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.garage_ramp.stalls_last_hour}'
+            labels: {camera: garage_ramp}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.garage_ramp.expected_fps}'
+            labels: {camera: garage_ramp}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.garage_ramp.detection_enabled}'
+            labels: {camera: garage_ramp}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.kids.reconnects_last_hour}'
+            labels: {camera: kids}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.kids.stalls_last_hour}'
+            labels: {camera: kids}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.kids.expected_fps}'
+            labels: {camera: kids}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.kids.detection_enabled}'
+            labels: {camera: kids}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.ramp.reconnects_last_hour}'
+            labels: {camera: ramp}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.ramp.stalls_last_hour}'
+            labels: {camera: ramp}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.ramp.expected_fps}'
+            labels: {camera: ramp}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.ramp.detection_enabled}'
+            labels: {camera: ramp}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.reolink.reconnects_last_hour}'
+            labels: {camera: reolink}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.reolink.stalls_last_hour}'
+            labels: {camera: reolink}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.reolink.expected_fps}'
+            labels: {camera: reolink}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.reolink.detection_enabled}'
+            labels: {camera: reolink}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.yard.reconnects_last_hour}'
+            labels: {camera: yard}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.yard.stalls_last_hour}'
+            labels: {camera: yard}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.yard.expected_fps}'
+            labels: {camera: yard}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.yard.detection_enabled}'
+            labels: {camera: yard}
+          - name: frigate_stats_camera_reconnects_last_hour
+            path: '{.cameras.yard_gate.reconnects_last_hour}'
+            labels: {camera: yard_gate}
+          - name: frigate_stats_camera_stalls_last_hour
+            path: '{.cameras.yard_gate.stalls_last_hour}'
+            labels: {camera: yard_gate}
+          - name: frigate_stats_camera_expected_fps
+            path: '{.cameras.yard_gate.expected_fps}'
+            labels: {camera: yard_gate}
+          - name: frigate_stats_camera_detection_enabled
+            path: '{.cameras.yard_gate.detection_enabled}'
+            labels: {camera: yard_gate}
+kind: ConfigMap
+metadata:
+  name: frigate-json-exporter
+  namespace: frigate
+  labels:
+    app: frigate-json-exporter
