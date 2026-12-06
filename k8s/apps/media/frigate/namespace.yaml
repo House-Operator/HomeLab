@@ -1,4 +1,15 @@
+# Frigate runs the GPU NVR as root with an s6-overlay capability set and also
+# needs NET_RAW for its pcap per-interface network-stats collector. NET_RAW is a
+# "non-default" capability that PodSecurity baseline/restricted reject at
+# admission, so this namespace runs privileged — same approach as the GPU and
+# monitoring namespaces. The workloads here still declare hardened
+# securityContexts (drop ALL + minimal add, seccomp RuntimeDefault, etc.);
+# privileged only means PSS does not *enforce* those, it does not relax them.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: frigate
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
