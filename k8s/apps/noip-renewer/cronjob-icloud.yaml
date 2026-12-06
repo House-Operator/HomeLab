@@ -1,13 +1,13 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: noip-renewer-account2
+  name: noip-renewer-icloud
   namespace: noip-renewer
   labels:
     app.kubernetes.io/name: noip-renewer
-    noip.account: account2
+    noip.account: icloud
 spec:
-  schedule: "23 5 * * *" # daily 05:23 (staggered 1h after account1)
+  schedule: "23 4 * * *" # daily 04:23 (No-IP hosts expire after 30d; daily = wide margin)
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 300
   successfulJobsHistoryLimit: 3
@@ -20,7 +20,7 @@ spec:
         metadata:
           labels:
             app.kubernetes.io/name: noip-renewer
-            noip.account: account2
+            noip.account: icloud
         spec:
           restartPolicy: Never
           enableServiceLinks: false
@@ -36,17 +36,17 @@ spec:
                   valueFrom:
                     secretKeyRef:
                       name: noip-renewer-creds
-                      key: ACCOUNT2_NO_IP_USERNAME
+                      key: ACCOUNT1_NO_IP_USERNAME
                 - name: NO_IP_PASSWORD
                   valueFrom:
                     secretKeyRef:
                       name: noip-renewer-creds
-                      key: ACCOUNT2_NO_IP_PASSWORD
+                      key: ACCOUNT1_NO_IP_PASSWORD
                 - name: NO_IP_TOTP_KEY
                   valueFrom:
                     secretKeyRef:
                       name: noip-renewer-creds
-                      key: ACCOUNT2_NO_IP_TOTP_KEY
+                      key: ACCOUNT1_NO_IP_TOTP_KEY
                 - name: TRANSLATE_ENABLED
                   value: "false"
               securityContext:
