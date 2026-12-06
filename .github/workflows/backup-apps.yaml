@@ -28,7 +28,9 @@ env:
 jobs:
   backup:
     runs-on: [self-hosted, homelab]
-    environment: homelab-backup
+    environment:
+      # schedule (automation) -> ungated; manual dispatch -> reviewer-gated homelab
+      name: ${{ github.event_name == 'schedule' && 'homelab-backup' || 'homelab' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
