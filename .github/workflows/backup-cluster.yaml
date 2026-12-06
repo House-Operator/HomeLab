@@ -121,11 +121,14 @@ jobs:
           # The snapshot API redirects to the active node's advertised api_addr
           # (an internal pod IP:8200) which the runner can't route to, so run it
           # via kubectl exec against vault-active (where the redirect resolves).
-          # The binary goes straight to the file (command-level '>'), not through
-          # the log sed. Token (vault-snapshot policy) passed into the pod.
+          # This Vault CLI won't stream to '-' (tries to open a file named '-' on
+          # the read-only rootfs), so write to the writable PVC, cat it out to the
+          # runner (binary via command-level '>', not the log sed), then remove it.
           kubectl -n vault exec vault-0 -- \
             env VAULT_ADDR=http://vault-active.vault:8200 VAULT_TOKEN="$VAULT_TOKEN" \
-            vault operator raft snapshot save - > "$WORK/vault-raft.snap"
+            vault operator raft snapshot save /vault/data/_dr-raft.snap
+          kubectl -n vault exec vault-0 -- cat /vault/data/_dr-raft.snap > "$WORK/vault-raft.snap"
+          kubectl -n vault exec vault-0 -- rm -f /vault/data/_dr-raft.snap
 
           # (3) Talos etcd snapshot.
           talosctl -n "$(cat "$RUNNER_TEMP/cp_ip")" etcd snapshot "$WORK/talos-etcd.snap"
