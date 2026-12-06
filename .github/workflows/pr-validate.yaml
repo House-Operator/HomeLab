@@ -1,0 +1,135 @@
+name: pr-validate
+
+# Offline, secret-free correctness checks on every PR. Runs entirely on
+# GitHub-hosted runners — NO access to the lab and NO Vault (credentials from
+# vault.lan are main-only). Covers each change type; a single `pr-validate`
+# gate aggregates the jobs and is the required status check (see the repo
+# ruleset default-branch-hardening).
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  tofu:
+    name: tofu fmt + validate
+    runs-on: ubuntu-latest
+    # `validate` never connects to Proxmox; dummy values satisfy the required
+    # variables + the state-encryption block during `init -backend=false`.
+    env:
+      TF_VAR_tf_state_passphrase: "validate-only-passphrase-0123456789"
+      TF_VAR_proxmox_api_token: "validate@pve!ci=00000000-0000-0000-0000-000000000000"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+      - name: Check formatting
+        working-directory: tofu
+        run: tofu fmt -check -recursive
+      - name: Init (no backend)
+        working-directory: tofu/clusters/prod
+        run: tofu init -backend=false -input=false
+      - name: Validate
+        working-directory: tofu/clusters/prod
+        run: tofu validate -no-color
+
+  kubernetes:
+    name: kubeconform (k8s manifests)
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_VERSION: v0.6.7
+      CATALOG: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install kubeconform
+        run: |
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+      - name: Validate manifests (strict, full coverage)
+        run: |
+          set -euo pipefail
+          # Only real manifests (top-level `kind:`) — excludes Helm values files.
+          # No -ignore-missing-schemas: an unknown custom resource is an ERROR
+          # (prevents silent skips). CustomResourceDefinition is skipped on
+          # purpose — those are upstream vendored CRD bundles and the schema
+          # ecosystem omits a standalone CRD schema. Vendor future custom-resource
+          # schemas under hack/crd-schemas/ (see scripts/gen-crd-schemas.sh).
+          files=$(grep -rlE '^kind:' k8s --include='*.yaml')
+          echo "$files" | tr '\n' '\0' | xargs -0 kubeconform \
+            -strict -summary -skip CustomResourceDefinition \
+            -schema-location default \
+            -schema-location 'hack/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            -schema-location "$CATALOG"
+
+  yaml:
+    name: yaml syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+      - name: Parse every YAML file (manifests + values + workflows)
+        run: |
+          python3 - <<'PY'
+          import glob, sys, yaml
+          bad = []
+          for f in glob.glob("**/*.yaml", recursive=True) + glob.glob("**/*.yml", recursive=True):
+              try:
+                  list(yaml.safe_load_all(open(f, encoding="utf-8")))
+              except yaml.YAMLError as e:
+                  bad.append(f"{f}: {e}")
+          if bad:
+              print("YAML syntax errors:"); [print(" -", b) for b in bad]; sys.exit(1)
+          print("All YAML files parse cleanly.")
+          PY
+
+  actionlint:
+    name: actionlint (workflows)
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: 1.7.7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install actionlint
+        run: |
+          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin actionlint
+      - name: Lint workflows
+        run: actionlint -color  # uses the preinstalled shellcheck for run: steps
+
+  renovate:
+    name: renovate config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate renovate.json5
+        run: npx -y -p renovate renovate-config-validator .github/renovate.json5
+
+  scripts:
+    name: shellcheck (scripts)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh  # shellcheck is preinstalled on ubuntu-latest
+
+  pr-validate:
+    name: pr-validate
+    needs: [tofu, kubernetes, yaml, actionlint, renovate, scripts]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gate on all validation jobs
+        run: |
+          results='${{ join(needs.*.result, ',') }}'
+          echo "job results: $results"
+          case "$results" in
+            *failure*|*cancelled*) echo "::error::a validation job failed"; exit 1 ;;
+            *) echo "all validation jobs passed" ;;
+          esac

@@ -5,8 +5,9 @@ Applications are managed separately by **Argo CD** (see the architecture doc). N
 Actions pushes infra on merge; Argo CD pulls apps continuously.
 
 ```
-PR touching tofu/**  ──▶  tofu-validate (hosted)   fmt + validate, no lab access
-PR touching infra    ──▶  tofu-plan (self-hosted)  real plan, commented on the PR
+PR (any change)      ──▶  pr-validate (hosted)     offline validation, required gate
+PR (any change)      ──▶  security   (hosted)      Trivy/TruffleHog/dep-review + CodeQL default setup, required gate
+PR touching tofu/**  ──▶  tofu-plan  (self-hosted) real plan via the house-operator-pr role (signed PRs only), advisory
 merge to main        ──▶  tofu-apply (self-hosted) apply, gated by the `prod` environment
 ```
 
@@ -14,9 +15,12 @@ merge to main        ──▶  tofu-apply (self-hosted) apply, gated by the `pr
 
 | Workflow | Trigger | Runner | What it does |
 |---|---|---|---|
-| [tofu-validate](../.github/workflows/tofu-validate.yaml) | PR | GitHub-hosted | `tofu fmt -check` + `init -backend=false` + `validate` |
-| [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) | self-hosted | real `tofu plan` vs. Proxmox, upserts a PR comment |
+| [pr-validate](../.github/workflows/pr-validate.yaml) | PR | GitHub-hosted | **offline, no Vault** — tofu fmt/validate, kubeconform (strict, full-coverage), YAML syntax (PyYAML), actionlint, renovate-config, shellcheck. Gate job **`pr-validate`** is a required check. |
+| [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
+| [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual | self-hosted | real `tofu plan` vs. Proxmox. PR runs authenticate with the **`house-operator-pr`** Vault role (owner `actor_id` + `event_name=pull_request`, signed-commit gated); **advisory** (not a required check — lab-dependent). |
 | [tofu-apply](../.github/workflows/tofu-apply.yaml) | push to `main` / manual | self-hosted | `tofu apply -auto-approve`, behind the `prod` environment |
+
+**CodeQL** runs via GitHub **default setup** (`languages: actions`, extended) — there is deliberately no CodeQL workflow in-repo (advanced + default setup conflict). `kubeconform` runs strict with **no** `-ignore-missing-schemas`; unresolved custom kinds fail — vendor their schema under `hack/crd-schemas/` (see `scripts/gen-crd-schemas.sh`).
 
 `tofu-plan` and `tofu-apply` share the `tofu-prod` concurrency group, so state operations
 never run in parallel.
@@ -84,12 +88,10 @@ coupled to `talos_cluster.auto.tfvars` and must be bumped in both places togethe
 
 ## Security notes
 - **Vault trust is main-only.** The `github-actions` JWT roles bind `repository: House-Operator/HomeLab` **and** `ref: refs/heads/main` (`configure-auth.yaml`), so a workflow can only read secrets when it runs **from main** — any PR / feature-branch / other-repo run is refused. This applies to every current and future workflow on the `house-operator` role automatically. `house-operator-backup` additionally pins `job_workflow_ref` to `backup-cluster.yaml@refs/heads/main`.
-  - Consequence: `tofu-plan` no longer runs on PRs (it used to hand the Proxmox token + PVE SSH key + state passphrase + R2 creds to PR branches). It's now manual (`workflow_dispatch`) from main; PR-time checks are `tofu-validate` (no secrets).
-- **Signed-commit gate before Vault.** Every Vault-using workflow runs a step that calls `gh api .../commits/${{ github.sha }}` and aborts unless `commit.verification.verified == true` — so secrets are never fetched for an unverified commit. PR merges via the GitHub UI produce **GitHub-signed** merge commits (`verified`), so main's HEAD always passes; a direct unsigned push to main would be refused.
-  - Recommended hardening (not auto-enabled — it changes merge ergonomics): add a **"require signed commits"** rule to the `default-branch` ruleset so unsigned commits can't reach main at all. With merge-commit PRs that pulls in unsigned PR commits, so pair it with **squash-merge** (one GitHub-signed commit) or sign your PR commits:
-    ```sh
-    # via the ruleset UI, or add a {"type":"required_signatures"} rule to the default-branch ruleset
-    ```
+  - Consequence: PR-time checks are **offline** (`pr-validate` + `security`, no Vault). `tofu-plan` runs on PRs again, but through the **separate, least-priv `house-operator-pr` role** (next bullet) — not `house-operator`.
+- **PR plan access (`house-operator-pr`).** `tofu-plan` on PRs authenticates with a dedicated JWT role bound to `{repository, actor_id=<owner>, event_name=pull_request, base_ref=refs/heads/main}` + the `house-operator-plan` policy (read-only `proxmox/*`, `tofu`, `r2` — NOT github-app/restic/dex). Only the owner's PRs can fetch plan creds; the main-only `house-operator` role is unchanged.
+- **Signed-commit gate before Vault.** Every Vault-using workflow aborts unless `commit.verification.verified == true` before `vault-action`. On `pull_request` it checks `github.event.pull_request.head.sha` (the author's commit), not `github.sha` (the ephemeral merge commit) — so an unsigned PR commit fetches no secrets. Vault itself cannot see signatures (no OIDC claim); this gate is the enforcement. PR merges via the GitHub UI produce **GitHub-signed** squash commits (`verified`), so main's HEAD always passes.
+- **Required signed commits + status checks (repo ruleset).** `default-branch-hardening` (`.github/rulesets/default-branch-hardening.json`, repo ruleset id `28878267`) enforces `required_signatures`, PR-only + squash + linear history, no force-push/deletion, and **required status checks `pr-validate` + `security-scan`**. Kept at the **repo** level, not org-wide: an org ruleset required-check would block PRs in every repo lacking that workflow (and org rulesets need GitHub Team anyway — the org is Free).
 - The repo is **private** and single-owner, so `pull_request` on a self-hosted runner is safe.
   If you ever add outside collaborators, set **Actions → Require approval for all external
   contributors** so their PRs can't run on the runner with secrets.
