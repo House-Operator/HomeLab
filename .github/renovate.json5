@@ -3,8 +3,9 @@
   extends: [
     "config:recommended",
     ":semanticCommits",
-    // Pin third-party GitHub Actions to commit SHAs (supply-chain hardening).
-    "helpers:pinGitHubActionDigests",
+    // NOTE: GitHub Actions are owned by Dependabot (.github/dependabot.yml), so
+    // helpers:pinGitHubActionDigests is intentionally NOT extended here and the
+    // github-actions manager is disabled below (see packageRules).
   ],
   labels: ["dependencies"],
   assignees: ["ogizhelev"],
@@ -101,9 +102,12 @@
       matchManagers: ["terraform"],
       groupName: "opentofu providers",
     },
+    // GitHub Actions updates are handled by Dependabot (.github/dependabot.yml),
+    // not Renovate — disable the manager here so the two bots never open
+    // duplicate PRs for the same action SHA bump.
     {
       matchManagers: ["github-actions"],
-      groupName: "github actions",
+      enabled: false,
     },
     {
       matchManagers: ["mise"],
