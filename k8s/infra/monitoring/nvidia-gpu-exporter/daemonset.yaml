@@ -34,6 +34,11 @@ spec:
           image: docker.io/utkuozdemir/nvidia_gpu_exporter:2.1.0@sha256:3d5e7a9fbd43165f86a317845debeb686fdd3a0fa3950d37bc0a75e352269d6f
           args:
             - --web.listen-address=:9835
+            # per-process GPU metrics (VRAM/util per PID) — the Frigate-vs-Ollama
+            # signal; requires hostPID (set below). -identity adds container_id/
+            # systemd_unit labels from /proc/<pid>/cgroup for workload mapping.
+            - --collect.compute-apps
+            - --collect.compute-apps-identity
           env:
             - name: NVIDIA_VISIBLE_DEVICES
               value: all
