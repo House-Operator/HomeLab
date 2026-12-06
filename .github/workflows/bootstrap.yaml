@@ -56,7 +56,8 @@ jobs:
             house-operator/data/r2 s3_api | R2_S3_API ;
             house-operator/data/r2 bucket | R2_BUCKET ;
             house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
-            house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY
+            house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY ;
+            house-operator/data/restic password | RESTIC_PASSWORD
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
@@ -169,6 +170,36 @@ jobs:
           kubectl label secret repo-homelab -n argocd \
             argocd.argoproj.io/secret-type=repository --overwrite
           rm -f "$RUNNER_TEMP/ghapp.pem"
+
+      - name: Restore Sealed Secrets key (before the controller first starts)
+        # The controller is synced by Argo CD at wave -3 only after root.yaml below,
+        # so applying its key into kube-system now guarantees it adopts the EXISTING
+        # key on first start and every committed SealedSecret decrypts. This is the
+        # automated replacement for the old manual README §7 step.
+        env:
+          RESTIC_REPOSITORY: s3:${{ steps.secrets.outputs.R2_S3_API }}/${{ steps.secrets.outputs.R2_BUCKET }}/restic-cluster
+          RESTIC_PASSWORD: ${{ steps.secrets.outputs.RESTIC_PASSWORD }}
+          AWS_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
+          set -euo pipefail
+          umask 077
+          OUT="$RUNNER_TEMP/ssk"; mkdir -p "$OUT"
+          trap 'rm -rf "$OUT"' EXIT
+          if restic cat config >/dev/null 2>&1 \
+             && restic restore latest --tag sealed-secrets-key --target "$OUT" >/dev/null 2>&1; then
+            KEYFILE="$(find "$OUT" -name sealed-secrets-key.yaml | head -1)"
+            kubectl apply -f "$KEYFILE"
+            echo "Sealed-secrets key restored from restic; controller will adopt the existing key."
+          else
+            echo "::warning::No sealed-secrets key found in restic (restic-cluster)."
+            echo "::warning::If this is a REBUILD, restore it from the OFFLINE BUNDLE now"
+            echo "::warning::(kubectl apply the key Secret into kube-system) BEFORE Argo CD syncs"
+            echo "::warning::sealed-secrets, or every committed SealedSecret (incl. vault-init) will"
+            echo "::warning::be undecryptable. See docs/disaster-recovery.md. (First-ever install: ignore.)"
+          fi
 
       - name: Hand control to Argo CD (app-of-apps)
         run: |

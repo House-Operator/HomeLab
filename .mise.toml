@@ -8,6 +8,9 @@ opentofu = "1.13.11"         # pinned for reproducible CI (bump via Renovate/`mi
 kubectl  = "latest"
 helm     = "latest"
 kubeseal = "latest"          # Sealed Secrets CLI
+restic   = "latest"          # DR backups to R2 (encryption + retention) — backup-cluster/backup-apps workflows
+yq       = "latest"          # sanitize the sealed-secrets key export
+jq       = "latest"          # parse tofu outputs / vault-init in DR scripts
 # argocd CLI + terraform already present system-wide; add here if you want them pinned too.
 
 [settings]

@@ -81,7 +81,7 @@ flowchart TB
 | **Cilium** | CNI (kube-proxy-less), L2 LoadBalancer (LB-IPAM pool `10.10.4.60–.90`), and **host firewall** protecting node APIs |
 | **Proxmox CSI** | PersistentVolumes on ZFS `rpool` (StorageClass `nvme`). HDD pool → `hdd` class later |
 | **Argo CD** | GitOps engine; self-managed; one instance per cluster |
-| **Sealed Secrets** | Encrypted-in-Git app secrets; per-cluster key; keypair restored via tofu bootstrap |
+| **Sealed Secrets** | Encrypted-in-Git app secrets; per-cluster key generated on first controller start; backed up daily by the `backup-cluster` workflow (restic→R2) and to the offline bundle, and restored into `kube-system` before the controller first starts during recovery (see `docs/disaster-recovery.md`) |
 | **cert-manager** | Internal CA / TLS for in-cluster services |
 | **Gateway API** | North-south routing in front of apps |
 | **cloudflared** | Outbound tunnel for external access via your domain (migrated off the old LXC) |
