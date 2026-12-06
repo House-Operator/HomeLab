@@ -1,0 +1,73 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: noip-renewer-account1
+  namespace: noip-renewer
+  labels:
+    app.kubernetes.io/name: noip-renewer
+    noip.account: account1
+spec:
+  schedule: "23 4 * * *" # daily 04:23 (No-IP hosts expire after 30d; daily = wide margin)
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: noip-renewer
+            noip.account: account1
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: noip-renewer
+              # renovate: depName=simaofsilva/noip-renewer
+              image: docker.io/simaofsilva/noip-renewer:alpine@sha256:22710b423b19d5ee27c3f9614940622a9ce7a4a26a8c14e32dcda5a73ebce002
+              env:
+                - name: NO_IP_USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: noip-renewer-creds
+                      key: ACCOUNT1_NO_IP_USERNAME
+                - name: NO_IP_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: noip-renewer-creds
+                      key: ACCOUNT1_NO_IP_PASSWORD
+                - name: NO_IP_TOTP_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: noip-renewer-creds
+                      key: ACCOUNT1_NO_IP_TOTP_KEY
+                - name: TRANSLATE_ENABLED
+                  value: "false"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 768Mi
+              volumeMounts:
+                - name: dshm
+                  mountPath: /dev/shm
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: dshm
+              emptyDir:
+                medium: Memory
+                sizeLimit: 256Mi
+            - name: tmp
+              emptyDir: {}
