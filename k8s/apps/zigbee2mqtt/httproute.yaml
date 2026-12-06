@@ -1,0 +1,21 @@
+# zigbee2mqtt web UI — LAN-only via Pi-hole DNS (zigbee2mqtt.lan -> 10.10.4.60).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: zigbee2mqtt
+  namespace: zigbee2mqtt
+spec:
+  parentRefs:
+    - name: shared
+      namespace: gateway
+      sectionName: lan
+  hostnames:
+    - zigbee2mqtt.lan
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: zigbee2mqtt
+          port: 8080
