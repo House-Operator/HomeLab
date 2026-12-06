@@ -44,6 +44,7 @@ spec:
             - 'echo "waiting for /app/data/database.db (seed the PVC before z2m starts)"; until [ -f /app/data/database.db ]; do sleep 5; done; echo "data present, starting zigbee2mqtt"'
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           volumeMounts:
@@ -68,6 +69,7 @@ spec:
             initialDelaySeconds: 15
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           volumeMounts:
