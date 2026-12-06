@@ -1,0 +1,23 @@
+# Dependabot keeps the SHA-pinned GitHub Actions in .github/workflows fresh.
+# Renovate owns everything else (Helm charts/images, OpenTofu providers, mise
+# tools); its github-actions manager is disabled in .github/renovate.json5 so
+# the two bots never open duplicate PRs for the same action bump.
+version: 2
+updates:
+  # Pinned GitHub Actions SHAs across .github/workflows (directory "/" is where
+  # the github-actions ecosystem scans). Dependabot preserves the SHA pin and
+  # bumps the digest with a version comment.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+    assignees:
+      - "ogizhelev"
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
