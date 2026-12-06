@@ -47,11 +47,19 @@ spec:
           ports:
             - name: metrics
               containerPort: 9835
+          # Runs as root with DAC_READ_SEARCH + SYS_PTRACE so it can read other
+          # workloads' /proc/<pid>/comm and /cgroup for per-process identity.
+          # The image defaults to uid 65534, which Talos's hidepid /proc hides
+          # other users' processes from -> process_name "[Not Found]", empty
+          # container_id. hostPID (above) makes the PIDs visible; these let it read them.
           securityContext:
+            runAsUser: 0
+            runAsGroup: 0
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+              add: ["DAC_READ_SEARCH", "SYS_PTRACE"]
             seccompProfile:
               type: RuntimeDefault
           # Probe the lightweight landing page, NOT /metrics — hitting /metrics
