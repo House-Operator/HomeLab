@@ -20,10 +20,6 @@ jobs:
     # Self-hosted so it can reach Vault (vault.lan) for the GitHub App creds.
     # Needs Docker for renovatebot/github-action (installed on the runner).
     runs-on: [self-hosted, homelab]
-    # Gate self-hosted execution behind the `homelab` environment's required
-    # reviewers (admins). NOTE: this also makes the scheduled run pause for
-    # approval each cycle — approve it, or switch to manual dispatch only.
-    environment: homelab
     steps:
       - name: Require a verified-signed commit before Vault
         env:
