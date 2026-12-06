@@ -1,0 +1,103 @@
+name: security
+
+# Security scans on every PR + push to main + weekly. Hosted runners, offline,
+# NO Vault (vault.lan is main-only). Relevant subset of the House-Operator
+# security baseline for an infra/GitOps repo (no app image/Python here, so no
+# image-scan/pip-audit/hadolint). CodeQL is handled by GitHub default setup
+# (languages: actions) — intentionally NOT a workflow here (would conflict).
+# The `security-scan` gate aggregates the hard-gate jobs and is a required check.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "13 3 * * 1" # Mon 03:13 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  trivy:
+    name: Trivy (deps, secrets, IaC misconfig)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Trivy
+        run: |
+          curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin trivy
+      - name: Vulnerabilities & secrets (gate on CRITICAL/HIGH)
+        run: trivy fs --scanners vuln,secret --severity CRITICAL,HIGH --exit-code 1 --format table .
+      - name: IaC misconfiguration (report, tofu + k8s)
+        run: trivy fs --scanners misconfig --severity CRITICAL,HIGH,MEDIUM --exit-code 0 --format table .
+      - name: SARIF report
+        if: always()
+        run: trivy fs --scanners vuln,secret,misconfig --severity CRITICAL,HIGH,MEDIUM --exit-code 0 --format sarif --output trivy.sarif .
+      - name: Upload SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-trivy
+          path: trivy.sarif
+          if-no-files-found: warn
+      - name: Upload SARIF to code scanning
+        if: always()
+        continue-on-error: true # coexists with CodeQL default setup; non-fatal if GHAS upload is unavailable
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+
+  trufflehog:
+    name: TruffleHog (git-history secrets)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: trufflesecurity/trufflehog@85e305900fddb2c124ffb7134556943e841b3751 # main
+        with:
+          extra_args: --only-verified
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+        # Needs the Dependency graph (separate toggle on private repos). Best-effort:
+        # dependency vulns are also covered by Trivy, so don't fail the gate here.
+        continue-on-error: true
+        with:
+          comment-summary-in-pr: on-failure
+          fail-on-severity: high
+
+  security-scan:
+    name: security-scan
+    needs: [trivy, trufflehog]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Gate on hard-gate scanners
+        run: |
+          results='${{ join(needs.*.result, ',') }}'
+          echo "job results: $results"
+          case "$results" in
+            *failure*|*cancelled*) echo "::error::a security scan failed"; exit 1 ;;
+            *) echo "all security scans passed" ;;
+          esac

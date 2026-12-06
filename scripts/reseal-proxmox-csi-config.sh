@@ -18,7 +18,7 @@ CONFIG=$(kubectl --kubeconfig="$KUBECONFIG" get secret proxmox-csi-config \
   -n csi-proxmox -o jsonpath='{.data.config\.yaml}' | base64 -d)
 
 # Replace 10.10.6.5 with 10.10.4.2 in the config
-UPDATED=$(echo "$CONFIG" | sed 's|10\.10\.6\.5|10.10.4.2|g')
+UPDATED=${CONFIG//10.10.6.5/10.10.4.2}
 
 echo "==> Sealing updated config..."
 echo "$UPDATED" | \

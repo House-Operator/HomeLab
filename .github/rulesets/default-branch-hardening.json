@@ -2,7 +2,11 @@
   "name": "default-branch-hardening",
   "target": "branch",
   "enforcement": "active",
-  "bypass_actors": [],
+  "bypass_actors": [
+    { "actor_id": 29110, "actor_type": "Integration", "bypass_mode": "always" },
+    { "actor_id": 6057942, "actor_type": "Integration", "bypass_mode": "always" },
+    { "actor_id": 21012636, "actor_type": "Team", "bypass_mode": "always" }
+  ],
   "conditions": {
     "ref_name": {
       "include": ["~DEFAULT_BRANCH"],
@@ -23,6 +27,17 @@
         "require_last_push_approval": false,
         "required_review_thread_resolution": true,
         "allowed_merge_methods": ["squash"]
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "do_not_enforce_on_create": false,
+        "required_status_checks": [
+          { "context": "pr-validate" },
+          { "context": "security-scan" }
+        ]
       }
     }
   ]

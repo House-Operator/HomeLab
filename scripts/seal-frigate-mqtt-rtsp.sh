@@ -43,8 +43,8 @@ urlencode() { # reads stdin, prints percent-encoded (reserved chars escaped)
 
 echo "==> Frigate SealedSecret re-seal"
 echo "    kubeconfig : $KUBECONFIG_FILE"
-echo "    credentials: ${CRED_FILE#$REPO_ROOT/}"
-echo "    config     : ${CONF_SEALED#$REPO_ROOT/}"
+echo "    credentials: ${CRED_FILE#"$REPO_ROOT"/}"
+echo "    config     : ${CONF_SEALED#"$REPO_ROOT"/}"
 echo
 
 # ---- 1. FRIGATE_RTSP_URL --------------------------------------------------
