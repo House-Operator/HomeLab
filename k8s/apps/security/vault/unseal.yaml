@@ -21,9 +21,14 @@ spec:
         app: vault-unseal
     spec:
       serviceAccountName: vault-unseal
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: unseal
-          image: hashicorp/vault:1.17.2
+          image: docker.io/hashicorp/vault:1.17.2
           command:
             - /bin/sh
             - -c
@@ -70,3 +75,5 @@ spec:
             runAsUser: 100
             capabilities:
               drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault

@@ -1,0 +1,19 @@
+# Trivy custom data: override the trusted-registries allowlist read by the
+# built-in KSV-0125 check (package builtin.kubernetes.KSV0125 reads
+# `data.ksv0125.trusted_registries`). The check extracts registry =
+# image.split("/")[0] and flags it unless endswith(registry, <trusted>).
+#
+# Trivy's built-in default only trusts Azure/AWS-ECR/GCR, so every docker.io /
+# ghcr.io / quay.io image is flagged. This replaces that default with the
+# registries HomeLab actually pulls from. Wired in via `trivy ... --config-data
+# trivy/data` in .github/workflows/security.yml.
+#
+# NOTE: the check matches the FIRST path segment, so a Docker Hub image MUST be
+# written with an explicit `docker.io/` prefix (e.g. docker.io/hashicorp/vault,
+# not hashicorp/vault) for "docker.io" to match. All manifests are normalized
+# accordingly.
+ksv0125:
+  trusted_registries:
+    - docker.io
+    - ghcr.io
+    - quay.io

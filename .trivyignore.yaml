@@ -1,0 +1,75 @@
+# Trivy IaC ignore policy (path-scoped, with justifications). Wired in via
+# `trivy ... --ignorefile .trivyignore.yaml` in .github/workflows/security.yml.
+# Every entry is an INTENTIONAL design decision or a runtime constraint of a
+# third-party image — not an unaddressed finding, and never a global ignore.
+# Hardening that CAN be applied safely is done in the manifests themselves
+# (securityContext), not here. (KSV-0125 trusted-registries is handled globally
+# by trivy/data/ksv0125.yaml, which still flags genuinely-untrusted registries.)
+misconfigurations:
+  - id: AVD-KSV-0010
+    paths:
+      - k8s/infra/monitoring/nvidia-gpu-exporter/daemonset.yaml
+    statement: >-
+      hostPID is required for per-process GPU VRAM/util attribution
+      (Frigate vs Ollama) via nvidia_gpu_exporter --collect.compute-apps.
+      Documented in the manifest header.
+
+  - id: AVD-KSV-0111
+    paths:
+      - k8s/apps/auth/rbac/clusterrolebindings.yaml
+    statement: >-
+      Intentional: maps the House-Operator:admins GitHub team (via Dex) to
+      cluster-admin. This binding IS the cluster's admin access model.
+
+  - id: AVD-KSV-0012
+    paths:
+      - k8s/apps/media/frigate/deployment.yaml
+      - k8s/apps/media/frigate/job-download-model.yaml
+    statement: >-
+      Frigate's s6-overlay runs as PID 1 root; the model-downloader init/job
+      writes to the root-owned frigate-config PVC shared with it. Both need root.
+
+  - id: AVD-KSV-0014
+    paths:
+      - k8s/apps/media/frigate/deployment.yaml
+    statement: >-
+      Frigate (s6-overlay, go2rtc, ffmpeg, nginx) writes to its root filesystem
+      (runtime dirs, caches, logs); a read-only rootfs crashloops it.
+
+  - id: AVD-KSV-0012
+    paths:
+      - k8s/infra/monitoring/nvidia-gpu-exporter/daemonset.yaml
+    statement: >-
+      Needs root for NVML/device access to the shared GPU. Otherwise fully
+      locked down (readOnlyRootFilesystem, drop ALL caps, seccomp RuntimeDefault).
+
+  - id: AVD-KSV-0012
+    paths:
+      - k8s/apps/noip-renewer/cronjob-gmail.yaml
+      - k8s/apps/noip-renewer/cronjob-icloud.yaml
+    statement: >-
+      The renewer drives headless Chromium, which needs its default (image) user
+      and cannot reliably run as an arbitrary non-root UID.
+
+  - id: AVD-KSV-0014
+    paths:
+      - k8s/apps/noip-renewer/cronjob-gmail.yaml
+      - k8s/apps/noip-renewer/cronjob-icloud.yaml
+    statement: >-
+      Headless Chromium writes to its root filesystem (profile/cache beyond the
+      mounted /tmp and /dev/shm); a read-only rootfs breaks it.
+
+  - id: AVD-KSV-0014
+    paths:
+      - k8s/apps/media/threadfin/deployment.yaml
+    statement: >-
+      Threadfin buffers stream data to its working filesystem at runtime; a
+      read-only rootfs on the main container breaks buffering.
+
+  - id: AVD-KSV-0022
+    paths:
+      - k8s/apps/media/frigate/deployment.yaml
+    statement: >-
+      Frigate drops ALL capabilities and adds back only the minimal set
+      s6-overlay (PID 1) needs to chown runtime dirs and drop privileges to
+      service users. KSV-0022 flags the add-back; the set is intentionally minimal.

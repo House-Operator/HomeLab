@@ -20,6 +20,9 @@ spec:
         app: nvidia-gpu-exporter
     spec:
       enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       runtimeClassName: nvidia
       hostPID: true
       nodeSelector:
