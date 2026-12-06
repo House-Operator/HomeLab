@@ -107,12 +107,17 @@ Argo CD syncs these components, but each waits on a secret / a substitution:
   runs `nvidia-smi` and sees the RTX 4000.
 
 ## 7. Back up the Sealed Secrets key (do this once, immediately)
+The daily `backup-cluster` workflow now captures this key to R2 (restic), and the
+`bootstrap` workflow restores it automatically before the controller first starts.
+Still keep an **offline copy** in the DR bundle (`scripts/dr-bundle.sh`) as the
+break-glass fallback — the manual dump:
 ```sh
 kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key \
   -o yaml > sealed-secrets-key-backup.yaml   # store OUT OF BAND; never commit
 ```
 Lose this key and every committed SealedSecret becomes undecryptable. On a cluster
-rebuild, restore it *before* the controller first starts so it adopts the existing key.
+rebuild, restore it *before* the controller first starts so it adopts the existing
+key. Full procedure: `docs/disaster-recovery.md`.
 
 ## Access the Argo CD UI (until a Gateway route exists)
 ```sh

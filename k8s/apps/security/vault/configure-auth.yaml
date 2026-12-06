@@ -63,6 +63,19 @@ spec:
 
               echo "GitHub Actions JWT auth configured."
 
+              # ── Backup workflow: least-priv raft-snapshot token ───────────
+              # sys/storage/raft/snapshot is sudo-protected. The backup-cluster
+              # workflow authenticates once and gets KV read (house-operator-ci)
+              # plus a token scoped to the snapshot path only — never the root
+              # token. Bound to the backup-cluster workflow ref for least priv.
+              printf 'path "sys/storage/raft/snapshot" {\n  capabilities = ["read","sudo"]\n}\n' \
+                | vault policy write -address="$ADDR" vault-snapshot -
+
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository_owner":"House-Operator","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/backup-cluster.yaml@*"},"token_policies":["house-operator-ci","vault-snapshot"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+                | vault write -address="$ADDR" auth/github-actions/role/house-operator-backup -
+
+              echo "Backup snapshot role + policy configured."
+
               # ── Vault OIDC via Dex ────────────────────────────────────────
               # Dex is public at https://dex.ogizhelev.com/dex (Cloudflare, valid
               # cert) — trusted via system roots, no CA pem needed. Always update

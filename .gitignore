@@ -44,3 +44,9 @@ ClusterCreator/
 .DS_Store
 *.swp
 tmp/
+
+# ---- Disaster-recovery bundle (break-glass secrets) — NEVER commit ----
+# (the encrypted bundle + any staged bundle dir; NOT scripts/dr-bundle.sh)
+dr-bundle*.age
+dr-bundle*/
+sealed-secrets-key*.yaml
