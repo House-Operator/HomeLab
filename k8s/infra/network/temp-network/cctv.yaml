@@ -26,6 +26,11 @@ ports:
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
+  annotations:
+    monitoring.homelab.io/alert-contacts: "8307662"
+    monitoring.homelab.io/enabled: "true"
+    monitoring.homelab.io/monitor-name: cctv
+    monitoring.homelab.io/path: /
   name: cctv
   namespace: temp-network
 spec:

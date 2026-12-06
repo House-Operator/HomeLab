@@ -5,11 +5,11 @@
 apiVersion: monitoring.homelab.io/v1alpha1
 kind: Monitor
 metadata:
-  name: cams
+  name: nvr
   namespace: temp-network
 spec:
   type: HTTP
-  friendlyName: cams
+  friendlyName: nvr
   url: https://cams.ogizhelev.com:8081/
   interval: 300 # 5 min
   timeout: 30
