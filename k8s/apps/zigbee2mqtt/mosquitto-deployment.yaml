@@ -32,6 +32,24 @@ spec:
               - matchExpressions:
                   - key: nvidia.com/gpu.present
                     operator: DoesNotExist
+      initContainers:
+        # Copy the passwd from the (root-owned, 0644) Secret mount into an
+        # emptyDir as uid 1883 with 0700, so mosquitto sees an owned, non-world-
+        # readable file (newer mosquitto refuses otherwise).
+        - name: prep-passwd
+          image: docker.io/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          command: ["sh", "-c", "cp /secret/passwd /auth/passwd && chmod 0700 /auth/passwd"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: passwd
+              mountPath: /secret
+              readOnly: true
+            - name: auth
+              mountPath: /auth
       containers:
         - name: mosquitto
           # renovate: depName=docker.io/library/eclipse-mosquitto
@@ -49,9 +67,8 @@ spec:
               mountPath: /mosquitto/config/mosquitto.conf
               subPath: mosquitto.conf
               readOnly: true
-            - name: passwd
-              mountPath: /mosquitto/config/passwd
-              subPath: passwd
+            - name: auth
+              mountPath: /mosquitto/auth
               readOnly: true
             - name: data
               mountPath: /mosquitto/data
@@ -68,6 +85,8 @@ spec:
         - name: passwd
           secret:
             secretName: mosquitto-passwd
+        - name: auth
+          emptyDir: {}
         - name: data
           persistentVolumeClaim:
             claimName: mosquitto-data

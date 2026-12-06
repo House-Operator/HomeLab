@@ -7,7 +7,10 @@ data:
   mosquitto.conf: |
     listener 1883
     allow_anonymous false
-    password_file /mosquitto/config/passwd
+    password_file /mosquitto/auth/passwd
     persistence true
     persistence_location /mosquitto/data/
     # pod runs as non-root (uid 1883) via securityContext; no `user` directive.
+    # passwd is copied by an init container into an emptyDir owned by uid 1883
+    # with mode 0700 (a Secret mount is root-owned/world-readable, which newer
+    # mosquitto refuses).
