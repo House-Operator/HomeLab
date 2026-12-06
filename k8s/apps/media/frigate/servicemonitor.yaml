@@ -1,0 +1,25 @@
+# Scrapes Frigate 0.18's native Prometheus metrics (/api/metrics on the
+# unauthenticated internal API port 5000). Auto-discovered by kube-prometheus-stack
+# (serviceMonitorSelectorNilUsesHelmValues: false).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: frigate
+  namespace: frigate
+  labels:
+    app.kubernetes.io/name: frigate
+spec:
+  selector:
+    matchLabels:
+      app: frigate
+  endpoints:
+    - port: http          # frigate Service port 5000
+      path: /api/metrics
+      interval: 30s
+      scrapeTimeout: 20s
+      metricRelabelings:
+        # Drop the very high-cardinality `cmdline` label (full ffmpeg/go2rtc
+        # command line, unique per camera) — it bloats the TSDB and adds no value;
+        # the `name`/`process`/`type` labels are enough to identify each process.
+        - action: labeldrop
+          regex: cmdline
