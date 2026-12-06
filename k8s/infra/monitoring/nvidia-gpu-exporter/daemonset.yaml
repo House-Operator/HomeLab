@@ -1,0 +1,64 @@
+# GPU telemetry for the shared RTX 4000 via nvidia_gpu_exporter (nvidia-smi/NVML).
+# Runs on the GPU node WITHOUT requesting nvidia.com/gpu, so it reads the whole
+# device (NVIDIA_VISIBLE_DEVICES=all + runtimeClassName nvidia) without consuming
+# one of the time-sliced replicas. hostPID enables per-process VRAM/util
+# attribution (Frigate vs Ollama).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nvidia-gpu-exporter
+  namespace: nvidia-gpu-exporter
+  labels:
+    app: nvidia-gpu-exporter
+spec:
+  selector:
+    matchLabels:
+      app: nvidia-gpu-exporter
+  template:
+    metadata:
+      labels:
+        app: nvidia-gpu-exporter
+    spec:
+      enableServiceLinks: false
+      runtimeClassName: nvidia
+      hostPID: true
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      tolerations:
+        - key: nvidia.com/gpu.present
+          operator: Exists
+          effect: NoExecute
+      containers:
+        - name: nvidia-gpu-exporter
+          # renovate: depName=docker.io/utkuozdemir/nvidia_gpu_exporter
+          image: docker.io/utkuozdemir/nvidia_gpu_exporter:2.1.0@sha256:3d5e7a9fbd43165f86a317845debeb686fdd3a0fa3950d37bc0a75e352269d6f
+          args:
+            - --web.listen-address=:9835
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: utility
+          ports:
+            - name: metrics
+              containerPort: 9835
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          livenessProbe:
+            httpGet: { path: /metrics, port: metrics }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet: { path: /metrics, port: metrics }
+            initialDelaySeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi

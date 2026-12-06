@@ -1,0 +1,11 @@
+# hostPID is required for per-process GPU attribution (mapping NVML PIDs to
+# workloads), which baseline/restricted PodSecurity forbid — so this namespace
+# runs privileged. It holds only the GPU telemetry DaemonSet.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nvidia-gpu-exporter
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
