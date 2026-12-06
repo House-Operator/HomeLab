@@ -29,6 +29,7 @@ spec:
           command: ['sh', '-c', 'cp /secrets/settings.json /conf/settings.json']
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           volumeMounts:

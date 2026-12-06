@@ -22,11 +22,20 @@ spec:
           operator: Exists
           effect: NoExecute
       runtimeClassName: nvidia
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: model-downloader
-          image: curlimages/curl:latest@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+          image: docker.io/curlimages/curl:latest@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
           securityContext:
             runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           command:
             - sh
             - -c
@@ -47,6 +56,18 @@ spec:
       containers:
         - name: frigate
           image: ghcr.io/blakeblackshear/frigate:stable-tensorrt@sha256:e1576bbceb8bfd4f954a9f67190bb350f99ff2398a1db75fb8b5241d31f3fd9b
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              # s6-overlay (PID 1) chowns runtime dirs, fixes perms, and drops
+              # privileges to service users; these are the caps it needs after
+              # drop ALL. Frigate stays root (runAsNonRoot/readOnlyRootFilesystem
+              # accepted in .trivyignore.yaml).
+              drop: ["ALL"]
+              add:
+                ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "SETPCAP"]
+            seccompProfile:
+              type: RuntimeDefault
           envFrom:
             - secretRef:
                 name: frigate-credentials
