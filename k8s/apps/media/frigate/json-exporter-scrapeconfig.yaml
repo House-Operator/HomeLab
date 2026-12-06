@@ -1,0 +1,26 @@
+# Multi-target scrape: Prometheus hits the json_exporter's /probe with
+# target=<frigate /api/stats> & module=frigate. Auto-discovered via
+# scrapeConfigSelectorNilUsesHelmValues: false.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: frigate-stats
+  namespace: frigate
+  labels:
+    app: frigate-json-exporter
+spec:
+  scrapeInterval: 30s
+  scrapeTimeout: 20s
+  metricsPath: /probe
+  params:
+    module:
+      - frigate
+    target:
+      - http://frigate.frigate.svc.cluster.local:5000/api/stats
+  staticConfigs:
+    - targets:
+        - frigate-json-exporter.frigate.svc.cluster.local:7979
+  relabelings:
+    # surface the scraped Frigate endpoint as `instance` (default would be the exporter)
+    - sourceLabels: [__param_target]
+      targetLabel: instance

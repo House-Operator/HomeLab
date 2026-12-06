@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frigate-json-exporter
+  namespace: frigate
+  labels:
+    app: frigate-json-exporter
+spec:
+  selector:
+    app: frigate-json-exporter
+  ports:
+    - name: http
+      port: 7979
+      targetPort: http
+      protocol: TCP
