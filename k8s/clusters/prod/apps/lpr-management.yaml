@@ -13,15 +13,17 @@ spec:
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       path: k8s/apps/lpr-management
-    - repoURL: https://github.com/ogizhelev/FrigateLPRManagement.v2.git
-      targetRevision: v0.0.6
+    - repoURL: https://github.com/House-Operator/FrigateLPRManagement.v2.git
+      targetRevision: v0.0.1
       path: charts/frigate-lpr
       helm:
         releaseName: lpr
         valuesObject:
           fullnameOverride: lpr
           image:
-            digest: "sha256:c245efa91550e2c74dcb0d43d06ddeb3fbabdc61b2065d9c38b5daff4296feec"
+            digest: "sha256:3f00ad819f66aa8ce0abb73d7432ecc8a50d9dee18627f26b291a4fbf8c64d88"
+          imagePullSecrets:
+            - name: ghcr-pull
           topology: monolith
           httpRoute:
             enabled: true
