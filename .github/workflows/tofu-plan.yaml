@@ -7,10 +7,17 @@ name: tofu-plan
 # false) so no secret sits in the ambient job environment.
 
 on:
-  # Manual preview from main only. This used to run on PRs, but that handed the
-  # Proxmox token + PVE SSH key + state passphrase + R2 creds to PR branches —
-  # the exact exposure the main-only Vault trust closes. PR-time checks are
-  # covered by tofu-validate (fmt/validate, no Vault secrets).
+  # Real `tofu plan` on PRs that touch infra, plus manual dispatch from main.
+  # PR runs authenticate with the actor-bound `house-operator-pr` Vault role
+  # (bound to the owner's actor_id + event_name=pull_request) and still require
+  # a verified-signed PR HEAD commit — so only the owner's SIGNED PRs can fetch
+  # plan creds. Manual dispatch (from main) uses the main-only house-operator
+  # role. Advisory check: not required by the ruleset (self-hosted/lab-dependent).
+  pull_request:
+    paths:
+      - "tofu/**"
+      - ".mise.toml"
+      - ".github/workflows/tofu-plan.yaml"
   workflow_dispatch: {}
 
 permissions:
@@ -38,10 +45,13 @@ jobs:
       - name: Require a verified-signed commit before Vault
         env:
           GH_TOKEN: ${{ github.token }}
+          # On pull_request, github.sha is the ephemeral merge commit — check the
+          # PR HEAD commit (the author's real commit) so an unsigned commit fails.
+          COMMIT_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
-          v=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}" --jq '.commit.verification.verified')
-          [ "$v" = "true" ] || { echo "::error::Commit ${{ github.sha }} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
-          echo "Commit signature verified."
+          v=$(gh api "repos/${{ github.repository }}/commits/${COMMIT_SHA}" --jq '.commit.verification.verified')
+          [ "$v" = "true" ] || { echo "::error::Commit ${COMMIT_SHA} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
+          echo "Commit signature verified ($COMMIT_SHA)."
 
       - name: Fetch secrets from Vault
         id: secrets
@@ -50,7 +60,9 @@ jobs:
           url: http://vault.lan
           method: jwt
           path: github-actions
-          role: house-operator
+          # PR runs: actor-bound house-operator-pr (least-priv plan secrets).
+          # Manual dispatch from main: main-only house-operator.
+          role: ${{ github.event_name == 'pull_request' && 'house-operator-pr' || 'house-operator' }}
           jwtGithubAudience: https://github.com/House-Operator
           exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
