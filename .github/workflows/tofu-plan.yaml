@@ -35,6 +35,12 @@ env:
 
 jobs:
   plan:
+    # Never schedule a fork PR onto the LAN self-hosted runner. This is
+    # defense-in-depth only: on pull_request GitHub runs the workflow file FROM
+    # THE PR, so a fork can drop this line. The real control is the runner-side
+    # job-started hook (scripts/runner-job-started-hook.sh, see docs/ci.md) plus
+    # never approving workflow runs for fork PRs.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, homelab]
     defaults:
       run:
@@ -52,6 +58,11 @@ jobs:
           v=$(gh api "repos/${{ github.repository }}/commits/${COMMIT_SHA}" --jq '.commit.verification.verified')
           [ "$v" = "true" ] || { echo "::error::Commit ${COMMIT_SHA} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
           echo "Commit signature verified ($COMMIT_SHA)."
+
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
 
       - name: Fetch secrets from Vault
         id: secrets
@@ -74,11 +85,6 @@ jobs:
             house-operator/data/r2 bucket | R2_BUCKET ;
             house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
             house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY
-
-      - name: Install pinned tools from .mise.toml
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
 
       - name: Start SSH agent (bpg needs SSH to the PVE node)
         uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
