@@ -1,0 +1,34 @@
+# k3d cluster for the PR validation workflow (hack/k3d/bootstrap.sh).
+# Ephemeral, single-node, sized for a GitHub-hosted ubuntu-latest runner
+# (4 vCPU / 16 GB RAM / 14 GB disk). NOT a prod topology — it exists only to
+# sync the GitOps stack with ArgoCD and assert it comes up. See hack/k3d/README.md.
+apiVersion: k3d.io/v1alpha4
+kind: Simple
+metadata:
+  name: homelab-ci
+servers: 1
+agents: 0
+# Pin k3s so CI is reproducible (bump alongside the real cluster's k8s minor).
+image: docker.io/rancher/k3s:v1.31.5-k3s1
+options:
+  k3d:
+    wait: true
+    timeout: "300s"
+  k3s:
+    nodeLabels:
+      # No `nvidia.com/gpu.present` label on purpose: GPU apps are stubbed and
+      # their nodeSelector is stripped; the inverse `DoesNotExist` affinities
+      # other apps use still schedule fine on this unlabeled node.
+      - label: ingress-ready=true
+        nodeFilters:
+          - server:0
+    extraArgs:
+      # Disable bundled Traefik — we install nginx-gateway-fabric as the Gateway
+      # API controller substitute. Keep klipper servicelb for LoadBalancer Svcs.
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
+      # metrics-server is noise for this gate and eats resources.
+      - arg: --disable=metrics-server
+        nodeFilters:
+          - server:*

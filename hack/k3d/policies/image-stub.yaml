@@ -1,0 +1,61 @@
+# Stub images that can't be pulled/run on an offline, GPU-less, Proxmox-less
+# runner (private registries + known hardware/external components) with a tiny
+# placeholder so the pod exists instead of ImagePullBackOff. Pattern-based, so a
+# future app pulling from the same registries is covered without edits. The apps
+# these hit are annotated `k3d-validate.homelab/expect: degraded` and excluded
+# from the health gate (probe failures on the pause image are therefore tolerated,
+# which is why we only need to rewrite the image, not strip probes).
+# Kyverno 1.20+ CEL MutatingPolicy.
+#
+# IMPORTANT: emit ONLY the containers being changed (name+image), never the raw
+# container object — ApplyConfiguration cannot carry atomic fields like `command`
+# or `securityContext.capabilities.drop`. The exists() guard makes non-matching
+# pods a no-op so the Fail webhook never blocks unrelated pods.
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: ci-stub-images
+  annotations:
+    policies.kyverno.io/description: "CI only: replace unpullable/hardware images with pause."
+spec:
+  # Disable pod-controller autogen: without this Kyverno also applies the rule to
+  # Deployment/Job/etc. pod templates (.spec.template.spec.containers), where our
+  # CEL's `object.spec.containers` is undefined and eval fails (Fail webhook then
+  # blocks the controller — e.g. ArgoCD's redis-secret-init Job). We only need the
+  # mutation on the real Pods those controllers create.
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: ['v1']
+        operations: ['CREATE']
+        resources: ['pods']
+  variables:
+    - name: stubRe
+      expression: "'(?i)(ghcr.io/house-operator/|/sergelogvinov/|nvidia|proxmox-csi|cloudflared|external-dns|pve.?exporter|uptimerobot)'"
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          object.spec.containers.exists(c, c.image.matches(variables.stubRe)) ?
+            Object{
+              spec: Object.spec{
+                containers: object.spec.containers
+                  .filter(c, c.image.matches(variables.stubRe))
+                  .map(c, Object.spec.containers{ name: c.name, image: "registry.k8s.io/pause:3.10" })
+              }
+            } : Object{}
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          (has(object.spec.initContainers) &&
+           object.spec.initContainers.exists(c, c.image.matches(variables.stubRe))) ?
+            Object{
+              spec: Object.spec{
+                initContainers: object.spec.initContainers
+                  .filter(c, c.image.matches(variables.stubRe))
+                  .map(c, Object.spec.initContainers{ name: c.name, image: "registry.k8s.io/pause:3.10" })
+              }
+            } : Object{}
