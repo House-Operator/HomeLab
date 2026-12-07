@@ -81,3 +81,21 @@ misconfigurations:
       NET_RAW is required for Frigate's per-interface network-stats collector
       (opens pcap handlers); without it Frigate logs "Error opening pcap handlers
       for all devices". Scoped to this one container on the trusted pod network.
+
+  - id: AVD-KSV-0109
+    paths:
+      - k8s/apps/media/frigate/templates/configmap-config.yaml
+    statement: >-
+      False positive: config.yaml carries no literal secrets. The api_key/password
+      fields hold Frigate runtime placeholders ({FRIGATE_GEMINI_API_KEY},
+      {FRIGATE_MQTT_PASSWORD}, etc.) that Frigate resolves at startup from the
+      frigate-credentials SealedSecret injected via envFrom. The real secrets stay
+      in that SealedSecret; this ConfigMap is safe to store in git.
+
+  - id: AVD-KSV-01010
+    paths:
+      - k8s/apps/media/frigate/templates/configmap-config.yaml
+    statement: >-
+      Same as KSV-0109: the "sensitive" keys (api_key/password) contain only
+      {FRIGATE_*} placeholders resolved at runtime from the frigate-credentials
+      SealedSecret via envFrom — no literal secret material in this ConfigMap.
