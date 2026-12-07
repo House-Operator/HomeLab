@@ -78,9 +78,11 @@ jobs:
       - name: Validate rendered Helm charts (strict)
         run: |
           set -euo pipefail
+          shopt -s globstar nullglob
           # Local Helm charts (those with a Chart.yaml) render to manifests only
           # at deploy time, so validate the rendered output. Same strict ruleset.
-          for chart in $(find k8s -name Chart.yaml -exec dirname {} \;); do
+          for chartfile in k8s/**/Chart.yaml; do
+            chart=$(dirname "$chartfile")
             echo "== rendering $chart =="
             helm template "$chart" \
               | kubeconform -strict -summary -skip CustomResourceDefinition \
