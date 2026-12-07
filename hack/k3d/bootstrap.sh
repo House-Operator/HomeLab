@@ -96,13 +96,12 @@ log "patch-repo -> push CI mirror branch ($CI_REF)"
 
 log "apply AppProject + root (pointing at the mirror)"
 kubectl apply -f "$REPO/k8s/clusters/prod/apps/project.yaml"
-# Keep root's canonical repoURL (public HomeLab.git, cloneable without creds);
-# only retarget it to the mirror branch and drop automated sync. Children are
-# already pinned to the mirror branch by patch-repo.
-CI_REF="$CI_REF" yq '
-  .spec.source.targetRevision = strenv(CI_REF) |
-  del(.spec.syncPolicy.automated)
-' "$REPO/k8s/clusters/prod/root.yaml" | kubectl apply -f -
+# Keep root's canonical repoURL (public HomeLab.git, cloneable without creds) and
+# its automated sync; only retarget it to the mirror branch. ArgoCD then auto-syncs
+# root -> creates the child Applications (also pinned to the mirror) -> they
+# auto-sync. validate.sh only waits + gates on health (no manual sync driving).
+CI_REF="$CI_REF" yq '.spec.source.targetRevision = strenv(CI_REF)' \
+  "$REPO/k8s/clusters/prod/root.yaml" | kubectl apply -f -
 
 log "initial sync kick"
 # Let ArgoCD discover children, then sync in wave order via the CLI in validate.sh.

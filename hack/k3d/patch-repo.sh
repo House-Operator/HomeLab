@@ -11,10 +11,11 @@
 # Passes here (all generic/data-driven unless noted):
 #   1. reseal every *.sealedsecret.yaml against the CI controller cert
 #   2. rewrite targetRevision -> $CI_REF for every HomeLab.git source
-#   3. drop syncPolicy.automated from every Application (sync is driven explicitly;
-#      avoids self-heal fighting Kyverno's admission mutations)
-#   4. app-specific: Vault dev-mode value; Frigate CPU detector + CPU image
-#   5. commit on $CI_REF and push to origin
+#      (ArgoCD auto-syncs the apps; we do NOT strip syncPolicy.automated —
+#       nothing we change causes ArgoCD drift: file patches live in the mirror
+#       and Kyverno only mutates Pods, which ArgoCD's controller diff ignores)
+#   3. app-specific: Vault dev-mode value; Frigate CPU detector + CPU image
+#   4. commit on $CI_REF and push to origin
 #
 # Usage: patch-repo.sh <repo-dir> <cert-file> <ci-ref>
 set -euo pipefail
@@ -49,8 +50,6 @@ while IFS= read -r -d '' f; do
     CI_REF="$CI_REF" yq -i \
       '(.spec.sources[] | select(.repoURL | test("HomeLab.git$")) | .targetRevision) = strenv(CI_REF)' "$f"
   fi
-  # --- 3. drop automated sync so self-heal doesn't revert Kyverno mutations ---
-  yq -i 'del(.spec.syncPolicy.automated)' "$f"
 done < <(find "$apps_dir" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0)
 
 # --- 4a. Vault: dev mode (auto-unsealed, in-memory) so a fresh Vault is Ready
