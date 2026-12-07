@@ -5,6 +5,16 @@ metadata:
   namespace: temp-network
 spec:
   endpoints:
+    # ── A Records ──────────────────────────────────────────────────────────────
+    - dnsName: cams.ogizhelev.com
+      recordTTL: 300
+      recordType: A
+      targets:
+        - 77.70.108.236
+      providerSpecific:
+        - name: external-dns.alpha.kubernetes.io/cloudflare-proxied
+          value: "false"
+
     # ── Proxied CNAMEs → cf4 tunnel ────────────────────────────────────────────
     - dnsName: ogizhelev.com
       recordTTL: 1
