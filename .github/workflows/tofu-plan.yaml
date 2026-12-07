@@ -71,9 +71,11 @@ jobs:
           url: http://vault.lan
           method: jwt
           path: github-actions
-          # PR runs: actor-bound house-operator-pr (least-priv plan secrets).
-          # Manual dispatch from main: main-only house-operator.
-          role: ${{ github.event_name == 'pull_request' && 'house-operator-pr' || 'house-operator' }}
+          # Always the owner plan role (configure-auth.yaml): runs YOU trigger,
+          # from any branch (PR, feature-branch or main dispatch), self-hosted
+          # runner only, PLAN secrets only (proxmox/*, tofu, r2) — everything
+          # this job reads below. Least privilege even when run from main.
+          role: house-operator-pr
           jwtGithubAudience: https://github.com/House-Operator
           exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |

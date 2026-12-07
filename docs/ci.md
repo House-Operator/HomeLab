@@ -7,8 +7,8 @@ Actions pushes infra on merge; Argo CD pulls apps continuously.
 ```
 PR (any change)      ──▶  pr-validate (hosted)     offline validation, required gate
 PR (any change)      ──▶  security   (hosted)      Trivy/TruffleHog/dep-review + CodeQL default setup, required gate
-PR touching tofu/**  ──▶  tofu-plan  (self-hosted) real plan via the house-operator-pr role (signed PRs only), advisory
-merge to main        ──▶  tofu-apply (self-hosted) apply, gated by the `prod` environment
+PR / any branch       ──▶  tofu-plan  (self-hosted) real plan via house-operator-pr (owner-initiated, plan secrets only), advisory
+manual dispatch      ──▶  tofu-apply (self-hosted) apply, gated by the `homelab` environment + house-operator-deploy role
 ```
 
 ## Workflows
@@ -17,8 +17,8 @@ merge to main        ──▶  tofu-apply (self-hosted) apply, gated by the `pr
 |---|---|---|---|
 | [pr-validate](../.github/workflows/pr-validate.yaml) | PR | GitHub-hosted | **offline, no Vault** — tofu fmt/validate, kubeconform (strict, full-coverage), YAML syntax (PyYAML), actionlint, renovate-config, shellcheck. Gate job **`pr-validate`** is a required check. |
 | [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
-| [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual | self-hosted | real `tofu plan` vs. Proxmox. PR runs authenticate with the **`house-operator-pr`** Vault role (owner `actor_id` + `event_name=pull_request`, signed-commit gated); **advisory** (not a required check — lab-dependent). |
-| [tofu-apply](../.github/workflows/tofu-apply.yaml) | push to `main` / manual | self-hosted | `tofu apply -auto-approve`, behind the `prod` environment |
+| [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual (any branch) | self-hosted | real `tofu plan` vs. Proxmox via the **`house-operator-pr`** Vault role (owner `actor_id`, self-hosted runner, any branch, plan secrets only; signed-commit gated); **advisory** (not a required check — lab-dependent). |
+| [tofu-apply](../.github/workflows/tofu-apply.yaml) | manual (`workflow_dispatch`) | self-hosted | `tofu apply -auto-approve`, behind the `homelab` environment (required reviewers); Vault role **`house-operator-deploy`** |
 
 **CodeQL** runs via GitHub **default setup** (`languages: actions`, extended) — there is deliberately no CodeQL workflow in-repo (advanced + default setup conflict). `kubeconform` runs strict with **no** `-ignore-missing-schemas`; unresolved custom kinds fail — vendor their schema under `hack/crd-schemas/` (see `scripts/gen-crd-schemas.sh`).
 
@@ -42,8 +42,17 @@ Set these under **Settings → Secrets and variables → Actions**.
 | `TF_STATE_DIR` | Absolute path to a **persistent** directory on the runner, e.g. `/opt/homelab/state` |
 
 ### Environment
-Create an environment named **`prod`** and add yourself as a **required reviewer**.
-Every `tofu-apply` run then pauses for a one-click approval before it touches the cluster.
+The **`homelab`** environment (Settings → Environments) has **required reviewers** (`admins`).
+`tofu-apply` and `bootstrap` declare `environment: homelab`, so every run pauses for a one-click
+approval before any step runs. Recommended: also set **Deployment branches → Selected branches →
+`main`**.
+
+The environment is also the **Vault trust boundary**: a job with `environment: homelab` gets an
+`environment` claim in its OIDC token, and the Vault role **`house-operator-deploy`**
+(`k8s/apps/security/vault/configure-auth.yaml`) is bound to `repository` + `ref=refs/heads/main` +
+`environment=homelab` + `job_workflow_ref` ∈ {`tofu-apply.yaml@main`, `bootstrap.yaml@main`}. A token
+from any other workflow, branch, or a job without the environment cannot assume it. The
+non-deploy main workflows (backup-apps, renovate, tofu-plan dispatch) keep the `house-operator` role.
 
 ## Self-hosted runner
 
@@ -98,9 +107,16 @@ runner. `talosctl` major/minor bumps are intentionally disabled — the Talos ve
 coupled to `talos_cluster.auto.tfvars` and must be bumped in both places together.
 
 ## Security notes
-- **Vault trust is main-only.** The `github-actions` JWT roles bind `repository: House-Operator/HomeLab` **and** `ref: refs/heads/main` (`configure-auth.yaml`), so a workflow can only read secrets when it runs **from main** — any PR / feature-branch / other-repo run is refused. This applies to every current and future workflow on the `house-operator` role automatically. `house-operator-backup` additionally pins `job_workflow_ref` to `backup-cluster.yaml@refs/heads/main`.
-  - Consequence: PR-time checks are **offline** (`pr-validate` + `security`, no Vault). `tofu-plan` runs on PRs again, but through the **separate, least-priv `house-operator-pr` role** (next bullet) — not `house-operator`.
-- **PR plan access (`house-operator-pr`).** `tofu-plan` on PRs authenticates with a dedicated JWT role bound to `{repository, actor_id=<owner>, event_name=pull_request, base_ref=refs/heads/main}` + the `house-operator-plan` policy (read-only `proxmox/*`, `tofu`, `r2` — NOT github-app/restic/dex). Only the owner's PRs can fetch plan creds; the main-only `house-operator` role is unchanged.
+- **Vault trust boundaries** (`k8s/apps/security/vault/configure-auth.yaml`, JWT mount `github-actions`):
+  | Role | Who can assume it | Secrets |
+  |---|---|---|
+  | `house-operator-deploy` | `tofu-apply` / `bootstrap`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |
+  | `house-operator` | any workflow running **from main** (backup-apps, renovate) | all CI KV (`house-operator-ci`) |
+  | `house-operator-backup` | `backup-cluster.yaml` from main | CI KV + raft snapshot |
+  | `house-operator-pr` | any run **initiated by the owner** (`actor_id`) on the self-hosted runner — **any branch, any event** (PRs, feature-branch or main dispatch) | **plan secrets only** (`house-operator-plan`: `proxmox/*`, `tofu`, `r2`) |
+  The high-value secrets (GitHub App key, restic, Dex) are reachable **only from main**; feature-branch work gets plan secrets without merging.
+  - Consequence: `pr-validate` + `security` stay **offline** (no Vault). `tofu-plan` always uses `house-operator-pr`, even from main (least privilege — it only needs plan secrets).
+- **Owner plan access (`house-operator-pr`).** Bound to `{repository, actor_id=<owner>, runner_environment=self-hosted}` — no branch/event restriction, so you can plan from any branch. Bots and other users have different `actor_id`s and never match; fork-PR jobs are refused by the runner hook. **Accepted risk:** anyone who can act as the owner on GitHub (stolen PAT/session) can read the *plan* secrets from a branch — mitigated by org 2FA and the narrow policy. Vault can't see signatures; the workflow's signed-commit gate runs before `vault-action`.
 - **Signed-commit gate before Vault.** Every Vault-using workflow aborts unless `commit.verification.verified == true` before `vault-action`. On `pull_request` it checks `github.event.pull_request.head.sha` (the author's commit), not `github.sha` (the ephemeral merge commit) — so an unsigned PR commit fetches no secrets. Vault itself cannot see signatures (no OIDC claim); this gate is the enforcement. PR merges via the GitHub UI produce **GitHub-signed** squash commits (`verified`), so main's HEAD always passes.
 - **Required signed commits + status checks (repo ruleset).** `default-branch-hardening` (`.github/rulesets/default-branch-hardening.json`, repo ruleset id `28878267`) enforces `required_signatures`, PR-only + squash + linear history, no force-push/deletion, and **13 required status checks**: the aggregates `pr-validate` + `security-scan`, the individual jobs (`actionlint (workflows)`, `kubeconform (k8s manifests)`, `yaml syntax`, `renovate config`, `shellcheck (scripts)`, `tofu fmt + validate`, `Trivy (deps, secrets, IaC misconfig)`, `TruffleHog (git-history secrets)`, `CodeQL`, `Analyze (actions)`) and the k3d deploy gate `k3d ArgoCD sync` (see `hack/k3d/README.md`); code-scanning results (CodeQL + Trivy, medium+) are enforced separately by the `code_scanning` rule. `tofu-plan` is deliberately **not** required (path-filtered + self-hosted, so it doesn't report on every PR). PRs need **0 approvals** (single maintainer — self-approval is impossible) but must pass every required check; each check is pinned to its producing app (`integration_id` 15368 = GitHub Actions, 57789 = GitHub Advanced Security for `CodeQL`) so another app can't spoof a context. The `House-Operator/admins` team's bypass is **`pull_request` mode**: it can only be used to merge a PR, never to push to `main` directly — use it deliberately, it skips required checks. Keep the JSON in sync with the live ruleset: export it with `gh api repos/House-Operator/HomeLab/rulesets/28878267` after any UI change. Kept at the **repo** level, not org-wide: an org ruleset required-check would block PRs in every repo lacking that workflow (and org rulesets need GitHub Team anyway — the org is Free).
 - **The repo is PUBLIC and the runner is persistent on the LAN** — a fork PR that runs on it can backdoor the host and later steal secrets from main-branch jobs. On `pull_request` GitHub runs the workflow file **from the PR**, so `if:` guards in this repo (tofu-plan has one) are defense-in-depth only. The enforced controls are:

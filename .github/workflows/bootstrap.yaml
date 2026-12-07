@@ -57,7 +57,7 @@ jobs:
           url: http://vault.lan
           method: jwt
           path: github-actions
-          role: house-operator
+          role: house-operator-deploy # main + environment: homelab + this workflow only (configure-auth.yaml)
           jwtGithubAudience: https://github.com/House-Operator
           exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
