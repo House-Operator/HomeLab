@@ -114,3 +114,15 @@ jobs:
 
           restic forget --tag app --keep-daily 7 --keep-weekly 4 --prune
           restic snapshots --tag app
+
+      - name: Always remove sensitive files from the runner
+        if: always()
+        # Job-level EXIT-trap equivalent: a shell `trap` only spans its own
+        # step's shell, but the kubeconfig is written in one step and consumed in
+        # the next — so cleanup must run after all steps. `if: always()` fires on
+        # success, failure, and cancellation, so cluster creds never linger on
+        # the self-hosted runner.
+        run: |
+          set +e
+          [ -e "$RUNNER_TEMP/kubeconfig" ] && { shred -fu "$RUNNER_TEMP/kubeconfig" 2>/dev/null || rm -f "$RUNNER_TEMP/kubeconfig"; }
+          echo "sensitive files removed from the runner"
