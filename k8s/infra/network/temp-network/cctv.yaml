@@ -1,3 +1,16 @@
+# cctv.ogizhelev.com — proxies a REMOTE Hikvision NVR that we only consume (not
+# ours: no control over its firmware, credentials or its WAN port-forward).
+#
+# SECURITY (SEC-03): this route is on the PUBLIC `https` listener (via the
+# Cloudflare tunnel), so it MUST sit behind a Cloudflare Access application —
+# otherwise anyone on the internet reaches the NVR login through our domain.
+#   Cloudflare Zero Trust -> Access -> Applications -> Add -> Self-hosted:
+#     domain cctv.ogizhelev.com, policy "Allow" = your identity (email / GitHub
+#     IdP), session 24h. Verify: a private browser window gets the Access login.
+# The tunnel->NVR leg is plain HTTP over the internet (the NVR offers nothing
+# else); use a dedicated low-privilege viewer account on the NVR for this.
+# With Access in front, the uptime monitor on this route checks the Access login
+# page; the direct `cams` monitor (cams-monitor.yaml) still tracks the NVR itself.
 apiVersion: v1
 kind: Service
 metadata:

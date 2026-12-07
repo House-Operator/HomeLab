@@ -45,6 +45,11 @@ jobs:
           [ "$v" = "true" ] || { echo "::error::Commit ${{ github.sha }} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
           echo "Commit signature verified."
 
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
+
       - name: Fetch secrets from Vault
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
@@ -66,11 +71,6 @@ jobs:
             house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
             house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY ;
             house-operator/data/restic password | RESTIC_PASSWORD
-
-      - name: Install pinned tools from .mise.toml
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
 
       - name: Restore state from R2 if local copy missing
         env:

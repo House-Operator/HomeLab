@@ -1,17 +1,20 @@
 # Pinned toolchain for this repo. Run `mise install` to fetch.
+# Every tool is pinned to an exact version and locked (mise.lock: per-platform
+# sha256 + provenance), so CI never runs an unreviewed binary. Bump via Renovate
+# or `mise up`, then re-run `mise lock --platform linux-x64,macos-arm64`.
 # `mise up` proposes upgrades; verify versions are current stable before bumping.
 # (Renovate also opens PRs for these — see .github/renovate.json5)
 
 [tools]
 talosctl = "1.14.7"          # MUST match the Talos image version used by the cluster
 opentofu = "1.13.11"         # pinned for reproducible CI (bump via Renovate/`mise up`)
-kubectl  = "latest"
-helm     = "latest"
-kubeseal = "latest"          # Sealed Secrets CLI
-restic   = "latest"          # DR backups to R2 (encryption + retention) — backup-cluster/backup-apps workflows
-yq       = "latest"          # sanitize the sealed-secrets key export
-jq       = "latest"          # parse tofu outputs / vault-init in DR scripts
-vault    = "latest"          # Vault CLI — raft snapshot in backup-cluster (+ dr-bundle.sh)
+kubectl  = "1.37.3"
+helm     = "4.3.2"
+kubeseal = "0.41.2"          # Sealed Secrets CLI
+restic   = "0.20.0"          # DR backups to R2 (encryption + retention) — backup-cluster/backup-apps workflows
+yq       = "4.54.3"          # sanitize the sealed-secrets key export
+jq       = "1.8.2"          # parse tofu outputs / vault-init in DR scripts
+vault    = "2.2.2"          # Vault CLI — raft snapshot in backup-cluster (+ dr-bundle.sh)
 # argocd CLI + terraform already present system-wide; add here if you want them pinned too.
 # (k3d/argocd/kyverno for the k3d-validate workflow are installed in that workflow
 #  directly — not pinned here, to keep the shared `mise install` step lean.)
@@ -19,3 +22,5 @@ vault    = "latest"          # Vault CLI — raft snapshot in backup-cluster (+ 
 [settings]
 # Keep experimental features off for reproducibility.
 experimental = false
+# Verify downloads against mise.lock (checksums + provenance).
+lockfile = true

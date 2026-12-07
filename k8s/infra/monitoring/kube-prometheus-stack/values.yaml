@@ -64,6 +64,10 @@ alertmanager:
 
 grafana:
   enabled: true
+  # Bind Grafana to the ConfigMaps-only ClusterRole shipped by monitoring-config
+  # instead of the chart's configmaps+secrets one (SEC-04, see sidecar below).
+  rbac:
+    useExistingClusterRole: grafana-sidecar-configmap-reader
   deploymentStrategy:
     type: Recreate
     rollingUpdate: ~
@@ -100,11 +104,25 @@ grafana:
     image:
       # renovate: depName=quay.io/kiwigrid/k8s-sidecar tag=2.14.3
       sha: "52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880"
+    # Least privilege (SEC-04): watch ConfigMaps only — the default `resource:
+    # both` plus `searchNamespace: ALL` gave Grafana's (automounted, publicly
+    # fronted) service account get/list/watch on every Secret in the cluster.
+    # The chart's own ClusterRole hardcodes configmaps+secrets, so it is replaced
+    # by a ConfigMaps-only role (rbac.useExistingClusterRole below, defined in
+    # k8s/infra/monitoring/manifests/grafana-sidecar-clusterrole.yaml).
+    # Dashboards are only delivered as ConfigMaps from these namespaces; add a
+    # namespace here when a new app ships a `grafana_dashboard` ConfigMap.
     dashboards:
       enabled: true
-      searchNamespace: ALL
+      resource: configmap
+      searchNamespace:
+        - monitoring
+        - pve-exporter
+        - nvidia-gpu-exporter
+        - frigate
     datasources:
       enabled: true
+      resource: configmap
   initChownData:
     image:
       # renovate: depName=docker.io/library/busybox tag=1.38.0
