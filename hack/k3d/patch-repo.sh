@@ -35,16 +35,22 @@ git switch -c "$CI_REF"
 #        patched content (app sources AND the multi-source `$values` refs) ---
 apps_dir="k8s/clusters/prod"
 while IFS= read -r -d '' f; do
-  # single-source
-  CI_REF="$CI_REF" yq -i '
-    (.spec.source  | select(.repoURL | test("HomeLab.git$")) | .targetRevision) = strenv(CI_REF)
-  ' "$f" 2>/dev/null || true
-  # multi-source
-  CI_REF="$CI_REF" yq -i '
-    (.spec.sources[]? | select(.repoURL | test("HomeLab.git$")) | .targetRevision) = strenv(CI_REF)
-  ' "$f" 2>/dev/null || true
+  # Only touch Application CRs — NOT the AppProject or other kinds. (yq -i would
+  # otherwise materialize absent paths, e.g. injecting source:null / sources:[]
+  # into the AppProject, which the strict CRD schema rejects.)
+  [ "$(yq '.kind // ""' "$f" 2>/dev/null || echo "")" = "Application" ] || continue
+  # single-source: only if .spec.source exists (else yq would inject source:null)
+  if yq -e '.spec | has("source")' "$f" >/dev/null 2>&1; then
+    CI_REF="$CI_REF" yq -i \
+      '(.spec.source | select(.repoURL | test("HomeLab.git$")) | .targetRevision) = strenv(CI_REF)' "$f"
+  fi
+  # multi-source: only if .spec.sources exists
+  if yq -e '.spec | has("sources")' "$f" >/dev/null 2>&1; then
+    CI_REF="$CI_REF" yq -i \
+      '(.spec.sources[] | select(.repoURL | test("HomeLab.git$")) | .targetRevision) = strenv(CI_REF)' "$f"
+  fi
   # --- 3. drop automated sync so self-heal doesn't revert Kyverno mutations ---
-  yq -i 'del(.spec.syncPolicy.automated)' "$f" 2>/dev/null || true
+  yq -i 'del(.spec.syncPolicy.automated)' "$f"
 done < <(find "$apps_dir" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0)
 
 # --- 4a. Vault: dev mode (auto-unsealed, in-memory) so a fresh Vault is Ready

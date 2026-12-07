@@ -85,7 +85,9 @@ kubectl create namespace "$ARGOCD_NS" --dry-run=client -o yaml | kubectl apply -
 helm repo add argo https://argoproj.github.io/argo-helm
 helm repo update argo
 # Minimal install; the repo's argocd Application reconciles full config afterward.
-helm upgrade --install argocd argo/argo-cd -n "$ARGOCD_NS" \
+# Pin to the SAME chart version the repo's argocd app uses so the AppProject/
+# Application CRDs match (avoids strict-decoding errors) and self-adoption is clean.
+helm upgrade --install argocd argo/argo-cd -n "$ARGOCD_NS" --version 10.20.4 \
   --set configs.params."server\.insecure"=true --wait
 kubectl -n "$ARGOCD_NS" rollout status deploy/argocd-repo-server --timeout=180s
 
