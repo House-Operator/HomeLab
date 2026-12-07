@@ -47,6 +47,10 @@ jobs:
       CATALOG: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
       - name: Install kubeconform
         run: |
           curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
@@ -60,12 +64,32 @@ jobs:
           # purpose — those are upstream vendored CRD bundles and the schema
           # ecosystem omits a standalone CRD schema. Vendor future custom-resource
           # schemas under hack/crd-schemas/ (see scripts/gen-crd-schemas.sh).
-          files=$(grep -rlE '^kind:' k8s --include='*.yaml')
+          #
+          # The frigate chart's templates/ are Helm sources (contain {{ }}), not
+          # standalone manifests — exclude them here and validate the RENDERED
+          # chart in the next step instead.
+          files=$(grep -rlE '^kind:' k8s --include='*.yaml' \
+                  | grep -vE '^k8s/apps/media/frigate/templates/')
           echo "$files" | tr '\n' '\0' | xargs -0 kubeconform \
             -strict -summary -skip CustomResourceDefinition \
             -schema-location default \
             -schema-location 'hack/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
             -schema-location "$CATALOG"
+      - name: Validate rendered Helm charts (strict)
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          # Local Helm charts (those with a Chart.yaml) render to manifests only
+          # at deploy time, so validate the rendered output. Same strict ruleset.
+          for chartfile in k8s/**/Chart.yaml; do
+            chart=$(dirname "$chartfile")
+            echo "== rendering $chart =="
+            helm template "$chart" \
+              | kubeconform -strict -summary -skip CustomResourceDefinition \
+                  -schema-location default \
+                  -schema-location 'hack/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+                  -schema-location "$CATALOG" -
+          done
 
   yaml:
     name: yaml syntax
@@ -78,8 +102,14 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob, sys, yaml
+          # Helm chart templates (contain {{ }}) are not standalone YAML — skip
+          # them here; the rendered chart is schema-checked in the kubeconform
+          # job. Chart.yaml / values.yaml are plain YAML and stay covered.
+          skip = ("k8s/apps/media/frigate/templates/",)
           bad = []
           for f in glob.glob("**/*.yaml", recursive=True) + glob.glob("**/*.yml", recursive=True):
+              if f.startswith(skip):
+                  continue
               try:
                   list(yaml.safe_load_all(open(f, encoding="utf-8")))
               except yaml.YAMLError as e:

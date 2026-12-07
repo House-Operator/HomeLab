@@ -1,0 +1,512 @@
+apiVersion: v1
+data:
+  config.yaml: |
+    camera_groups:
+      EntranceGroup:
+        cameras:
+          - building_entrance
+          - yard_gate
+        icon: LuAtom
+        order: 1
+
+    cameras:
+      back_yard:
+        detect:
+          enabled: true
+          fps: 5
+        enabled: true
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/back_yard?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: false
+          enhancement: 5
+          min_area: 200
+        objects:
+          filters:
+            car:
+              min_area: 6000
+          genai:
+            enabled: false
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      basement:
+        detect:
+          enabled: true
+          fps: 5
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/basement?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: false
+          enhancement: 5
+          min_area: 200
+        objects:
+          genai:
+            enabled: false
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      building_entrance:
+        detect:
+          enabled: true
+          fps: 5
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/building_entrance?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: false
+          enhancement: 5
+          min_area: 200
+        objects:
+          genai:
+            enabled: true
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      garage:
+        detect:
+          enabled: true
+          fps: 5
+          min_initialized: 2
+          stationary:
+            threshold: 15
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/garage?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: true
+          enhancement: 5
+          min_area: 200
+        motion:
+          mask:
+            motion_mask_1:
+              friendly_name: Motion Mask 1
+              enabled: true
+              coordinates: 0.02,0.047,0.02,0.086,0.352,0.091,0.356,0.049
+            motion_mask_2:
+              friendly_name: Motion Mask 2
+              enabled: true
+              coordinates: 0.723,0.884,0.724,0.919,0.837,0.924,0.838,0.884
+        objects:
+          filters:
+            car:
+              min_area: 1500
+          genai:
+            enabled: false
+          mask:
+            object_mask_1:
+              friendly_name: Object Mask 1
+              enabled: true
+              coordinates: >-
+                0.378,0.329,0.553,0.406,0.618,0.379,0.811,0.226,0.992,0.204,0.997,0.004,0.779,0.004,0.526,0.04,0.367,0.099,0.223,0.174,0.112,0.252,0.045,0.542,0.332,0.359
+          track:
+            - car
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      garage_ramp:
+        detect:
+          enabled: true
+          fps: 5
+          min_initialized: 2
+          stationary:
+            threshold: 15
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/garage_ramp?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: true
+          enhancement: 5
+          min_area: 200
+        motion:
+          mask:
+            motion_mask_1:
+              friendly_name: Motion Mask 1
+              enabled: true
+              coordinates: 0.017,0.044,0.013,0.081,0.354,0.084,0.354,0.042
+            motion_mask_2:
+              friendly_name: Motion Mask 2
+              enabled: true
+              coordinates: 0.716,0.884,0.718,0.918,0.835,0.914,0.834,0.881
+        objects:
+          filters:
+            car:
+              min_area: 1500
+          genai:
+            enabled: false
+          mask:
+            object_mask_1:
+              friendly_name: Object Mask 1
+              enabled: true
+              coordinates: 0.008,0.357,0.075,0.478,0.175,0.277,0.095,0.148
+          track:
+            - car
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      kids:
+        detect:
+          enabled: true
+          fps: 5
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/kids?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: false
+          enhancement: 5
+          min_area: 200
+        objects:
+          genai:
+            enabled: true
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      ramp:
+        detect:
+          enabled: true
+          fps: 5
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/ramp?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: false
+          enhancement: 5
+          min_area: 200
+        objects:
+          genai:
+            enabled: false
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      reolink:
+        detect:
+          enabled: true
+          fps: 5
+          height: 960
+          width: 1280
+        enabled: true
+        ffmpeg:
+          input_args: preset-rtsp-restream-low-latency
+          inputs:
+            - path: rtsp://127.0.0.1:8554/reolink?video=all&audio=all
+              roles:
+                - detect
+                - record
+        objects:
+          filters:
+            person:
+              min_score: 0.75
+              threshold: 0.82
+          genai:
+            enabled: true
+          mask:
+            object_mask_1:
+              friendly_name: Object Mask 1
+              enabled: true
+              coordinates: 0.003,0.951,0.289,0.948,0.294,0.991,0.001,0.994
+            object_mask_2:
+              friendly_name: Object Mask 2
+              enabled: true
+              coordinates: 0.588,0.332,0.784,0.26,0.687,0.914,0.561,0.788
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      yard:
+        detect:
+          enabled: true
+          fps: 5
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/yard?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: false
+          enhancement: 5
+          min_area: 200
+        objects:
+          genai:
+            enabled: false
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+      yard_gate:
+        detect:
+          enabled: true
+          fps: 5
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/yard_gate?video=all&audio=all
+              roles:
+                - detect
+                - record
+        lpr:
+          enabled: false
+          enhancement: 5
+          min_area: 200
+        objects:
+          genai:
+            enabled: false
+          track:
+            - person
+        record:
+          enabled: true
+        snapshots:
+          bounding_box: true
+          crop: true
+          enabled: true
+          quality: 100
+
+    classification:
+      bird:
+        enabled: false
+
+    detect:
+      enabled: true
+
+    detectors:
+      nvidia0:
+        type: onnx
+        device: Tensorrt
+
+    model:
+      path: /config/model_cache/custom/yolov8n.onnx
+      model_type: yolo-generic
+      width: 640
+      height: 640
+      input_tensor: nchw
+      input_pixel_format: rgb
+      input_dtype: float
+      labelmap_path: /labelmap/coco-80.txt
+
+    face_recognition:
+      enabled: true
+      model_size: small
+
+    ffmpeg:
+      hwaccel_args: preset-nvidia-h264
+      output_args:
+        record: preset-record-generic-audio-aac
+      apple_compatibility: true
+
+    genai:
+      default:
+        api_key: "{FRIGATE_GEMINI_API_KEY}"
+        model: gemini-2.5-flash-lite
+        provider: gemini
+        roles:
+          - descriptions
+          - chat
+
+    go2rtc:
+      rtsp:
+        default_query: video&audio&timeout=10s
+      streams:
+        back_yard:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/201#rtsp-tcp"
+        back_yard_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/202#rtsp-tcp"
+        backyard2:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/0901#rtsp-tcp"
+        backyard2_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/0902#rtsp-tcp"
+        backyard3:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1401#rtsp-tcp"
+        backyard3_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/0902#rtsp-tcp"
+        basement:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/801#rtsp-tcp"
+        building_entrance:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1501#rtsp-tcp"
+        building_entrance_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1502#rtsp-tcp"
+        garage:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1601#rtsp-tcp"
+        garage_ramp:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/701#rtsp-tcp"
+        garage_ramp_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/702#rtsp-tcp"
+        garage_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1602#rtsp-tcp"
+        kids:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1201#rtsp-tcp"
+        kids_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1202#rtsp-tcp"
+        ramp:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/0401#rtsp-tcp"
+        ramp_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/0402#rtsp-tcp"
+        reolink:
+          - "{FRIGATE_REOLINK_URL}/h264Preview_01_main#rtsp-tcp"
+        reolink_sub:
+          - "{FRIGATE_REOLINK_URL}/h264Preview_01_sub#rtsp-tcp"
+        yard:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/601#rtsp-tcp"
+        yard_gate:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1301#rtsp-tcp"
+        yard_gate_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/1302#rtsp-tcp"
+        yard_sub:
+          - "{FRIGATE_RTSP_URL}/Streaming/Channels/602#rtsp-tcp"
+      webrtc:
+        candidates:
+          - 10.10.4.62:8555
+          - stun:8555
+
+    live:
+      quality: 5
+
+    logger:
+      default: info
+      logs:
+        frigate.data_processing.common.license_plate.mixin: debug
+        frigate.data_processing.post.license_plate: debug
+        frigate.data_processing.real_time.license_plate: debug
+
+    lpr:
+      debug_save_plates: false
+      detection_threshold: 0.2
+      device: GPU
+      enabled: true
+      enhancement: 5
+      known_plates: []
+      min_area: 200
+      min_plate_length: 4
+      model_size: large
+      recognition_threshold: 0.4
+
+    mqtt:
+      client_id: frigate
+      enabled: true
+      host: mosquitto.zigbee2mqtt.svc.cluster.local
+      password: "{FRIGATE_MQTT_PASSWORD}"
+      port: 1883
+      stats_interval: 60
+      topic_prefix: frigate
+      user: mqtt
+
+    notifications:
+      enabled: "true"
+
+    objects:
+      genai: {}
+      track:
+        - license_plate
+
+    record:
+      alerts:
+        retain:
+          days: 7
+          mode: motion
+      continuous:
+        days: 0
+      detections:
+        retain:
+          days: 14
+          mode: active_objects
+      enabled: true
+      motion:
+        days: 30
+
+    semantic_search:
+      enabled: false
+      model_size: large
+
+    telemetry:
+      stats:
+        network_bandwidth: true
+
+    ui:
+      time_format: 24hour
+      timezone: Europe/Sofia
+      unit_system: metric
+
+kind: ConfigMap
+metadata:
+  name: frigate-config
+  namespace: frigate

@@ -23,15 +23,15 @@ misconfigurations:
 
   - id: AVD-KSV-0012
     paths:
-      - k8s/apps/media/frigate/deployment.yaml
-      - k8s/apps/media/frigate/job-download-model.yaml
+      - k8s/apps/media/frigate/templates/deployment.yaml
     statement: >-
-      Frigate's s6-overlay runs as PID 1 root; the model-downloader init/job
-      writes to the root-owned frigate-config PVC shared with it. Both need root.
+      Frigate's s6-overlay runs as PID 1 root; the model-downloader init
+      container writes to the root-owned frigate-config PVC shared with it.
+      Both need root.
 
   - id: AVD-KSV-0014
     paths:
-      - k8s/apps/media/frigate/deployment.yaml
+      - k8s/apps/media/frigate/templates/deployment.yaml
     statement: >-
       Frigate (s6-overlay, go2rtc, ffmpeg, nginx) writes to its root filesystem
       (runtime dirs, caches, logs); a read-only rootfs crashloops it.
@@ -68,7 +68,7 @@ misconfigurations:
 
   - id: AVD-KSV-0022
     paths:
-      - k8s/apps/media/frigate/deployment.yaml
+      - k8s/apps/media/frigate/templates/deployment.yaml
     statement: >-
       Frigate drops ALL capabilities and adds back only the minimal set
       s6-overlay (PID 1) needs to chown runtime dirs and drop privileges to
@@ -76,8 +76,26 @@ misconfigurations:
 
   - id: AVD-KSV-0119
     paths:
-      - k8s/apps/media/frigate/deployment.yaml
+      - k8s/apps/media/frigate/templates/deployment.yaml
     statement: >-
       NET_RAW is required for Frigate's per-interface network-stats collector
       (opens pcap handlers); without it Frigate logs "Error opening pcap handlers
       for all devices". Scoped to this one container on the trusted pod network.
+
+  - id: AVD-KSV-0109
+    paths:
+      - k8s/apps/media/frigate/templates/configmap-config.yaml
+    statement: >-
+      False positive: config.yaml carries no literal secrets. The api_key/password
+      fields hold Frigate runtime placeholders ({FRIGATE_GEMINI_API_KEY},
+      {FRIGATE_MQTT_PASSWORD}, etc.) that Frigate resolves at startup from the
+      frigate-credentials SealedSecret injected via envFrom. The real secrets stay
+      in that SealedSecret; this ConfigMap is safe to store in git.
+
+  - id: AVD-KSV-01010
+    paths:
+      - k8s/apps/media/frigate/templates/configmap-config.yaml
+    statement: >-
+      Same as KSV-0109: the "sensitive" keys (api_key/password) contain only
+      {FRIGATE_*} placeholders resolved at runtime from the frigate-credentials
+      SealedSecret via envFrom — no literal secret material in this ConfigMap.

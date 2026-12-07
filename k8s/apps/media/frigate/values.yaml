@@ -1,0 +1,24 @@
+# Frigate Helm values. Image pins follow the repo's Renovate "Format 1"
+# convention (see .github/renovate.json5): the `# renovate:` comment MUST sit
+# on the line immediately above its `tag:`, and the tag is "<tag>@sha256:<digest>".
+
+# Main Frigate NVR image (GPU / TensorRT build).
+image:
+  repository: ghcr.io/blakeblackshear/frigate
+  # renovate: depName=ghcr.io/blakeblackshear/frigate
+  tag: "0.18.4-tensorrt@sha256:dde27a9ade0b31466e1b9f35b6f41af5b46dde9dd5f36e3fedf87c9a10965974"
+
+# Helper image for the init step (downloads detector models, seeds config.yaml).
+curlImage:
+  repository: docker.io/curlimages/curl
+  # renovate: depName=docker.io/curlimages/curl
+  tag: "latest@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93"
+
+# Detector models fetched by the init container into the config PVC before
+# Frigate starts (idempotent: skipped if the file already exists). Add entries
+# to fetch different/additional models; point config.yaml's `model.path` at the
+# one Frigate should load.
+models:
+  - name: yolov8n
+    url: https://github.com/ultralytics/assets/releases/latest/download/yolov8n.onnx
+    path: /config/model_cache/custom/yolov8n.onnx
