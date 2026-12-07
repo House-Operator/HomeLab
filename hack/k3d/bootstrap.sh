@@ -59,7 +59,7 @@ helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric \
 kubectl -n nginx-gateway rollout status deploy -l app.kubernetes.io/instance=ngf --timeout=180s || true
 
 log "sealed-secrets controller (adopt-compatible with the repo app)"
-helm repo add sealed-secrets https://bitnami-labs.github.io/sealed-secrets
+helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets
 helm repo update sealed-secrets
 helm upgrade --install sealed-secrets sealed-secrets/sealed-secrets \
   --version "$SEALED_SECRETS_VERSION" -n kube-system \
