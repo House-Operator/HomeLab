@@ -22,7 +22,7 @@ spec:
           - list: "request.object.spec.containers"
             preconditions:
               all:
-                - key: "{{ regex_match('(?i)(ghcr\\.io/house-operator/|/sergelogvinov/|nvidia|proxmox-csi|cloudflared|external-dns|pve.?exporter|uptimerobot)', '{{ element.image }}') }}"
+                - key: "{{ regex_match('(?i)(ghcr\\.io/house-operator/|/sergelogvinov/|nvidia|proxmox-csi|cloudflared|external-dns|pve.?exporter|uptimerobot)', element.image) }}"
                   operator: Equals
                   value: true
             patchStrategicMerge:
@@ -48,7 +48,7 @@ spec:
           - list: "request.object.spec.initContainers"
             preconditions:
               all:
-                - key: "{{ regex_match('(?i)(ghcr\\.io/house-operator/|/sergelogvinov/|nvidia|proxmox-csi|cloudflared|external-dns|pve.?exporter|uptimerobot)', '{{ element.image }}') }}"
+                - key: "{{ regex_match('(?i)(ghcr\\.io/house-operator/|/sergelogvinov/|nvidia|proxmox-csi|cloudflared|external-dns|pve.?exporter|uptimerobot)', element.image) }}"
                   operator: Equals
                   value: true
             patchStrategicMerge:
