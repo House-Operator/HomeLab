@@ -454,7 +454,7 @@ data:
       device: GPU
       enabled: true
       enhancement: 5
-      known_plates: []
+      known_plates: {}
       min_area: 200
       min_plate_length: 4
       model_size: large
