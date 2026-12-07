@@ -17,12 +17,9 @@ spec:
   alertContacts:
     - alertContactId: 8307662
   http:
-    method: GET
+    method: HEAD
     successHttpResponseCodes: ["2xx", "3xx"]
     followRedirections: true
-    checkSSLErrors: true
-    sslExpirationReminder: true
-    domainExpirationReminder: true
   config:
     ipVersion: ipv4Only
     applicationErrorRetries: 3
