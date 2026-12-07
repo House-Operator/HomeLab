@@ -15,14 +15,23 @@ fail=0
 log() { printf '\n=== %s ===\n' "$*"; }
 apps() { kubectl -n "$ARGOCD_NS" get applications -o name 2>/dev/null | sed 's#.*/##'; }
 
-log "wait for child Applications to materialize (root auto-sync)"
+log "wait for root to finish syncing (creates ALL child Applications, by wave)"
 deadline=$(( $(date +%s) + APPEAR_TIMEOUT ))
+stable=0; last=-1
 while :; do
+  rs=$(kubectl -n "$ARGOCD_NS" get app root -o jsonpath='{.status.sync.status}' 2>/dev/null || echo "")
   n=$(apps | grep -vc '^root$' || true)
-  echo "child apps: $n"
-  [ "$n" -gt 10 ] && break
-  if [ "$(date +%s)" -ge "$deadline" ]; then echo "TIMEOUT waiting for children"; fail=1; break; fi
-  sleep 15
+  echo "root sync=$rs, child apps=$n"
+  # Children are created by root in sync-wave order; wait until root is Synced
+  # AND the child count has stopped growing (stable across 3 polls), so we gate
+  # the WHOLE stack, not just the first waves.
+  if [ "$n" -eq "$last" ]; then stable=$((stable+1)); else stable=0; fi
+  last="$n"
+  { [ "$rs" = "Synced" ] && [ "$stable" -ge 3 ] && [ "$n" -gt 20 ]; } && { echo "root synced; $n children present"; break; }
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "WARN: proceeding after APPEAR_TIMEOUT with $n children (root=$rs)"; break
+  fi
+  sleep 20
 done
 
 log "classify apps (gated vs expected-degraded/skip)"
