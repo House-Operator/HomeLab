@@ -99,21 +99,28 @@ spec:
 
               echo "Backup snapshot role + policy configured."
 
-              # ── PR plan role: the owner's SIGNED PRs only ─────────────────
-              # tofu-plan runs a real plan on PRs. This role lets the repo
-              # OWNER's pull_request runs (bound by actor_id + event_name +
-              # base_ref) fetch ONLY the plan secrets — NOT the main-only
-              # house-operator role, and NOT github-app/restic/dex. Vault can't
-              # see commit signatures (no such OIDC claim); the workflow's
-              # signed-commit gate (checks the PR HEAD sha) runs BEFORE
-              # vault-action, so an unsigned commit fetches nothing.
+              # ── Owner plan role: runs YOU trigger, from ANY branch ────────
+              # tofu-plan (PRs, feature-branch or main dispatch) uses this role.
+              # Trust = the run was initiated by the repo OWNER (actor_id) on
+              # THIS repo and executes on the self-hosted LAN runner — on any
+              # event and any branch, so feature-branch work needs no merge.
+              # It only gets the PLAN secrets (house-operator-plan: proxmox/*,
+              # tofu, r2) — NOT github-app / restic / dex, which stay reachable
+              # from main only (house-operator / house-operator-deploy). Bots
+              # (Renovate/Dependabot) and other users have other actor_ids and
+              # never match; fork-PR jobs are refused by the runner hook.
+              # Vault can't see commit signatures (no such OIDC claim); the
+              # workflow's signed-commit gate runs BEFORE vault-action.
+              # Residual risk (accepted): anyone who can act as the owner on
+              # GitHub (stolen PAT/session) can read the plan secrets from a
+              # branch — mitigated by org 2FA and the narrow policy.
               printf 'path "house-operator/data/proxmox/*" {\n  capabilities = ["read"]\n}\npath "house-operator/data/tofu" {\n  capabilities = ["read"]\n}\npath "house-operator/data/r2" {\n  capabilities = ["read"]\n}\npath "house-operator/metadata/*" {\n  capabilities = ["read","list"]\n}\n' \
                 | vault policy write -address="$ADDR" house-operator-plan -
 
-              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","event_name":"pull_request","base_ref":"main","actor_id":"20031065"},"token_policies":["house-operator-plan"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","actor_id":"20031065","runner_environment":"self-hosted"},"token_policies":["house-operator-plan"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator-pr -
 
-              echo "PR plan role + policy configured."
+              echo "Owner plan role + policy configured."
 
               # ── Vault OIDC via Dex ────────────────────────────────────────
               # Dex is public at https://dex.ogizhelev.com/dex (Cloudflare, valid
