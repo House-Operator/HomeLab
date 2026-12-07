@@ -61,18 +61,54 @@ while :; do
 done
 
 log "smoke tests (ADVISORY — warn only, do not fail the gate yet)"
+declare -a SMOKE=()
 smoke() {  # <name> <ns> <svc> <port> <path>
   local name="$1" ns="$2" svc="$3" port="$4" path="$5" pid rc=0
   kubectl -n "$ns" port-forward "svc/$svc" "18080:$port" >/dev/null 2>&1 & pid=$!
   sleep 5
   curl -fsS -o /dev/null --max-time 10 "http://127.0.0.1:18080${path}" 2>/dev/null || rc=1
   kill "$pid" >/dev/null 2>&1 || true
-  [ "$rc" -eq 0 ] && echo "  OK   $name" || echo "  WARN $name (advisory)"
+  if [ "$rc" -eq 0 ]; then echo "  OK   $name"; SMOKE+=("$name|${path}|PASS");
+  else echo "  WARN $name (advisory)"; SMOKE+=("$name|${path}|WARN"); fi
 }
 smoke argocd  "$ARGOCD_NS" argocd-server 80  /healthz
 smoke grafana monitoring   kube-prometheus-stack-grafana 80 /api/health
 smoke vault   vault        vault 8200 /v1/sys/health
 smoke dex     dex          dex   5556 /dex/healthz
+
+# ---- detailed results (stdout + GitHub Actions step summary) ----
+appstatus() { kubectl -n "$ARGOCD_NS" get application "$1" \
+  -o jsonpath='{.status.sync.status}|{.status.health.status}' 2>/dev/null || echo "?|?"; }
+mark() { [ "$1" = "Healthy" ] && echo "✅ pass" || echo "❌ FAIL"; }
+
+log "DETAILED RESULTS"
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
+{
+  echo "## k3d-validate — ArgoCD sync of the mocked prod replica"
+  echo
+  echo "Mirror: \`${CI_REF:-?}\` • gated **${#GATE[@]}** • allowlisted **${#ALLOW[@]}** • overall **$([ "$fail" -eq 0 ] && echo '✅ PASSED' || echo '❌ FAILED')**"
+  echo
+  echo "### Gated applications (must be Healthy)"
+  echo "| Application | Sync | Health | Result |"
+  echo "|---|---|---|---|"
+  for a in $(printf '%s\n' "${GATE[@]}" | sort); do
+    st=$(appstatus "$a"); echo "| \`$a\` | ${st%%|*} | ${st##*|} | $(mark "${st##*|}") |"
+  done
+  echo
+  echo "### Allowlisted — \`expect: degraded|skip\`, not gated (hardware/external deps)"
+  echo "| Application | Sync | Health |"
+  echo "|---|---|---|"
+  for a in $(printf '%s\n' "${ALLOW[@]}" | sort); do
+    st=$(appstatus "$a"); echo "| \`$a\` | ${st%%|*} | ${st##*|} |"
+  done
+  echo
+  echo "### Smoke tests (advisory — HTTP reachability via port-forward)"
+  echo "| Service | Path | Result |"
+  echo "|---|---|---|"
+  for s in "${SMOKE[@]}"; do IFS='|' read -r n p r <<<"$s"
+    echo "| \`$n\` | \`$p\` | $([ "$r" = PASS ] && echo '✅ 200' || echo '⚠️ unreachable') |"
+  done
+} | tee -a "$SUMMARY"
 
 if [ "$fail" -ne 0 ]; then
   log "DIAGNOSTICS (validation failed)"
@@ -87,5 +123,5 @@ if [ "$fail" -ne 0 ]; then
   done
 fi
 
-[ "$fail" -eq 0 ] && echo "VALIDATION PASSED" || echo "VALIDATION FAILED"
+echo; [ "$fail" -eq 0 ] && echo "VALIDATION PASSED" || echo "VALIDATION FAILED"
 exit "$fail"
