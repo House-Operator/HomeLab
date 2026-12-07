@@ -47,13 +47,22 @@ spec:
             - |
               set -eu
               {{- range .Values.models }}
-              if [ -f "{{ .path }}" ]; then
-                echo "{{ .name }}: present at {{ .path }}, skipping download."
+              # {{ .name }} — atomic: download to <path>.part, verify, then mv into
+              # place, so an interrupted download can never leave a truncated model
+              # that a later start would treat as present.
+              dest={{ .path | quote }}
+              want={{ .sha256 | default "" | quote }}
+              ok() { [ -s "$1" ] && { [ -z "$want" ] || echo "$want  $1" | sha256sum -c - >/dev/null 2>&1; }; }
+              if ok "$dest"; then
+                echo "{{ .name }}: present and valid at $dest, skipping download."
               else
                 echo "{{ .name }}: downloading..."
-                mkdir -p "$(dirname "{{ .path }}")"
-                curl -fL -o "{{ .path }}" "{{ .url }}"
-                echo "{{ .name }}: downloaded $(du -sh "{{ .path }}" | cut -f1)"
+                mkdir -p "$(dirname "$dest")"
+                rm -f "$dest.part"
+                curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$dest.part" {{ .url | quote }}
+                ok "$dest.part" || { echo "{{ .name }}: download empty or sha256 mismatch" >&2; rm -f "$dest.part"; exit 1; }
+                mv -f "$dest.part" "$dest"
+                echo "{{ .name }}: downloaded $(du -sh "$dest" | cut -f1)"
               fi
               {{- end }}
               echo "Seeding config.yaml from ConfigMap into the config PVC..."

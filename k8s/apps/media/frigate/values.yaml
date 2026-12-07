@@ -15,10 +15,17 @@ curlImage:
   tag: "latest@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93"
 
 # Detector models fetched by the init container into the config PVC before
-# Frigate starts (idempotent: skipped if the file already exists). Add entries
-# to fetch different/additional models; point config.yaml's `model.path` at the
-# one Frigate should load.
+# Frigate starts. Downloads are atomic (written to <path>.part, then renamed), so
+# an interrupted download is retried on the next start instead of being kept as a
+# truncated file. Skipped when the file already exists and is non-empty.
+# Optional `sha256`: when set, the file is verified on every start — a mismatch
+# triggers a re-download, and a still-mismatching download fails the init
+# container (fail closed). Pin it together with a versioned (non-`latest`) URL,
+# otherwise an upstream release will change the hash.
+# Add entries to fetch different/additional models; point config.yaml's
+# `model.path` at the one Frigate should load.
 models:
   - name: yolov8n
     url: https://github.com/ultralytics/assets/releases/latest/download/yolov8n.onnx
     path: /config/model_cache/custom/yolov8n.onnx
+    # sha256: "<64-hex digest>"
