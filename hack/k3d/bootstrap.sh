@@ -59,8 +59,8 @@ helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric \
 kubectl -n nginx-gateway rollout status deploy -l app.kubernetes.io/instance=ngf --timeout=180s || true
 
 log "sealed-secrets controller (adopt-compatible with the repo app)"
-helm repo add sealed-secrets https://bitnami-labs.github.io/sealed-secrets >/dev/null 2>&1 || true
-helm repo update >/dev/null
+helm repo add sealed-secrets https://bitnami-labs.github.io/sealed-secrets
+helm repo update sealed-secrets
 helm upgrade --install sealed-secrets sealed-secrets/sealed-secrets \
   --version "$SEALED_SECRETS_VERSION" -n kube-system \
   -f "$REPO/k8s/infra/controllers/sealed-secrets/values.yaml" --wait
@@ -70,15 +70,15 @@ kubeseal --controller-name sealed-secrets-controller --controller-namespace kube
 echo "fetched sealed-secrets cert -> $CERT"
 
 log "Kyverno + CI mutation policies"
-helm repo add kyverno https://kyverno.github.io/kyverno >/dev/null 2>&1 || true
-helm repo update >/dev/null
+helm repo add kyverno https://kyverno.github.io/kyverno
+helm repo update kyverno
 helm upgrade --install kyverno kyverno/kyverno -n kyverno --create-namespace --wait
 kubectl apply -f "$HERE/policies/"
 
 log "ArgoCD (bootstrap; later self-managed by the argocd app)"
 kubectl create namespace "$ARGOCD_NS" --dry-run=client -o yaml | kubectl apply -f -
-helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
-helm repo update >/dev/null
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update argo
 # Minimal install; the repo's argocd Application reconciles full config afterward.
 helm upgrade --install argocd argo/argo-cd -n "$ARGOCD_NS" \
   --set configs.params."server\.insecure"=true --wait
