@@ -33,3 +33,5 @@ cd tofu/clusters/prod && tofu init && tofu apply   # provision the Talos VMs
 ```
 
 Full step-by-step: `docs/architecture.md` → "Build roadmap".
+
+sakldjaskldjsakljdalskjdklasjdas
