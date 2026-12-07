@@ -1,0 +1,21 @@
+# Shrink every PVC to 1Gi — the runner has ~14 GB disk vs ~69 GiB of prod PVCs.
+# Object-level (any PVC, any app) so it scales to new apps automatically.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: ci-shrink-pvcs
+  annotations:
+    policies.kyverno.io/description: "CI only: cap all PVC storage at 1Gi to fit the runner disk."
+spec:
+  rules:
+    - name: cap-storage
+      match:
+        any:
+          - resources:
+              kinds: ["PersistentVolumeClaim"]
+      mutate:
+        patchStrategicMerge:
+          spec:
+            resources:
+              requests:
+                storage: 1Gi

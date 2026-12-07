@@ -1,0 +1,58 @@
+# Stub images that can't be pulled/run on an offline, GPU-less, Proxmox-less
+# runner (private registries + known hardware/external components) with a tiny
+# placeholder so the pod exists instead of ImagePullBackOff. Pattern-based, so a
+# future app pulling from the same registries is covered without edits. Apps that
+# still can't be Healthy after this are marked `k3d-validate.homelab/expect:
+# degraded` on their Application and excluded from the health gate by validate.sh.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: ci-stub-images
+  annotations:
+    policies.kyverno.io/description: "CI only: replace unpullable/hardware images with pause."
+spec:
+  rules:
+    - name: stub-containers
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+      mutate:
+        foreach:
+          - list: "request.object.spec.containers"
+            preconditions:
+              all:
+                - key: "{{ regex_match('(?i)(ghcr\\.io/house-operator/|/sergelogvinov/|nvidia|proxmox-csi|cloudflared|external-dns|pve.?exporter|uptimerobot)', '{{ element.image }}') }}"
+                  operator: Equals
+                  value: true
+            patchStrategicMerge:
+              spec:
+                containers:
+                  - name: "{{ element.name }}"
+                    image: registry.k8s.io/pause:3.10
+                    livenessProbe: null
+                    readinessProbe: null
+                    startupProbe: null
+    - name: stub-init-containers
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+      preconditions:
+        all:
+          - key: "{{ request.object.spec.initContainers[] | length(@) }}"
+            operator: GreaterThan
+            value: 0
+      mutate:
+        foreach:
+          - list: "request.object.spec.initContainers"
+            preconditions:
+              all:
+                - key: "{{ regex_match('(?i)(ghcr\\.io/house-operator/|/sergelogvinov/|nvidia|proxmox-csi|cloudflared|external-dns|pve.?exporter|uptimerobot)', '{{ element.image }}') }}"
+                  operator: Equals
+                  value: true
+            patchStrategicMerge:
+              spec:
+                initContainers:
+                  - name: "{{ element.name }}"
+                    image: registry.k8s.io/pause:3.10

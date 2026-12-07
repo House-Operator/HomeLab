@@ -13,6 +13,8 @@ yq       = "latest"          # sanitize the sealed-secrets key export
 jq       = "latest"          # parse tofu outputs / vault-init in DR scripts
 vault    = "latest"          # Vault CLI — raft snapshot in backup-cluster (+ dr-bundle.sh)
 # argocd CLI + terraform already present system-wide; add here if you want them pinned too.
+# (k3d/argocd/kyverno for the k3d-validate workflow are installed in that workflow
+#  directly — not pinned here, to keep the shared `mise install` step lean.)
 
 [settings]
 # Keep experimental features off for reproducibility.
