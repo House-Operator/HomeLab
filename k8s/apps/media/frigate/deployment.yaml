@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: model-downloader
-          image: docker.io/curlimages/curl:latest@sha256:dde27a9ade0b31466e1b9f35b6f41af5b46dde9dd5f36e3fedf87c9a10965974 # ghcr.io/blakeblackshear/frigate:0.18.4-tensorrt
+          image: docker.io/curlimages/curl:latest@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
