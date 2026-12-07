@@ -72,7 +72,11 @@ echo "fetched sealed-secrets cert -> $CERT"
 log "Kyverno + CI mutation policies"
 helm repo add kyverno https://kyverno.github.io/kyverno
 helm repo update kyverno
-helm upgrade --install kyverno kyverno/kyverno -n kyverno --create-namespace --wait
+# Pin to a chart whose Kyverno still supports kyverno.io/v1 ClusterPolicy.
+# Kyverno v1.20 (chart 3.10+) REMOVED create/update of the legacy policy types;
+# 3.4.6 ships v1.14.5 which our ClusterPolicy mutations target.
+helm upgrade --install kyverno kyverno/kyverno --version 3.4.6 \
+  -n kyverno --create-namespace --wait
 kubectl apply -f "$HERE/policies/"
 
 log "ArgoCD (bootstrap; later self-managed by the argocd app)"
