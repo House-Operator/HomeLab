@@ -145,3 +145,18 @@ jobs:
           restic backup --tag dr --tag talos-etcd          "$WORK/talos-etcd.snap"
           restic forget --tag dr --keep-daily 7 --keep-weekly 4 --prune
           restic snapshots --tag dr
+
+      - name: Always remove sensitive files from the runner
+        if: always()
+        # Job-level EXIT-trap equivalent: the inline `trap` above only covers the
+        # artifacts step's shell, but kubeconfig/talosconfig/cp_ip are written in
+        # an earlier step. `if: always()` guarantees every sensitive file is gone
+        # on success, failure, or cancellation — nothing lingers on the
+        # self-hosted runner.
+        run: |
+          set +e
+          for f in "$RUNNER_TEMP/kubeconfig" "$RUNNER_TEMP/talosconfig" "$RUNNER_TEMP/cp_ip"; do
+            [ -e "$f" ] && { shred -fu "$f" 2>/dev/null || rm -f "$f"; }
+          done
+          rm -rf "$RUNNER_TEMP/dr"
+          echo "sensitive files removed from the runner"
