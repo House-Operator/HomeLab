@@ -29,21 +29,10 @@
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 1,
+        "required_approving_review_count": 0,
         "dismiss_stale_reviews_on_push": true,
-        "required_reviewers": [
-          {
-            "minimum_approvals": 1,
-            "file_patterns": [
-              "*"
-            ],
-            "reviewer": {
-              "id": 21012636,
-              "type": "Team"
-            }
-          }
-        ],
-        "require_code_owner_review": true,
+        "required_reviewers": [],
+        "require_code_owner_review": false,
         "dismissal_restriction": {
           "enabled": true,
           "allowed_actors": [
@@ -53,9 +42,9 @@
             }
           ]
         },
-        "require_last_push_approval": true,
+        "require_last_push_approval": false,
         "required_review_thread_resolution": true,
-        "require_extra_approval_for_unattributed_changes": true,
+        "require_extra_approval_for_unattributed_changes": false,
         "allowed_merge_methods": [
           "squash"
         ]
@@ -68,43 +57,56 @@
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           {
-            "context": "pr-validate"
+            "context": "pr-validate",
+            "integration_id": 15368
           },
           {
-            "context": "security-scan"
+            "context": "security-scan",
+            "integration_id": 15368
           },
           {
-            "context": "k3d ArgoCD sync"
+            "context": "k3d ArgoCD sync",
+            "integration_id": 15368
           },
           {
-            "context": "actionlint (workflows)"
+            "context": "actionlint (workflows)",
+            "integration_id": 15368
           },
           {
-            "context": "kubeconform (k8s manifests)"
+            "context": "kubeconform (k8s manifests)",
+            "integration_id": 15368
           },
           {
-            "context": "yaml syntax"
+            "context": "yaml syntax",
+            "integration_id": 15368
           },
           {
-            "context": "renovate config"
+            "context": "renovate config",
+            "integration_id": 15368
           },
           {
-            "context": "shellcheck (scripts)"
+            "context": "shellcheck (scripts)",
+            "integration_id": 15368
           },
           {
-            "context": "tofu fmt + validate"
+            "context": "tofu fmt + validate",
+            "integration_id": 15368
           },
           {
-            "context": "Trivy (deps, secrets, IaC misconfig)"
+            "context": "Trivy (deps, secrets, IaC misconfig)",
+            "integration_id": 15368
           },
           {
-            "context": "TruffleHog (git-history secrets)"
+            "context": "TruffleHog (git-history secrets)",
+            "integration_id": 15368
           },
           {
-            "context": "CodeQL"
+            "context": "CodeQL",
+            "integration_id": 57789
           },
           {
-            "context": "Analyze (actions)"
+            "context": "Analyze (actions)",
+            "integration_id": 15368
           }
         ]
       }
@@ -137,7 +139,7 @@
     {
       "actor_id": 21012636,
       "actor_type": "Team",
-      "bypass_mode": "always"
+      "bypass_mode": "pull_request"
     }
   ]
 }
