@@ -6,6 +6,11 @@
 # from the health gate (probe failures on the pause image are therefore tolerated,
 # which is why we only need to rewrite the image, not strip probes).
 # Kyverno 1.20+ CEL MutatingPolicy.
+#
+# IMPORTANT: emit ONLY the containers being changed (name+image), never the raw
+# container object — ApplyConfiguration cannot carry atomic fields like `command`
+# or `securityContext.capabilities.drop`. The exists() guard makes non-matching
+# pods a no-op so the Fail webhook never blocks unrelated pods.
 apiVersion: policies.kyverno.io/v1
 kind: MutatingPolicy
 metadata:
@@ -26,23 +31,23 @@ spec:
     - patchType: ApplyConfiguration
       applyConfiguration:
         expression: >
-          Object{
-            spec: Object.spec{
-              containers: object.spec.containers.map(c,
-                c.image.matches(variables.stubRe) ?
-                  Object.spec.containers{ name: c.name, image: "registry.k8s.io/pause:3.10" } : c
-              )
-            }
-          }
+          object.spec.containers.exists(c, c.image.matches(variables.stubRe)) ?
+            Object{
+              spec: Object.spec{
+                containers: object.spec.containers
+                  .filter(c, c.image.matches(variables.stubRe))
+                  .map(c, Object.spec.containers{ name: c.name, image: "registry.k8s.io/pause:3.10" })
+              }
+            } : Object{}
     - patchType: ApplyConfiguration
       applyConfiguration:
         expression: >
-          has(object.spec.initContainers) ?
+          (has(object.spec.initContainers) &&
+           object.spec.initContainers.exists(c, c.image.matches(variables.stubRe))) ?
             Object{
               spec: Object.spec{
-                initContainers: object.spec.initContainers.map(c,
-                  c.image.matches(variables.stubRe) ?
-                    Object.spec.initContainers{ name: c.name, image: "registry.k8s.io/pause:3.10" } : c
-                )
+                initContainers: object.spec.initContainers
+                  .filter(c, c.image.matches(variables.stubRe))
+                  .map(c, Object.spec.initContainers{ name: c.name, image: "registry.k8s.io/pause:3.10" })
               }
             } : Object{}
