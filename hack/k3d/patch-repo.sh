@@ -65,39 +65,22 @@ if [ -f "$vault_vals" ]; then
   echo "patch-repo: vault -> dev mode"
 fi
 
-# --- 4b. Frigate: CPU detector + CPU image (no TensorRT/GPU on the runner) ---
-fcfg="k8s/apps/media/frigate/templates/configmap-config.yaml"
-if [ -f "$fcfg" ]; then
-  # The config lives as a block-scalar string under data["config.yaml"]; load,
-  # swap the onnx/TensorRT detector for the built-in CPU detector, write back.
-  tmp=$(mktemp)
-  yq '.data["config.yaml"]' "$fcfg" > "$tmp"
-  yq -i '.detectors = {"cpu": {"type": "cpu"}} | del(.model)' "$tmp" 2>/dev/null || true
-  cfg="$(cat "$tmp")" yq -i '.data["config.yaml"] = strenv(cfg)' "$fcfg"
-  rm -f "$tmp"
-  echo "patch-repo: frigate -> CPU detector"
-fi
-fdep="k8s/apps/media/frigate/values.yaml"
-if [ -f "$fdep" ]; then
-  yq -i '(.image.tag | select(. == "*tensorrt*")) |= sub("-tensorrt.*", "")' "$fdep" 2>/dev/null || true
+# --- 4b. dex: single replica. Prod runs 2 with a hostname anti-affinity that
+#         can't be satisfied on a single k3d node (2nd replica stays Pending ->
+#         app Degraded). Plain values file, yq-safe. ---
+dex_vals="k8s/apps/auth/dex/values.yaml"
+if [ -f "$dex_vals" ]; then
+  yq -i '.replicaCount = 1' "$dex_vals"
+  echo "patch-repo: dex -> replicaCount 1"
 fi
 
-# --- 4c. GPU scheduling: the runner has no GPU, no `nvidia` containerd handler,
-#         and no `nvidia.com/gpu.present` node label (labeling it would break the
-#         many inverse `DoesNotExist` affinities). So: make the nvidia RuntimeClass
-#         resolve to runc, and strip the GPU nodeSelector/resources from the known
-#         GPU workloads. (Kyverno also carries a generic gpu-strip for future apps.)
+# --- 4c. GPU: make the nvidia RuntimeClass resolve to runc, and strip the GPU
+#         nodeSelector from the degraded GPU DaemonSet/plugin (raw manifest/values,
+#         yq-safe). Frigate is marked expect:degraded (its deployment is a Helm
+#         TEMPLATE with {{ }}, which yq cannot edit, and it needs real RTSP cameras
+#         to be healthy anyway) so it is not GPU-stripped here. ---
 rtc="k8s/infra/gpu/runtimeclass/runtimeclass.yaml"
 [ -f "$rtc" ] && { yq -i '(.handler | select(. == "nvidia")) = "runc"' "$rtc"; echo "patch-repo: runtimeclass handler -> runc"; }
-
-# frigate deployment template: drop GPU nodeSelector + gpu resources + runtimeClassName
-ftpl="k8s/apps/media/frigate/templates/deployment.yaml"
-[ -f "$ftpl" ] && yq -i '
-  del(.spec.template.spec.nodeSelector."nvidia.com/gpu.present") |
-  del(.spec.template.spec.runtimeClassName) |
-  (.spec.template.spec.containers[]?.resources.requests."nvidia.com/gpu") |= del(.) |
-  (.spec.template.spec.containers[]?.resources.limits."nvidia.com/gpu")   |= del(.)
-' "$ftpl" 2>/dev/null || true
 
 # nvidia-gpu-exporter daemonset (raw manifest)
 gpx="k8s/infra/monitoring/nvidia-gpu-exporter/daemonset.yaml"

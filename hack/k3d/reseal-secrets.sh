@@ -60,7 +60,10 @@ reseal_doc() {  # <file> <docIndex> ; emits a resealed SealedSecret yaml on stdo
   printf '%s\n' "$sealed"
 }
 
-mapfile -d '' FILES < <(find "$WORK_DIR" -type f -name '*.sealedsecret.yaml' -print0)
+# Find by KIND, not filename — some SealedSecrets don't use the *.sealedsecret.yaml
+# convention (e.g. threadfin's sealed-settings.yaml). Scanning by kind is also
+# scalable: any new SealedSecret is caught regardless of filename.
+mapfile -d '' FILES < <(grep -rlZ -E 'kind:[[:space:]]*SealedSecret' "$WORK_DIR" --include='*.yaml' --include='*.yml')
 echo "reseal: found ${#FILES[@]} SealedSecret file(s) under $WORK_DIR"
 
 for f in "${FILES[@]}"; do
