@@ -1,32 +1,64 @@
 {
+  "id": 28878267,
   "name": "default-branch-hardening",
   "target": "branch",
+  "source_type": "Repository",
+  "source": "House-Operator/HomeLab",
   "enforcement": "active",
-  "bypass_actors": [
-    { "actor_id": 29110, "actor_type": "Integration", "bypass_mode": "always" },
-    { "actor_id": 6057942, "actor_type": "Integration", "bypass_mode": "always" },
-    { "actor_id": 21012636, "actor_type": "Team", "bypass_mode": "always" }
-  ],
   "conditions": {
     "ref_name": {
-      "include": ["~DEFAULT_BRANCH"],
-      "exclude": []
+      "exclude": [],
+      "include": [
+        "~DEFAULT_BRANCH"
+      ]
     }
   },
   "rules": [
-    { "type": "deletion" },
-    { "type": "non_fast_forward" },
-    { "type": "required_linear_history" },
-    { "type": "required_signatures" },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "required_linear_history"
+    },
+    {
+      "type": "required_signatures"
+    },
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 0,
+        "required_approving_review_count": 1,
         "dismiss_stale_reviews_on_push": true,
-        "require_code_owner_review": false,
-        "require_last_push_approval": false,
+        "required_reviewers": [
+          {
+            "minimum_approvals": 1,
+            "file_patterns": [
+              "*"
+            ],
+            "reviewer": {
+              "id": 21012636,
+              "type": "Team"
+            }
+          }
+        ],
+        "require_code_owner_review": true,
+        "dismissal_restriction": {
+          "enabled": true,
+          "allowed_actors": [
+            {
+              "id": 21012636,
+              "type": "Team"
+            }
+          ]
+        },
+        "require_last_push_approval": true,
         "required_review_thread_resolution": true,
-        "allowed_merge_methods": ["squash"]
+        "require_extra_approval_for_unattributed_changes": true,
+        "allowed_merge_methods": [
+          "squash"
+        ]
       }
     },
     {
@@ -35,10 +67,41 @@
         "strict_required_status_checks_policy": true,
         "do_not_enforce_on_create": false,
         "required_status_checks": [
-          { "context": "pr-validate" },
-          { "context": "security-scan" }
+          {
+            "context": "pr-validate"
+          },
+          {
+            "context": "security-scan"
+          },
+          {
+            "context": "k3d ArgoCD sync"
+          }
+        ]
+      }
+    },
+    {
+      "type": "code_quality",
+      "parameters": {
+        "severity": "all"
+      }
+    },
+    {
+      "type": "code_scanning",
+      "parameters": {
+        "code_scanning_tools": [
+          {
+            "tool": "CodeQL",
+            "security_alerts_threshold": "medium_or_higher",
+            "alerts_threshold": "errors"
+          },
+          {
+            "tool": "Trivy",
+            "security_alerts_threshold": "medium_or_higher",
+            "alerts_threshold": "errors"
+          }
         ]
       }
     }
-  ]
+  ],
+  "bypass_actors": []
 }
