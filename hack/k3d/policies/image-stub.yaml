@@ -18,6 +18,14 @@ metadata:
   annotations:
     policies.kyverno.io/description: "CI only: replace unpullable/hardware images with pause."
 spec:
+  # Disable pod-controller autogen: without this Kyverno also applies the rule to
+  # Deployment/Job/etc. pod templates (.spec.template.spec.containers), where our
+  # CEL's `object.spec.containers` is undefined and eval fails (Fail webhook then
+  # blocks the controller — e.g. ArgoCD's redis-secret-init Job). We only need the
+  # mutation on the real Pods those controllers create.
+  autogen:
+    podControllers:
+      controllers: []
   matchConstraints:
     resourceRules:
       - apiGroups: ['']
