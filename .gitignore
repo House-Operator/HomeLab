@@ -53,3 +53,6 @@ sealed-secrets-key*.yaml
 config.yaml
 docs/diagram.md
 v1_plates.csv
+
+# k3d-validate local run state (hack/k3d/bootstrap.sh)
+hack/k3d/.bootstrap-env

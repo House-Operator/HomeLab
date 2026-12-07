@@ -15,14 +15,16 @@
 #   5. kick an initial sync; validate.sh does the waiting/asserting
 #
 # Env:
-#   CI_REF         git branch name for the mirror (default: ci/k3d/<short-sha|epoch>)
+#   CI_REF         git branch name for the mirror (CI sets it per run; locally
+#                  defaults to ci/k3d/local-<epoch>). Must be under ci/k3d/.
 #   GIT_REMOTE_URL origin URL for the mirror push (default: current `origin`)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-CI_REF="${CI_REF:-ci/k3d/${GITHUB_SHA:0:12}}"
-: "${CI_REF:=ci/k3d/local}"
+if [ -z "${CI_REF:-}" ]; then
+  if [ -n "${GITHUB_SHA:-}" ]; then CI_REF="ci/k3d/${GITHUB_SHA:0:12}"; else CI_REF="ci/k3d/local-$(date +%s)"; fi
+fi
 
 SEALED_SECRETS_VERSION=""   # derived from the repo below
 ARGOCD_NS="argocd"

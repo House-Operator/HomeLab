@@ -147,7 +147,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Shellcheck
-        run: shellcheck scripts/*.sh  # shellcheck is preinstalled on ubuntu-latest
+        # hack/k3d/*.sh run inside the required k3d-validate check — lint them too.
+        run: shellcheck scripts/*.sh hack/k3d/*.sh  # shellcheck is preinstalled on ubuntu-latest
 
   pr-validate:
     name: pr-validate
