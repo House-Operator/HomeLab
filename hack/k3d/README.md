@@ -22,13 +22,21 @@ on every PR to `main`.
      nvme` PVC binds unchanged),
    - **nginx-gateway-fabric** as the Gateway API controller (substitute for
      Cilium's gateway; Cilium itself is skipped — see below),
-   - the **sealed-secrets** controller (same chart/version as the repo app, so the
-     `sealed-secrets` Application adopts it) — we `kubeseal --fetch-cert` it,
-   - **Kyverno** + the slim mutation policies in `policies/`,
-   - **ArgoCD** (the `argocd` Application self-manages it afterward).
+   - the **sealed-secrets** controller (chart version read from the repo's
+     `sealed-secrets` Application so a bump is exercised; adopts the repo app) — we
+     `kubeseal --fetch-cert` it,
+   - **Kyverno** + the mutation policy in `policies/`,
+   - **ArgoCD** (chart version read from the repo's `argocd` Application; the app
+     self-manages it afterward).
+
+   Component versions the repo pins (sealed-secrets, argo-cd charts, Gateway API
+   CRDs) are **read from `k8s/`**, not hardcoded — so bumping one in the repo is
+   actually tested here (install/pull fails loudly if the new version is broken).
+   Only CI-only substitutes with no repo equivalent (nginx-gateway-fabric, Kyverno,
+   k3d/k3s) stay pinned in the script/workflow.
 3. **`patch-repo.sh`** — builds a CI **mirror branch** (`ci/k3d/<pr>`): re-seals
-   mock secrets, points every `HomeLab.git` source at the mirror, drops
-   `syncPolicy.automated`, and applies the git-content patches (Vault dev mode,
+   mock secrets, points every `HomeLab.git` source at the mirror, and applies the
+   git-content patches (Vault dev mode,
    Frigate CPU, nvidia RuntimeClass → `runc`, GPU nodeSelector strips, Gateway
    class). ArgoCD's `root` is pointed at this branch.
 4. **`reseal-secrets.sh`** — scans every `*.sealedsecret.yaml` and re-seals a

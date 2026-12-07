@@ -24,10 +24,24 @@ REPO="$(cd "$HERE/../.." && pwd)"
 CI_REF="${CI_REF:-ci/k3d/${GITHUB_SHA:0:12}}"
 : "${CI_REF:=ci/k3d/local}"
 
-SEALED_SECRETS_VERSION="2.22.0"   # must match k8s/infra/controllers/sealed-secrets
+SEALED_SECRETS_VERSION=""   # derived from the repo below
 ARGOCD_NS="argocd"
 
 log() { printf '\n=== %s ===\n' "$*"; }
+
+# Derive chart versions from the repo's ArgoCD Application specs so a version bump
+# in k8s/ is actually exercised here (and fails loudly if it can't install/pull)
+# instead of this script silently drifting from prod. Only the components the repo
+# itself pins are derived; CI-only substitutes (nginx-gateway-fabric, Kyverno, and
+# k3d/k3s) have no repo equivalent and stay pinned in CI config.
+chart_ver() {  # <app-file> <chart-name> -> its targetRevision
+  yq "([.spec.source] + (.spec.sources // []))[] | select(.chart == \"$2\") | .targetRevision" "$1" 2>/dev/null | head -1
+}
+SEALED_SECRETS_VERSION="$(chart_ver "$REPO/k8s/clusters/prod/apps/sealed-secrets.yaml" sealed-secrets)"
+ARGOCD_CHART_VERSION="$(chart_ver "$REPO/k8s/clusters/prod/apps/argocd.yaml" argo-cd)"
+: "${SEALED_SECRETS_VERSION:?could not read sealed-secrets chart version from k8s/clusters/prod/apps/sealed-secrets.yaml}"
+: "${ARGOCD_CHART_VERSION:?could not read argo-cd chart version from k8s/clusters/prod/apps/argocd.yaml}"
+echo "chart versions from repo: sealed-secrets=$SEALED_SECRETS_VERSION argo-cd=$ARGOCD_CHART_VERSION"
 
 log "create k3d cluster"
 k3d cluster delete homelab-ci >/dev/null 2>&1 || true
@@ -50,8 +64,9 @@ YAML
 kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
 
 log "Gateway API CRDs (repo-vendored) + nginx-gateway-fabric (Gateway controller)"
-# Use the SAME Gateway API CRDs the repo ships, so HTTPRoutes/Gateways match.
-kubectl apply --server-side -f "$REPO/k8s/infra/network/gateway-api/crds/standard-install-v1.6.3.yaml"
+# Use the SAME Gateway API CRDs the repo ships (apply the whole dir so a version
+# bump of the vendored bundle is picked up automatically, no filename to update).
+kubectl apply --server-side -f "$REPO/k8s/infra/network/gateway-api/crds/"
 # NGF replaces Cilium's gateway controller; chart default GatewayClass is "nginx"
 # (patch-repo rewrites gatewayClassName cilium -> nginx to match).
 helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric \
@@ -85,9 +100,9 @@ kubectl create namespace "$ARGOCD_NS" --dry-run=client -o yaml | kubectl apply -
 helm repo add argo https://argoproj.github.io/argo-helm
 helm repo update argo
 # Minimal install; the repo's argocd Application reconciles full config afterward.
-# Pin to the SAME chart version the repo's argocd app uses so the AppProject/
-# Application CRDs match (avoids strict-decoding errors) and self-adoption is clean.
-helm upgrade --install argocd argo/argo-cd -n "$ARGOCD_NS" --version 10.20.4 \
+# Chart version comes from the repo's argocd app (derived above) so the AppProject/
+# Application CRDs match and a repo bump is exercised here.
+helm upgrade --install argocd argo/argo-cd -n "$ARGOCD_NS" --version "$ARGOCD_CHART_VERSION" \
   --set configs.params."server\.insecure"=true --wait
 kubectl -n "$ARGOCD_NS" rollout status deploy/argocd-repo-server --timeout=180s
 

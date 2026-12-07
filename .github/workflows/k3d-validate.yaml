@@ -3,7 +3,9 @@ name: k3d-validate
 # Stand up an ephemeral k3d replica of the GitOps stack and let ArgoCD sync it,
 # proving this repo's changes actually deploy and come up. All credentials are
 # mocked (re-sealed fake values); no homelab LAN / Vault / Proxmox / GPU is used.
-# See hack/k3d/README.md. NOT a required check until it's reliably green.
+# Component versions the repo pins (sealed-secrets, argo-cd charts, Gateway API
+# CRDs) are read from k8s/ by bootstrap.sh, so a version bump is exercised here.
+# See hack/k3d/README.md. Required status check on main (default-branch-hardening).
 
 on:
   pull_request:
@@ -28,8 +30,6 @@ jobs:
     timeout-minutes: 45
     env:
       K3D_VERSION: v5.8.3
-      ARGOCD_VERSION: v2.13.3
-      KYVERNO_CLI_VERSION: v1.13.2
       CI_REF: ci/k3d/${{ github.event.pull_request.number || github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,16 +48,12 @@ jobs:
         with:
           cache: false
 
-      - name: Install k3d, argocd, kyverno CLIs
+      - name: Install k3d
         run: |
           set -euo pipefail
           curl -sSfL "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" \
             | TAG="${K3D_VERSION}" bash
-          curl -sSfL -o /tmp/argocd "https://github.com/argoproj/argo-cd/releases/download/${ARGOCD_VERSION}/argocd-linux-amd64"
-          sudo install -m 0755 /tmp/argocd /usr/local/bin/argocd
-          curl -sSfL "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_CLI_VERSION}/kyverno-cli_${KYVERNO_CLI_VERSION}_linux_x86_64.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin kyverno || true
-          k3d version; argocd version --client
+          k3d version
 
       - name: Configure git identity for the mirror branch
         run: |
