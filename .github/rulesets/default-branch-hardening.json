@@ -75,6 +75,36 @@
           },
           {
             "context": "k3d ArgoCD sync"
+          },
+          {
+            "context": "actionlint (workflows)"
+          },
+          {
+            "context": "kubeconform (k8s manifests)"
+          },
+          {
+            "context": "yaml syntax"
+          },
+          {
+            "context": "renovate config"
+          },
+          {
+            "context": "shellcheck (scripts)"
+          },
+          {
+            "context": "tofu fmt + validate"
+          },
+          {
+            "context": "Trivy (deps, secrets, IaC misconfig)"
+          },
+          {
+            "context": "TruffleHog (git-history secrets)"
+          },
+          {
+            "context": "CodeQL"
+          },
+          {
+            "context": "Analyze (actions)"
           }
         ]
       }
