@@ -12,7 +12,7 @@ on:
     branches: [main]
   workflow_dispatch: {}
 
-# Needs write to push the ephemeral CI mirror branch (ci/k3d/<sha>).
+# Needs write to push the ephemeral CI mirror branch (ci/k3d/<pr>-<run_id>-<attempt>).
 permissions:
   contents: write
 
@@ -30,7 +30,9 @@ jobs:
     timeout-minutes: 45
     env:
       K3D_VERSION: v5.8.3
-      CI_REF: ci/k3d/${{ github.event.pull_request.number || github.run_id }}-${{ github.run_attempt }}
+      # Unique per run AND attempt (run_id), so a mirror branch left behind by a
+      # killed run can never collide with a later run on the same PR.
+      CI_REF: ci/k3d/${{ github.event.pull_request.number || 'dispatch' }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
