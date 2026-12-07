@@ -49,9 +49,13 @@ to the CI controller's own key. Values are obvious junk (`ci-mock-not-a-real-sec
   inside config blobs: re-sealed secrets, `targetRevision`, Vault dev-mode, Frigate
   CPU detector/image, the nvidia RuntimeClass handler, GPU nodeSelectors on the
   known GPU apps, Gateway class.
-- **Kyverno (`policies/`)** does object-level, **pattern-based** mutations so they
-  scale to *future* apps automatically: cap all PVCs at 1Gi, stub unpullable/hardware
-  images with `pause`, and strip any residual GPU scheduling constraints.
+- **Kyverno (`policies/`)** does object-level, **pattern-based** CEL `MutatingPolicy`
+  (`policies.kyverno.io/v1`, Kyverno 1.20+) so they scale to *future* apps
+  automatically: cap all PVCs at 1Gi, and stub unpullable/hardware images with
+  `pause`. GPU scheduling for the current GPU apps is handled by file patches in
+  `patch-repo.sh` (RuntimeClass→runc + nodeSelector/resource strips) rather than a
+  removal-style policy; a future *gated* GPU app would need the same file patch or
+  the `expect: degraded` annotation.
 
 ## Scalability — adding a new app
 
