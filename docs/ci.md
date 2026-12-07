@@ -8,7 +8,7 @@ Actions pushes infra on merge; Argo CD pulls apps continuously.
 PR (any change)      ──▶  pr-validate (hosted)     offline validation, required gate
 PR (any change)      ──▶  security   (hosted)      Trivy/TruffleHog/dep-review + CodeQL default setup, required gate
 PR touching tofu/**  ──▶  tofu-plan  (self-hosted) real plan via the house-operator-pr role (signed PRs only), advisory
-merge to main        ──▶  tofu-apply (self-hosted) apply, gated by the `prod` environment
+manual dispatch      ──▶  tofu-apply (self-hosted) apply, gated by the `homelab` environment + house-operator-deploy role
 ```
 
 ## Workflows
@@ -18,7 +18,7 @@ merge to main        ──▶  tofu-apply (self-hosted) apply, gated by the `pr
 | [pr-validate](../.github/workflows/pr-validate.yaml) | PR | GitHub-hosted | **offline, no Vault** — tofu fmt/validate, kubeconform (strict, full-coverage), YAML syntax (PyYAML), actionlint, renovate-config, shellcheck. Gate job **`pr-validate`** is a required check. |
 | [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
 | [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual | self-hosted | real `tofu plan` vs. Proxmox. PR runs authenticate with the **`house-operator-pr`** Vault role (owner `actor_id` + `event_name=pull_request`, signed-commit gated); **advisory** (not a required check — lab-dependent). |
-| [tofu-apply](../.github/workflows/tofu-apply.yaml) | push to `main` / manual | self-hosted | `tofu apply -auto-approve`, behind the `prod` environment |
+| [tofu-apply](../.github/workflows/tofu-apply.yaml) | manual (`workflow_dispatch`) | self-hosted | `tofu apply -auto-approve`, behind the `homelab` environment (required reviewers); Vault role **`house-operator-deploy`** |
 
 **CodeQL** runs via GitHub **default setup** (`languages: actions`, extended) — there is deliberately no CodeQL workflow in-repo (advanced + default setup conflict). `kubeconform` runs strict with **no** `-ignore-missing-schemas`; unresolved custom kinds fail — vendor their schema under `hack/crd-schemas/` (see `scripts/gen-crd-schemas.sh`).
 
@@ -42,8 +42,17 @@ Set these under **Settings → Secrets and variables → Actions**.
 | `TF_STATE_DIR` | Absolute path to a **persistent** directory on the runner, e.g. `/opt/homelab/state` |
 
 ### Environment
-Create an environment named **`prod`** and add yourself as a **required reviewer**.
-Every `tofu-apply` run then pauses for a one-click approval before it touches the cluster.
+The **`homelab`** environment (Settings → Environments) has **required reviewers** (`admins`).
+`tofu-apply` and `bootstrap` declare `environment: homelab`, so every run pauses for a one-click
+approval before any step runs. Recommended: also set **Deployment branches → Selected branches →
+`main`**.
+
+The environment is also the **Vault trust boundary**: a job with `environment: homelab` gets an
+`environment` claim in its OIDC token, and the Vault role **`house-operator-deploy`**
+(`k8s/apps/security/vault/configure-auth.yaml`) is bound to `repository` + `ref=refs/heads/main` +
+`environment=homelab` + `job_workflow_ref` ∈ {`tofu-apply.yaml@main`, `bootstrap.yaml@main`}. A token
+from any other workflow, branch, or a job without the environment cannot assume it. The
+non-deploy main workflows (backup-apps, renovate, tofu-plan dispatch) keep the `house-operator` role.
 
 ## Self-hosted runner
 

@@ -51,9 +51,11 @@ spec:
               # Mounted at path "github-actions" (self-documenting). Role
               # "house-operator" is scoped to the HomeLab repo AND the main ref
               # (bound_claims repository + ref) — so only workflows running from
-              # main can read the house-operator KV v2 engine. This covers every
-              # current and future workflow on that role (tofu-apply, bootstrap,
-              # backup-apps, renovate); PR/feature-branch runs are refused.
+              # main can read the house-operator KV v2 engine. This covers the
+              # non-deploy main workflows on that role (backup-apps, renovate,
+              # tofu-plan dispatch); PR/feature-branch runs are refused. The
+              # deploy workflows (tofu-apply, bootstrap) use house-operator-deploy
+              # below, which additionally requires the `homelab` environment.
               # Config written idempotently.
               if ! vault auth list -address="$ADDR" 2>/dev/null | grep -q "^github-actions/"; then
                 echo "Enabling JWT auth at path github-actions..."
@@ -69,6 +71,18 @@ spec:
 
               printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main"},"token_policies":["house-operator-ci"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator -
+
+              # ── Deploy role: tofu-apply + bootstrap, `homelab` env only ───
+              # The two workflows that CHANGE infrastructure run as jobs with
+              # `environment: homelab` (required reviewers), so GitHub adds an
+              # `environment` claim to their OIDC token. This role is bound to
+              # that claim, to main, and to those exact workflow files: a token
+              # from any other workflow, branch, or a job that skipped the
+              # environment approval cannot assume it. (house-operator above
+              # stays for the non-deploy main workflows: backup-apps, renovate,
+              # tofu-plan dispatch.)
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","environment":"homelab","job_workflow_ref":["House-Operator/HomeLab/.github/workflows/tofu-apply.yaml@refs/heads/main","House-Operator/HomeLab/.github/workflows/bootstrap.yaml@refs/heads/main"]},"token_policies":["house-operator-ci"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+                | vault write -address="$ADDR" auth/github-actions/role/house-operator-deploy -
 
               echo "GitHub Actions JWT auth configured."
 
