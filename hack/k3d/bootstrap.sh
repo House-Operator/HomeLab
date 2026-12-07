@@ -49,10 +49,14 @@ YAML
 # k3d's bundled local-path SC must not also claim default.
 kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
 
-log "nginx-gateway-fabric (Gateway API controller substitute)"
-kubectl apply -f https://github.com/nginx/nginx-gateway-fabric/releases/download/v1.6.1/crds.yaml
-kubectl apply -f https://github.com/nginx/nginx-gateway-fabric/releases/download/v1.6.1/nginx-gateway.yaml
-kubectl -n nginx-gateway rollout status deploy/nginx-gateway --timeout=180s || true
+log "Gateway API CRDs (repo-vendored) + nginx-gateway-fabric (Gateway controller)"
+# Use the SAME Gateway API CRDs the repo ships, so HTTPRoutes/Gateways match.
+kubectl apply --server-side -f "$REPO/k8s/infra/network/gateway-api/crds/standard-install-v1.6.3.yaml"
+# NGF replaces Cilium's gateway controller; chart default GatewayClass is "nginx"
+# (patch-repo rewrites gatewayClassName cilium -> nginx to match).
+helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric \
+  --version 1.6.1 -n nginx-gateway --create-namespace --wait --timeout 5m
+kubectl -n nginx-gateway rollout status deploy -l app.kubernetes.io/instance=ngf --timeout=180s || true
 
 log "sealed-secrets controller (adopt-compatible with the repo app)"
 helm repo add sealed-secrets https://bitnami-labs.github.io/sealed-secrets >/dev/null 2>&1 || true
