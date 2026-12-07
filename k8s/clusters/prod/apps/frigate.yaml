@@ -13,6 +13,10 @@ spec:
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/apps/media/frigate
+    helm:
+      releaseName: frigate
+      valueFiles:
+        - values.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: frigate

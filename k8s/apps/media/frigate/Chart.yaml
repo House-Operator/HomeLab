@@ -1,0 +1,9 @@
+apiVersion: v2
+name: frigate
+description: >-
+  Frigate NVR (GPU/TensorRT) for the HomeLab cluster — deployment, config
+  ConfigMap seeded into a writable PVC, PVCs, services, HTTPRoute, Prometheus
+  ServiceMonitor, JSON exporter, and the Grafana dashboard. First in-repo local
+  chart; image and detector-model list are driven by values.yaml.
+type: application
+version: 0.1.0

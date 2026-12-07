@@ -14,6 +14,11 @@ spec:
     metadata:
       labels:
         app: frigate
+      annotations:
+        # Roll the pod when the seeded config.yaml changes — the init container
+        # only copies it into the PVC at start, so without this a config edit
+        # wouldn't take effect until a manual restart.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap-config.yaml") . | sha256sum }}
     spec:
       nodeSelector:
         nvidia.com/gpu.present: "true"
@@ -27,7 +32,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: model-downloader
-          image: docker.io/curlimages/curl:latest@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+          image: {{ .Values.curlImage.repository }}:{{ .Values.curlImage.tag }}
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
@@ -40,22 +45,28 @@ spec:
             - sh
             - -c
             - |
-              MODEL_PATH=/config/model_cache/custom/yolov8n.onnx
-              if [ -f "$MODEL_PATH" ]; then
-                echo "Model already exists at $MODEL_PATH, skipping download."
-                exit 0
+              set -eu
+              {{- range .Values.models }}
+              if [ -f "{{ .path }}" ]; then
+                echo "{{ .name }}: present at {{ .path }}, skipping download."
+              else
+                echo "{{ .name }}: downloading..."
+                mkdir -p "$(dirname "{{ .path }}")"
+                curl -fL -o "{{ .path }}" "{{ .url }}"
+                echo "{{ .name }}: downloaded $(du -sh "{{ .path }}" | cut -f1)"
               fi
-              mkdir -p /config/model_cache/custom
-              echo "Downloading yolov8n ONNX model..."
-              curl -fL -o "$MODEL_PATH" \
-                "https://github.com/ultralytics/assets/releases/latest/download/yolov8n.onnx"
-              echo "Downloaded $(du -sh $MODEL_PATH | cut -f1)"
+              {{- end }}
+              echo "Seeding config.yaml from ConfigMap into the config PVC..."
+              cp /config-seed/config.yaml /config/config.yaml
           volumeMounts:
             - name: config
               mountPath: /config
+            - name: config-seed
+              mountPath: /config-seed
+              readOnly: true
       containers:
         - name: frigate
-          image: ghcr.io/blakeblackshear/frigate:stable-tensorrt@sha256:dde27a9ade0b31466e1b9f35b6f41af5b46dde9dd5f36e3fedf87c9a10965974 # 0.18.4-tensorrt
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -96,9 +107,6 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /config
-            - name: config-yaml
-              mountPath: /config/config.yaml
-              subPath: config.yaml
             - name: media
               mountPath: /media/frigate
             - name: shm
@@ -121,9 +129,9 @@ spec:
         - name: config
           persistentVolumeClaim:
             claimName: frigate-config
-        - name: config-yaml
-          secret:
-            secretName: frigate-config
+        - name: config-seed
+          configMap:
+            name: frigate-config
         - name: media
           persistentVolumeClaim:
             claimName: frigate-media
