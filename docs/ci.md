@@ -63,6 +63,17 @@ Setup outline:
 5. Register the runner:
    **Settings → Actions → Runners → New self-hosted runner**, apply labels `self-hosted` and
    `homelab`, and install it as a service (`./svc.sh install && ./svc.sh start`).
+6. **Install the job-started hook (required — the repo is public).** It refuses fork-PR and
+   PR-comment jobs before any step runs; a PR cannot bypass it (see *Security notes*):
+   ```sh
+   sudo install -d -o root -g root -m 0755 /opt/actions-runner-hooks
+   sudo install -o root -g root -m 0755 scripts/runner-job-started-hook.sh /opt/actions-runner-hooks/job-started.sh
+   echo 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner-hooks/job-started.sh' | sudo tee -a /opt/runner/.env
+   sudo systemctl restart actions.runner.House-Operator.gh-runner.service
+   ```
+   Root-owned and not writable by the `runner` user. Verify: any job's **Set up runner** step
+   shows `A job started hook has been configured by the self-hosted runner administrator` and
+   `runner job-started hook: allowed …`. Re-run the `install` line whenever the script changes.
 
 > **Why self-hosted:** GitHub-hosted runners live on the public internet and cannot route to
 > `10.10.x.x`. Only `tofu-validate` (which never connects) runs hosted.
@@ -94,7 +105,7 @@ coupled to `talos_cluster.auto.tfvars` and must be bumped in both places togethe
 - **Required signed commits + status checks (repo ruleset).** `default-branch-hardening` (`.github/rulesets/default-branch-hardening.json`, repo ruleset id `28878267`) enforces `required_signatures`, PR-only + squash + linear history, no force-push/deletion, and **13 required status checks**: the aggregates `pr-validate` + `security-scan`, the individual jobs (`actionlint (workflows)`, `kubeconform (k8s manifests)`, `yaml syntax`, `renovate config`, `shellcheck (scripts)`, `tofu fmt + validate`, `Trivy (deps, secrets, IaC misconfig)`, `TruffleHog (git-history secrets)`, `CodeQL`, `Analyze (actions)`) and the k3d deploy gate `k3d ArgoCD sync` (see `hack/k3d/README.md`); code-scanning results (CodeQL + Trivy, medium+) are enforced separately by the `code_scanning` rule. `tofu-plan` is deliberately **not** required (path-filtered + self-hosted, so it doesn't report on every PR). PRs need **0 approvals** (single maintainer — self-approval is impossible) but must pass every required check; each check is pinned to its producing app (`integration_id` 15368 = GitHub Actions, 57789 = GitHub Advanced Security for `CodeQL`) so another app can't spoof a context. The `House-Operator/admins` team's bypass is **`pull_request` mode**: it can only be used to merge a PR, never to push to `main` directly — use it deliberately, it skips required checks. Keep the JSON in sync with the live ruleset: export it with `gh api repos/House-Operator/HomeLab/rulesets/28878267` after any UI change. Kept at the **repo** level, not org-wide: an org ruleset required-check would block PRs in every repo lacking that workflow (and org rulesets need GitHub Team anyway — the org is Free).
 - **The repo is PUBLIC and the runner is persistent on the LAN** — a fork PR that runs on it can backdoor the host and later steal secrets from main-branch jobs. On `pull_request` GitHub runs the workflow file **from the PR**, so `if:` guards in this repo (tofu-plan has one) are defense-in-depth only. The enforced controls are:
   1. **Never approve workflow runs for fork PRs** (repo setting: require approval for all external contributors — on).
-  2. **Runner-side job-started hook** — `scripts/runner-job-started-hook.sh` refuses fork PRs (and PR comments) before any step runs; a PR cannot remove it. Install on the runner host:
+  2. **Runner-side job-started hook** — `scripts/runner-job-started-hook.sh` refuses fork PRs (and PR comments) before any step runs; a PR cannot remove it. **Installed on `gh-runner` (2026-12-07)** and proven live: a denied job fails at *Set up runner* with every workflow step (checkout, Vault, …) skipped. Install (also setup step 6 above):
      ```sh
      sudo install -o root -g root -m 0755 scripts/runner-job-started-hook.sh /opt/actions-runner-hooks/job-started.sh
      echo 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner-hooks/job-started.sh' >> <runner-dir>/.env
