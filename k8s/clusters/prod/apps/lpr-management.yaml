@@ -15,14 +15,15 @@ spec:
       targetRevision: main
       path: k8s/apps/lpr-management
     - repoURL: https://github.com/House-Operator/FrigateLPRManagement.v2.git
-      targetRevision: v0.0.1
+      targetRevision: v0.1.2
       path: charts/frigate-lpr
       helm:
         releaseName: lpr
         valuesObject:
           fullnameOverride: lpr
           image:
-            digest: "sha256:3f00ad819f66aa8ce0abb73d7432ecc8a50d9dee18627f26b291a4fbf8c64d88"
+            # ghcr.io/house-operator/frigate-lpr:0.1.2 (multi-arch, signed provenance)
+            digest: "sha256:ffcd20a1e04a800a6ca9c87e80b01d96943b9ca6ef8e22257340785da38a8341"
           imagePullSecrets:
             - name: ghcr-pull
           topology: monolith
@@ -46,6 +47,10 @@ spec:
           secrets:
             create: false
             existingSecret: lpr-secrets
+            # Mount the Secret read-only as files at /run/secrets/lpr (the app reads
+            # SECRETS_DIR; bundled Postgres/Redis read their password files) — no secret
+            # in the pod spec/env. Values come from scripts/seal-lpr-secrets.sh.
+            delivery: files
           postgresql:
             enabled: true
             auth:
@@ -57,7 +62,12 @@ spec:
           app:
             adminEmail: admin@lpr.ogizhelev.com
           serviceMonitor:
-            enabled: true
+            enabled: true   # scrapes /metrics with METRICS_TOKEN from lpr-secrets
+          # v0.1.2 enables NetworkPolicies by default. Their LAN-CIDR egress rules don't
+          # match in-cluster Frigate/Mosquitto backends under Cilium (ipBlock only covers
+          # non-cluster IPs), so keep v0.0.1 behaviour until a Cilium-aware policy exists.
+          networkPolicy:
+            enabled: false
           migrations:
             runInHook: false
           persistence:
