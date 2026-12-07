@@ -50,3 +50,6 @@ tmp/
 dr-bundle*.age
 dr-bundle*/
 sealed-secrets-key*.yaml
+config.yaml
+docs/diagram.md
+v1_plates.csv
