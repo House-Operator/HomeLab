@@ -1,6 +1,14 @@
 apiVersion: v1
 data:
   config.yaml: |
+    # Pin the Frigate config schema version. Without this, Frigate assumes 0.13
+    # and runs its full migration chain on every start — and because this config
+    # is now seeded onto a WRITABLE PVC (not the old read-only secret mount),
+    # migrate_017_0 actually runs and wrongly relocates the already-0.18
+    # top-level `genai` provider into `objects.genai` (-> "objects -> genai ->
+    # default: Extra inputs are not permitted"). Declaring the current version
+    # makes the migrator return early. Bump this when moving to a newer Frigate.
+    version: "0.18-0"
     camera_groups:
       EntranceGroup:
         cameras:
