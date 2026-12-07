@@ -120,6 +120,7 @@ grafana:
         - pve-exporter
         - nvidia-gpu-exporter
         - frigate
+        - lpr-management
     datasources:
       enabled: true
       resource: configmap
