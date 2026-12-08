@@ -11,7 +11,7 @@
   assignees: ["ogizhelev"],
   // Open PRs directly instead of a Dependency Dashboard issue, with no
   // schedule gate or rate limits — every pending update becomes a PR.
-  dependencyDashboard: false,
+  dependencyDashboard: { enabled: false },
   prHourlyLimit: 0,
   prConcurrentLimit: 0,
   branchConcurrentLimit: 0,
@@ -75,9 +75,10 @@
   //      node-exporter, own apps):
   //   # renovate: depName=registry/image tag=v1.2.3
   //   digest: "sha256:abcdef..."
-  // F3 — kube-prometheus-stack `sha:` (chart template adds `@sha256:` itself, so the value
-  //      stays BARE hex; an existing `sha256:` prefix is preserved as written):
-  //   # renovate: depName=registry/image tag=v1.2.3
+  // F3 — only the Prometheus CR in kube-prometheus-stack, whose tag doubles as spec.version
+  //      (so it can't carry @sha256): the chart adds `@sha256:` to a BARE-hex `sha:`; the
+  //      comment holds the same digest in canonical form for comparison:
+  //   # renovate: depName=registry/image tag=v1.2.3 digest=sha256:abcdef...
   //   sha: "abcdef..."
   customManagers: [
     {
@@ -102,17 +103,14 @@
     },
     {
       customType: "regex",
-      description: "F3: sha pins in Helm values (kube-prometheus-stack, bare hex)",
+      description: "F3: Prometheus CR sha pin (bare hex) with canonical digest in the comment",
       managerFilePatterns: ["/^k8s/(apps|infra)/[^/]+/[^/]+/values(-[a-z0-9-]+)?\\.yaml$/"],
       matchStrings: [
-        // Capture indentation, quoting and an optional sha256: prefix so the write
-        // reproduces the line exactly; compare digests in canonical sha256:<hex> form
-        // (a bare-hex currentDigest never equals Renovate's sha256:<hex> → phantom
-        // digest updates that write identical bytes → "update failure").
-        "# renovate: depName=(?<depName>\\S+) tag=(?<currentValue>\\S+)[ \\t]*\\n(?<indent>[ \\t]+)sha:\\s+(?<quote>\"?)(?<shaPrefix>(?:sha256:)?)(?<shaHex>[a-f0-9]{64})\"?",
+        // The digest is read from the comment (sha256:<hex>) so Renovate compares it in
+        // canonical form; `sha:` is written as the same digest without the prefix.
+        "# renovate: depName=(?<depName>\\S+) tag=(?<currentValue>\\S+) digest=(?<currentDigest>sha256:[a-f0-9]{64})[ \\t]*\\n(?<indent>[ \\t]+)sha:\\s+\"[a-f0-9]{64}\"",
       ],
-      currentDigestTemplate: "sha256:{{{shaHex}}}",
-      autoReplaceStringTemplate: "# renovate: depName={{{depName}}} tag={{#if newValue}}{{{newValue}}}{{else}}{{{currentValue}}}{{/if}}\n{{{indent}}}sha: {{{quote}}}{{{shaPrefix}}}{{#if newDigest}}{{{replace 'sha256:' '' newDigest}}}{{else}}{{{shaHex}}}{{/if}}{{{quote}}}",
+      autoReplaceStringTemplate: "# renovate: depName={{{depName}}} tag={{#if newValue}}{{{newValue}}}{{else}}{{{currentValue}}}{{/if}} digest={{#if newDigest}}{{{newDigest}}}{{else}}{{{currentDigest}}}{{/if}}\n{{{indent}}}sha: \"{{#if newDigest}}{{{replace 'sha256:' '' newDigest}}}{{else}}{{{replace 'sha256:' '' currentDigest}}}{{/if}}\"",
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
     },
@@ -126,6 +124,9 @@
     {
       matchFileNames: ["k8s/**"],
       groupName: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}}",
+      // groupSlug explicitly: built-in pin/pinDigest defaults carry groupSlug, and then a
+      // rule's groupName is slugified UNCOMPILED (renovate util/package-rules).
+      groupSlug: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}}",
       separateMajorMinor: false,
       separateMultipleMajor: false,
       separateMinorPatch: false,
@@ -137,6 +138,7 @@
       matchFileNames: ["k8s/**"],
       matchUpdateTypes: ["digest", "pinDigest"],
       groupName: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}} digests",
+      groupSlug: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}}-digests",
     },
     // tag@sha256 everywhere: raw manifests and values pins get digests pinned + kept current.
     {

@@ -11,6 +11,7 @@ Structural rules (each failure names the file and the rule):
   manifests raw manifests live in manifests*/ (unit root holds only application*/values*/docs,
             or a local Helm chart)
   revision  external sources pin a release version, never a branch/HEAD
+  pins      F3 (`sha:`) pins: comment digest == sha value
 Exceptions: hack/lint/allowlist.yaml (rule + file + reason; stale entries fail too).
 """
 import glob, os, re, sys
@@ -95,6 +96,12 @@ for unit_dir in sorted({os.path.dirname(p) for p in names.values()}):
         elif not (f in ROOT_OK or re.match(r"^(application|values)-[a-z0-9-]+\.yaml$", f) or f.endswith(".md")
                   or f in {".gitignore"} or (f.endswith(".json") and not f.endswith(".yaml"))):
             err("manifests", p, "raw manifests belong in manifests*/")
+
+# --- values pins: F3 comment digest == sha: value ---
+for path in sorted(glob.glob("k8s/*/*/*/values*.yaml")):
+    for m in re.finditer(r"# renovate: depName=\S+ tag=\S+ digest=sha256:([a-f0-9]{64})[ \t]*\n[ \t]+sha:\s+\"([a-f0-9]{64})\"", open(path).read()):
+        if m.group(1) != m.group(2):
+            err("pins", path, "F3 comment digest and sha: value differ")
 
 for i, a in enumerate(allow):
     if i not in used:
