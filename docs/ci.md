@@ -106,6 +106,22 @@ Dependency bumps (providers, GitHub Actions pinned by SHA, mise tools) come via
 runner. `talosctl` major/minor bumps are intentionally disabled — the Talos version is
 coupled to `talos_cluster.auto.tfvars` and must be bumped in both places together.
 
+Renovate runs **self-hosted** ([renovate.yaml](../.github/workflows/renovate.yaml), every 6h +
+manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`. Two hosted helper
+workflows make its PRs low-touch without weakening the gate:
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| [renovate-automerge](../.github/workflows/renovate-automerge.yaml) | the **owner approves** a Renovate PR (`renovate/*` → `main`) | enables GitHub **auto-merge (squash)** pinned to the approved commit; the PR merges once every required check is green. Other reviewers / PRs: no-op. |
+| [renovate-retrigger](../.github/workflows/renovate-retrigger.yaml) | the **owner ticks** the *rebase/retry* checkbox on a Renovate PR | dispatches `renovate.yaml` on `main` immediately instead of waiting for the schedule. |
+
+Requires repo setting **Allow auto-merge** (on). Renovate's own `automerge` stays **off** — the
+owner's approval is the merge gate; `rebaseWhen: behind-base-branch` keeps approved PRs current
+under the ruleset's strict (up-to-date) check requirement. Merges done by the workflow use
+`GITHUB_TOKEN`, so they don't fire `push` workflows on main (the PR already ran them; `security`
+also rescans weekly). If Renovate pushes a new commit after you approve (e.g. a rebase), the
+auto-merge it already queued stays on and the new commit must pass every required check again.
+
 ## Security notes
 - **Vault trust boundaries** (`k8s/apps/security/vault/configure-auth.yaml`, JWT mount `github-actions`):
   | Role | Who can assume it | Secrets |
