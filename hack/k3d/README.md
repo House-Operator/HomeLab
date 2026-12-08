@@ -50,7 +50,7 @@ on every PR to `main`.
    controller's cert, so the real seal→unseal path runs. No real secret ever exists.
 5. **`validate.sh`** — pure `kubectl` (ArgoCD auto-syncs). Fails closed:
    - the child Applications ArgoCD created must **exactly match** those defined in
-     `k8s/clusters/prod/apps/` (minus `expect: skip`); any missing app fails the run,
+     `application*.yaml` files listed by `hack/lib/apps.sh` (minus `expect: skip`); any missing app fails the run,
    - every gated app (incl. `root`) must be **Synced + Healthy with no `*Error`
      condition** — Health alone is not enough, because ArgoCD reports an app whose
      manifests fail to render as Healthy/Unknown with a `ComparisonError`.
@@ -80,7 +80,7 @@ to the CI controller's own key. Values are obvious junk (`ci-mock-not-a-real-sec
 
 | You add… | What you do |
 |---|---|
-| A new `Application` under `k8s/clusters/prod/apps/` | **Nothing** — `root` auto-discovers it; it syncs at the mirror ref. |
+| A new unit dir with `application.yaml` (`k8s/CONVENTIONS.md`) | **Nothing** — `root` auto-discovers it; it syncs at the mirror ref. |
 | A new `*.sealedsecret.yaml` | **Nothing** — it's auto re-sealed with fake values. |
 | An app using GPU / a big PVC / a private-registry image / a `cilium` Gateway | **Nothing** — covered by the pattern-based Kyverno policies + generic patches. |
 | An app that can't be Healthy even stubbed | **One line** — annotate its Application `k3d-validate.homelab/expect: degraded` (synced, excluded from the gate) or `skip` (removed from the mirror, e.g. Cilium which would break k3d networking). |

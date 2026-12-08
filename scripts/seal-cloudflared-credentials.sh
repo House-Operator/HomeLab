@@ -11,7 +11,7 @@ set -euo pipefail
 
 KUBECONFIG="${KUBECONFIG:-$HOME/.kube/homelab-prod.yaml}"
 CREDS_FILE="${CREDS_FILE:-/tmp/cloudflared-credentials.json}"
-SEALED_PATH="k8s/infra/network/cloudflared/cloudflared-credentials.sealedsecret.yaml"
+SEALED_PATH="k8s/infra/network/cloudflared/manifests/cloudflared-credentials.sealedsecret.yaml"
 
 if [[ ! -f "$CREDS_FILE" ]]; then
   echo "ERROR: credentials file not found at $CREDS_FILE" >&2

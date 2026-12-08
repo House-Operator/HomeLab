@@ -1,5 +1,12 @@
-# Root app-of-apps. Applied once during bootstrap; then Argo CD syncs every
-# Application CR under k8s/clusters/prod/apps/ (each carries its own sync-wave).
+# Root app-of-apps. Applied once during bootstrap (and re-applied by hand when
+# this file changes — root does not manage itself); then Argo CD syncs every
+# per-app Application file plus the AppProject (each app carries its own sync-wave).
+#
+# Layout (k8s/CONVENTIONS.md): every unit lives in k8s/<apps|infra>/<category>/<unit>/
+# with application.yaml (+ application-<x>.yaml for family members). The include
+# glob is matched against the path relative to k8s/ (gobwas glob, `*` also matches
+# `/`); hack/lint/conventions.py pins this exact string and rejects
+# application*.yaml files anywhere else.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -14,9 +21,10 @@ spec:
   source:
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
-    path: k8s/clusters/prod/apps
+    path: k8s
     directory:
       recurse: true
+      include: "{clusters/prod/project.yaml,apps/*/*/application*.yaml,infra/*/*/application*.yaml}"
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

@@ -8,7 +8,7 @@
 misconfigurations:
   - id: AVD-KSV-0010
     paths:
-      - k8s/infra/monitoring/nvidia-gpu-exporter/daemonset.yaml
+      - k8s/infra/monitoring/nvidia-gpu-exporter/manifests/daemonset.yaml
     statement: >-
       hostPID is required for per-process GPU VRAM/util attribution
       (Frigate vs Ollama) via nvidia_gpu_exporter --collect.compute-apps.
@@ -16,7 +16,7 @@ misconfigurations:
 
   - id: AVD-KSV-0111
     paths:
-      - k8s/apps/auth/rbac/clusterrolebindings.yaml
+      - k8s/apps/auth/rbac/manifests/clusterrolebindings.yaml
     statement: >-
       Intentional: maps the House-Operator:admins GitHub team (via Dex) to
       cluster-admin. This binding IS the cluster's admin access model.
@@ -38,30 +38,30 @@ misconfigurations:
 
   - id: AVD-KSV-0012
     paths:
-      - k8s/infra/monitoring/nvidia-gpu-exporter/daemonset.yaml
+      - k8s/infra/monitoring/nvidia-gpu-exporter/manifests/daemonset.yaml
     statement: >-
       Needs root for NVML/device access to the shared GPU. Otherwise fully
       locked down (readOnlyRootFilesystem, drop ALL caps, seccomp RuntimeDefault).
 
   - id: AVD-KSV-0012
     paths:
-      - k8s/apps/noip-renewer/cronjob-gmail.yaml
-      - k8s/apps/noip-renewer/cronjob-icloud.yaml
+      - k8s/apps/home/noip-renewer/manifests/cronjob-gmail.yaml
+      - k8s/apps/home/noip-renewer/manifests/cronjob-icloud.yaml
     statement: >-
       The renewer drives headless Chromium, which needs its default (image) user
       and cannot reliably run as an arbitrary non-root UID.
 
   - id: AVD-KSV-0014
     paths:
-      - k8s/apps/noip-renewer/cronjob-gmail.yaml
-      - k8s/apps/noip-renewer/cronjob-icloud.yaml
+      - k8s/apps/home/noip-renewer/manifests/cronjob-gmail.yaml
+      - k8s/apps/home/noip-renewer/manifests/cronjob-icloud.yaml
     statement: >-
       Headless Chromium writes to its root filesystem (profile/cache beyond the
       mounted /tmp and /dev/shm); a read-only rootfs breaks it.
 
   - id: AVD-KSV-0014
     paths:
-      - k8s/apps/media/threadfin/deployment.yaml
+      - k8s/apps/media/threadfin/manifests/deployment.yaml
     statement: >-
       Threadfin buffers stream data to its working filesystem at runtime; a
       read-only rootfs on the main container breaks buffering.

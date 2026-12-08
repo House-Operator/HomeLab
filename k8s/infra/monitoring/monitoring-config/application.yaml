@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: monitoring-config
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: homelab
+  source:
+    # Grafana admin SealedSecret (committed by the operator; see manifests/README.md).
+    repoURL: https://github.com/House-Operator/HomeLab.git
+    targetRevision: main
+    path: k8s/infra/monitoring/monitoring-config/manifests
+    directory:
+      exclude: "application*.yaml" # TEMP restructure guard
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

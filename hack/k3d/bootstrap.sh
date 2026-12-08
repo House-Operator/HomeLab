@@ -39,10 +39,10 @@ log() { printf '\n=== %s ===\n' "$*"; }
 chart_ver() {  # <app-file> <chart-name> -> its targetRevision
   yq "([.spec.source] + (.spec.sources // []))[] | select(.chart == \"$2\") | .targetRevision" "$1" 2>/dev/null | head -1
 }
-SEALED_SECRETS_VERSION="$(chart_ver "$REPO/k8s/clusters/prod/apps/sealed-secrets.yaml" sealed-secrets)"
-ARGOCD_CHART_VERSION="$(chart_ver "$REPO/k8s/clusters/prod/apps/argocd.yaml" argo-cd)"
-: "${SEALED_SECRETS_VERSION:?could not read sealed-secrets chart version from k8s/clusters/prod/apps/sealed-secrets.yaml}"
-: "${ARGOCD_CHART_VERSION:?could not read argo-cd chart version from k8s/clusters/prod/apps/argocd.yaml}"
+SEALED_SECRETS_VERSION="$(chart_ver "$REPO/k8s/infra/controllers/sealed-secrets/application.yaml" sealed-secrets)"
+ARGOCD_CHART_VERSION="$(chart_ver "$REPO/k8s/infra/controllers/argocd/application.yaml" argo-cd)"
+: "${SEALED_SECRETS_VERSION:?could not read sealed-secrets chart version from k8s/infra/controllers/sealed-secrets/application.yaml}"
+: "${ARGOCD_CHART_VERSION:?could not read argo-cd chart version from k8s/infra/controllers/argocd/application.yaml}"
 echo "chart versions from repo: sealed-secrets=$SEALED_SECRETS_VERSION argo-cd=$ARGOCD_CHART_VERSION"
 
 log "create k3d cluster"
@@ -68,7 +68,7 @@ kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-c
 log "Gateway API CRDs (repo-vendored) + nginx-gateway-fabric (Gateway controller)"
 # Use the SAME Gateway API CRDs the repo ships (apply the whole dir so a version
 # bump of the vendored bundle is picked up automatically, no filename to update).
-kubectl apply --server-side -f "$REPO/k8s/infra/network/gateway-api/crds/"
+kubectl apply --server-side -f "$REPO/k8s/infra/network/gateway-api-crds/manifests/"
 # NGF replaces Cilium's gateway controller; chart default GatewayClass is "nginx"
 # (patch-repo rewrites gatewayClassName cilium -> nginx to match).
 helm upgrade --install ngf oci://ghcr.io/nginx/charts/nginx-gateway-fabric \
@@ -112,7 +112,7 @@ log "patch-repo -> push CI mirror branch ($CI_REF)"
 "$HERE/patch-repo.sh" "$REPO" "$CERT" "$CI_REF"
 
 log "apply AppProject + root (pointing at the mirror)"
-kubectl apply -f "$REPO/k8s/clusters/prod/apps/project.yaml"
+kubectl apply -f "$REPO/k8s/clusters/prod/project.yaml"
 # Keep root's canonical repoURL (public HomeLab.git, cloneable without creds) and
 # its automated sync; only retarget it to the mirror branch. ArgoCD then auto-syncs
 # root -> creates the child Applications (also pinned to the mirror) -> they

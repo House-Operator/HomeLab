@@ -49,7 +49,8 @@ echo "patch-repo: building mirror of $(git rev-parse --short HEAD) for $CI_REF i
 
 # --- 2. point every HomeLab.git source at this CI branch so ArgoCD syncs the
 #        patched content (app sources AND the multi-source `$values` refs) ---
-apps_dir="k8s/clusters/prod"
+# shellcheck source=hack/lib/apps.sh
+. "$HERE/../lib/apps.sh"
 while IFS= read -r -d '' f; do
   # Only touch Application CRs — NOT the AppProject or other kinds. (yq -i would
   # otherwise materialize absent paths, e.g. injecting source:null / sources:[]
@@ -65,7 +66,7 @@ while IFS= read -r -d '' f; do
     CI_REF="$CI_REF" yq -i \
       '(.spec.sources[] | select(.repoURL | test("HomeLab.git$")) | .targetRevision) = strenv(CI_REF)' "$f"
   fi
-done < <(find "$apps_dir" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0)
+done < <(printf 'k8s/clusters/prod/root.yaml\0'; list_app_files .)
 
 # --- 3a. Vault: dev mode (auto-unsealed, in-memory) so a fresh Vault is Ready
 #         without the prod unseal keys. Real values untouched in prod. ---
@@ -85,7 +86,7 @@ fi
 # mode) and authenticates with the prod root token from `vault-init` (a mock in
 # CI). Left in, it would sit Running forever and fail the operationState gate.
 # Its config is still schema-checked by the kubeconform/yaml gates.
-vault_hook="k8s/apps/security/vault/configure-auth.yaml"
+vault_hook="k8s/apps/security/vault/manifests/configure-auth.yaml"
 if [ -f "$vault_hook" ]; then rm -f "$vault_hook"; echo "patch-repo: vault PostSync hook removed (prod-only)"; fi
 
 # --- 3b. dex: single replica. Prod runs 2 with a hostname anti-affinity that
@@ -105,7 +106,7 @@ fi
 #         and leave the app permanently OutOfSync. Frigate is marked expect:degraded
 #         (its deployment is a Helm TEMPLATE with {{ }}, which yq cannot edit, and it
 #         needs real RTSP cameras to be healthy anyway) so it is not GPU-stripped. ---
-gpx="k8s/infra/monitoring/nvidia-gpu-exporter/daemonset.yaml"
+gpx="k8s/infra/monitoring/nvidia-gpu-exporter/manifests/daemonset.yaml"
 [ -f "$gpx" ] && yq -i '
   del(.spec.template.spec.nodeSelector."nvidia.com/gpu.present")
 ' "$gpx" 2>/dev/null || true
@@ -133,7 +134,7 @@ while IFS= read -r -d '' a; do
     echo "patch-repo: skip (removed from mirror): $a"
     rm -f "$a"
   fi
-done < <(find "$apps_dir/apps" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 2>/dev/null || true)
+done < <(list_app_files .)
 
 # --- 5. commit + force-push the CI mirror branch ---
 git add -A

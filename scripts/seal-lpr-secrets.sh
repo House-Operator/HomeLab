@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Generate a BRAND-NEW lpr-secrets Secret for frigate-lpr (chart >= 0.1.2) and seal it
-# into k8s/apps/lpr-management/secrets.sealedsecret.yaml.
+# into k8s/apps/home/lpr-management/manifests/secrets.sealedsecret.yaml.
 #
 # Every value is generated in-process with Python's `secrets` module, the Secret is
 # piped straight to kubeseal, and NOTHING is written to disk or passed on argv in
@@ -35,7 +35,7 @@ SECRET_NAME=lpr-secrets
 RELEASE_FULLNAME="${LPR_FULLNAME:-lpr}"   # = chart fullnameOverride
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="$REPO_ROOT/k8s/apps/lpr-management/secrets.sealedsecret.yaml"
+OUT="$REPO_ROOT/k8s/apps/home/lpr-management/manifests/secrets.sealedsecret.yaml"
 
 for b in kubeseal python3; do
   command -v "$b" >/dev/null 2>&1 || { echo "ERROR: '$b' not found in PATH" >&2; exit 1; }
@@ -85,6 +85,6 @@ mv -f "$OUT.tmp" "$OUT"
 echo "    sealed keys: $(python3 -I -c 'import sys,re;print(" ".join(sorted(re.findall(r"^    ([A-Z_]+):", open(sys.argv[1]).read(), re.M))))' "$OUT")"
 echo
 echo "==> Done. Review, then hand back for commit:"
-echo "    git -C \"$REPO_ROOT\" diff --stat -- k8s/apps/lpr-management/"
+echo "    git -C \"$REPO_ROOT\" diff --stat -- k8s/apps/home/lpr-management/"
 echo "After the redeploy, read the initial admin password ONCE:"
 echo "    kubectl --kubeconfig \"$KUBECONFIG_FILE\" -n $NS get secret $SECRET_NAME -o jsonpath='{.data.ADMIN_PASSWORD}' | base64 -d; echo"

@@ -125,7 +125,7 @@ jobs:
       - name: Gateway API CRDs
         run: |
           exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
-          kubectl apply --server-side -f k8s/infra/network/gateway-api/crds/standard-install-v1.6.3.yaml
+          kubectl apply --server-side -f k8s/infra/network/gateway-api-crds/manifests/standard-install-v1.6.3.yaml
 
       - name: Install Cilium (CNI + kube-proxy replacement)
         run: |

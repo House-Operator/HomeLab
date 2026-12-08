@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: http-routes
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # After the Gateway + backing Services exist.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/House-Operator/HomeLab.git
+    targetRevision: main
+    path: k8s/infra/network/http-routes/manifests
+    directory:
+      exclude: "application*.yaml" # TEMP restructure guard
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: gateway
+  syncPolicy:
+    automated:
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      selfHeal: true

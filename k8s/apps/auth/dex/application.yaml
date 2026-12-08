@@ -1,0 +1,38 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: dex
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: homelab
+  sources:
+    - repoURL: https://charts.dexidp.io
+      chart: dex
+      # renovate: depName=dex registryUrl=https://charts.dexidp.io
+      targetRevision: 0.26.0
+      helm:
+        releaseName: dex
+        valueFiles:
+          - $values/k8s/apps/auth/dex/values.yaml
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/auth/dex/manifests
+      directory:
+        exclude: "{values.yaml,application*.yaml}" # TEMP application*.yaml: restructure guard
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dex
+  syncPolicy:
+    automated:
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,97 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: lpr-management
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "2"
+    k3d-validate.homelab/expect: degraded
+spec:
+  project: homelab
+  sources:
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/home/lpr-management/manifests
+      directory:
+        exclude: "application*.yaml" # TEMP restructure guard
+    - repoURL: https://github.com/House-Operator/FrigateLPRManagement.v2.git
+      targetRevision: v0.1.4
+      path: charts/frigate-lpr
+      helm:
+        releaseName: lpr
+        valuesObject:
+          fullnameOverride: lpr
+          image:
+            # ghcr.io/house-operator/frigate-lpr:0.1.4 (multi-arch, signed provenance)
+            digest: "sha256:d2c315dbf65366f9520e3536855247b3707601d7e6f0dc29e932a89c7e53ae57"
+          imagePullSecrets:
+            - name: ghcr-pull
+          topology: monolith
+          httpRoute:
+            enabled: true
+            hostname: lpr.ogizhelev.com
+            extraHostnames:
+              - lpr.lan
+            parentRefs:
+              - name: shared
+                namespace: gateway
+                sectionName: https
+              - name: shared
+                namespace: gateway
+                sectionName: lan
+            annotations:
+              monitoring.homelab.io/enabled: "true"
+              monitoring.homelab.io/monitor-name: "lpr"
+              monitoring.homelab.io/path: /health/status
+              monitoring.homelab.io/alert-contacts: "8307662"
+          secrets:
+            create: false
+            existingSecret: lpr-secrets
+            # Mount the Secret read-only as files at /run/secrets/lpr (the app reads
+            # SECRETS_DIR; bundled Postgres/Redis read their password files) — no secret
+            # in the pod spec/env. Values come from scripts/seal-lpr-secrets.sh.
+            delivery: files
+          postgresql:
+            enabled: true
+            auth:
+              existingSecret: lpr-secrets
+          redis:
+            enabled: true
+            auth:
+              existingSecret: lpr-secrets
+          app:
+            adminEmail: admin@lpr.ogizhelev.com
+          serviceMonitor:
+            enabled: true   # scrapes /metrics with METRICS_TOKEN from lpr-secrets
+          # Grafana dashboard ConfigMap (label grafana_dashboard=1) — picked up by the
+          # kube-prometheus-stack sidecar (lpr-management is in its searchNamespace).
+          grafanaDashboard:
+            enabled: true
+          # Alert rules (8: metrics missing, dead letters, door failures/re-opens, queue
+          # backlog, malformed events, HTTP 5xx ratio, p95 latency). Prometheus selects
+          # every PrometheusRule (ruleSelectorNilUsesHelmValues: false), so no
+          # `release` label is needed.
+          prometheusRule:
+            enabled: true
+          # v0.1.2 enables NetworkPolicies by default. Their LAN-CIDR egress rules don't
+          # match in-cluster Frigate/Mosquitto backends under Cilium (ipBlock only covers
+          # non-cluster IPs), so keep v0.0.1 behaviour until a Cilium-aware policy exists.
+          networkPolicy:
+            enabled: false
+          migrations:
+            runInHook: false
+          persistence:
+            storageClass: ""
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lpr-management
+  syncPolicy:
+    automated:
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

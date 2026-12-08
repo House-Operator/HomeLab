@@ -11,7 +11,7 @@
 set -euo pipefail
 
 KUBECONFIG="${KUBECONFIG:-$HOME/.kube/homelab-prod.yaml}"
-SEALED_PATH="k8s/infra/storage/proxmox-csi/extra/proxmox-csi-config.sealedsecret.yaml"
+SEALED_PATH="k8s/infra/storage/proxmox-csi/manifests-extra/proxmox-csi-config.sealedsecret.yaml"
 
 echo "==> Fetching current proxmox-csi-config and updating URL to 10.10.4.2..."
 CONFIG=$(kubectl --kubeconfig="$KUBECONFIG" get secret proxmox-csi-config \

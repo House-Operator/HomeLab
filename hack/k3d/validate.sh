@@ -7,7 +7,7 @@
 #
 # Gate (fails closed):
 #   1. The set of child Applications ArgoCD created must EXACTLY match the
-#      Applications defined under k8s/clusters/prod/apps/ (recursively — root
+#      Applications defined in the per-app application*.yaml files (hack/lib/apps.sh — root
 #      uses directory.recurse — and across all YAML documents), minus
 #      `expect: skip` (patch-repo.sh removes those from the mirror). Missing AND
 #      unexpected apps are failures: a root that can't render would otherwise
@@ -27,7 +27,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-APPS_DIR="$REPO/k8s/clusters/prod/apps"
+APPS_DIR="k8s/<apps|infra>/<category>/<unit>/application*.yaml"
+# shellcheck source=hack/lib/apps.sh
+. "$HERE/../lib/apps.sh"
 ARGOCD_NS="argocd"
 APPEAR_TIMEOUT="${APPEAR_TIMEOUT:-420}"   # wait for root to create all children
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-1200}"  # wait for gated apps to converge
@@ -56,13 +58,13 @@ st_passes() {
     && { [ -z "$phase" ] || [ "$phase" = "Succeeded" ]; }
 }
 
-log "expected child Applications (from $APPS_DIR recursively, minus expect: skip)"
+log "expected child Applications (from $APPS_DIR, minus expect: skip)"
 EXPECTED=()
 while IFS= read -r -d '' f; do
   while IFS= read -r name; do
     [ -n "$name" ] && [ "$name" != "---" ] && EXPECTED+=("$name")
-  done < <(yq 'select(.kind == "Application" and (.metadata.annotations."k3d-validate.homelab/expect" // "") != "skip") | .metadata.name' "$f" 2>/dev/null)
-done < <(find "$APPS_DIR" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0 | sort -z)
+  done < <(yq 'select(.kind == "Application" and (.metadata.annotations."k3d-validate.homelab/expect" // "") != "skip") | .metadata.name' "$REPO/$f" 2>/dev/null)
+done < <(list_app_files "$REPO")
 echo "expected (${#EXPECTED[@]}): ${EXPECTED[*]:-none}"
 if [ "${#EXPECTED[@]}" -eq 0 ]; then echo "FAIL: no Applications found under $APPS_DIR"; fail=1; fi
 
@@ -174,7 +176,7 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
     echo
   fi
   if [ "${#UNEXPECTED[@]}" -gt 0 ]; then
-    echo "### ❌ Applications created but not defined in \`k8s/clusters/prod/apps/\`"
+    echo "### ❌ Applications created but not defined in any \`application*.yaml\`"
     for m in "${UNEXPECTED[@]}"; do echo "- \`$m\`"; done
     echo
   fi

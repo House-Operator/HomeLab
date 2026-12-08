@@ -52,7 +52,7 @@ export KUBECONFIG="$HOME/.dr-kubeconfig"
 # ── 2. CNI + Argo CD (same versions/values as bootstrap.yaml) ─────────────
 {
   kubectl get nodes || true
-  kubectl apply --server-side -f k8s/infra/network/gateway-api/crds/standard-install-v1.6.3.yaml
+  kubectl apply --server-side -f k8s/infra/network/gateway-api-crds/manifests/standard-install-v1.6.3.yaml
   helm repo add cilium https://helm.cilium.io; helm repo update
   helm upgrade --install cilium cilium/cilium --version 1.20.5 --namespace kube-system \
     -f k8s/infra/network/cilium/values.yaml \
