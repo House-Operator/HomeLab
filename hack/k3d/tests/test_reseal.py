@@ -85,3 +85,10 @@ def test_files_are_found_by_content_not_name(tmp_path: Path) -> None:
     before = mentioned.read_text()
     SealedSecretResealer(FakeSealer(), tmp_path / "cert.pem").reseal_tree(tmp_path)
     assert mentioned.read_text() == before  # nothing to re-seal, so not rewritten
+
+
+def test_dex_config_gets_a_startable_stub_but_other_config_yaml_stays_generic() -> None:
+    fake = FakeValues()
+    dex = fake.for_key("config.yaml", secret="dex/dex-config").get_secret_value()
+    assert "issuer:" in dex and "type: memory" in dex
+    assert fake.for_key("config.yaml", secret="kube-system/cloudflared").get_secret_value() == "{}"
