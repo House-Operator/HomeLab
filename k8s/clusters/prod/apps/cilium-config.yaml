@@ -6,6 +6,7 @@ metadata:
   name: cilium-config
   namespace: argocd
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "-4"
     k3d-validate.homelab/expect: skip
 spec:
@@ -14,10 +15,12 @@ spec:
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/network/cilium/config
+    directory:
+      exclude: "application*.yaml" # TEMP restructure guard
   destination:
     server: https://kubernetes.default.svc
     namespace: kube-system
   syncPolicy:
     automated:
-      prune: true
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
       selfHeal: true

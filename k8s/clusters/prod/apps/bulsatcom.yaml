@@ -6,6 +6,7 @@ metadata:
   name: bulsatcom
   namespace: argocd
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "3"
     k3d-validate.homelab/expect: degraded
 spec:
@@ -28,13 +29,13 @@ spec:
       targetRevision: main
       path: k8s/apps/media/bulsatcom
       directory:
-        exclude: "values.yaml"
+        exclude: "{values.yaml,application*.yaml}" # TEMP application*.yaml: restructure guard
   destination:
     server: https://kubernetes.default.svc
     namespace: bulsatcom
   syncPolicy:
     automated:
-      prune: true
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
       selfHeal: true
     syncOptions:
       - CreateNamespace=true

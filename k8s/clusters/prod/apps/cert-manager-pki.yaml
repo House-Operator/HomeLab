@@ -6,6 +6,7 @@ metadata:
   name: cert-manager-pki
   namespace: argocd
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     # After the cert-manager webhook is Ready; selfHeal retries any early rejection.
     argocd.argoproj.io/sync-wave: "-2"
 spec:
@@ -14,12 +15,14 @@ spec:
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/controllers/cert-manager/pki
+    directory:
+      exclude: "application*.yaml" # TEMP restructure guard
   destination:
     server: https://kubernetes.default.svc
     namespace: cert-manager
   syncPolicy:
     automated:
-      prune: true
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
       selfHeal: true
     retry:
       limit: 10

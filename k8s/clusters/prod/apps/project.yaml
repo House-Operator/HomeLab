@@ -3,6 +3,9 @@ kind: AppProject
 metadata:
   name: homelab
   namespace: argocd
+  annotations:
+    # root must never prune/delete the project (it would orphan every app).
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   description: Homelab platform + applications
   sourceRepos:

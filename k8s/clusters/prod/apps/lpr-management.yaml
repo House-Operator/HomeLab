@@ -6,6 +6,7 @@ metadata:
   name: lpr-management
   namespace: argocd
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "2"
     k3d-validate.homelab/expect: degraded
 spec:
@@ -14,6 +15,8 @@ spec:
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       path: k8s/apps/lpr-management
+      directory:
+        exclude: "application*.yaml" # TEMP restructure guard
     - repoURL: https://github.com/House-Operator/FrigateLPRManagement.v2.git
       targetRevision: v0.1.4
       path: charts/frigate-lpr
@@ -87,7 +90,7 @@ spec:
     namespace: lpr-management
   syncPolicy:
     automated:
-      prune: true
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
