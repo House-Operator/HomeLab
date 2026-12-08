@@ -215,16 +215,16 @@ class AppLocation:
 
     @classmethod
     def parse(cls, path: str) -> AppLocation | None:
-        match path.split("/"):
-            case ["k8s", tier, category, unit, filename] if (
-                tier in TIERS and is_slug(category) and is_slug(unit)
-            ):
-                if filename == "application.yaml":
-                    return cls(unit, member=None)
-                member = APP_MEMBER_FILE.slug(filename)
-                return None if member is None else cls(unit, member)
-            case _:
-                return None
+        try:
+            root, tier, category, unit, filename = path.split("/")
+        except ValueError:  # not five path segments
+            return None
+        if root != "k8s" or tier not in TIERS or not (is_slug(category) and is_slug(unit)):
+            return None
+        if filename == "application.yaml":
+            return cls(unit, member=None)
+        member = APP_MEMBER_FILE.slug(filename)
+        return None if member is None else cls(unit, member)
 
     @property
     def expected_name(self) -> str:
