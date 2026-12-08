@@ -2,9 +2,11 @@ global:
   enabled: true
 
 server:
-  # Image version follows the vault chart's default (chart bump = image bump).
   image:
     repository: hashicorp/vault
+    # renovate: depName=hashicorp/vault
+    tag: "1.17.2@sha256:aaaedf0b3b34560157cc7c06f50f794eb7baa071165f2eed4db94b44db901806"
+
 
   ha:
     enabled: true
