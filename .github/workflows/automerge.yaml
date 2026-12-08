@@ -25,18 +25,15 @@ name: automerge
 #  renovate-rerun     Owner ticks Renovate's "rebase/retry" box -> dispatch
 #                     renovate.yaml on main now instead of at the next 6h run.
 
-# Trigger: pull_request_TARGET, not pull_request. pull_request reads this file
-# from the PR's test-merge commit, so PRs opened before a workflow change (or
-# whose merge ref is stale, e.g. BEHIND main) never run it — #98/#101 showed no
-# run at all. pull_request_target always runs main's version. It is the
-# privileged trigger, which is safe HERE because no job checks out or executes
-# PR content: jobs only read PR metadata via the API, every job is pinned to
-# the owner's / the Renovate bot's numeric id AND a same-repo head (fork PRs
-# never match), and event text reaches the shell only through env.
-# pull_request_review has no _target variant; it still reads the PR's merge
-# ref, which for Renovate PRs (rebased on main) contains this file.
+# Trigger: pull_request (NOT pull_request_target). GitHub blocks
+# pull_request_target in public repos by default (Actions policy, enforced
+# 2026-12-02) and it is the privileged trigger. pull_request reads this file from
+# the PR's test-merge commit, so a PR opened before a change to this file runs
+# the old version until it is updated — a one-off transition effect. Jobs are
+# pinned to the owner's / Renovate bot's numeric id and a same-repo head, and
+# event text reaches the shell only via env.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited, synchronize]
     branches: [main]
   pull_request_review:
@@ -63,7 +60,7 @@ jobs:
     name: owner auto-merge
     # Owner's own same-repo PRs; label events only for `no-automerge`.
     if: >-
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'pull_request' &&
       !contains(fromJSON('["edited","synchronize"]'), github.event.action) &&
       github.event.pull_request.user.id == 20031065 &&
       github.actor_id == '20031065' &&
@@ -161,7 +158,7 @@ jobs:
   renovate-new-commit:
     name: renovate new commit (revoke auto-merge)
     if: >-
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'pull_request' &&
       github.event.action == 'synchronize' &&
       github.event.pull_request.user.id == 364831651 &&
       startsWith(github.event.pull_request.head.ref, 'renovate/') &&
@@ -204,7 +201,7 @@ jobs:
   renovate-rerun:
     name: renovate rerun (rebase box ticked)
     if: >-
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'pull_request' &&
       github.event.action == 'edited' &&
       github.actor_id == '20031065' &&
       github.event.pull_request.user.id == 364831651 &&

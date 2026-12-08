@@ -147,9 +147,8 @@ manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`.
 
 ## Auto-merge
 
-[automerge.yaml](../.github/workflows/automerge.yaml) (hosted, `GITHUB_TOKEN` only, triggered by
-`pull_request_target` so it always runs **main's** version — with plain `pull_request`, PRs opened
-before a workflow change or with a stale merge ref never run it; no job checks out PR code) turns on GitHub
+[automerge.yaml](../.github/workflows/automerge.yaml) (hosted, `GITHUB_TOKEN` only, triggered by `pull_request` — `pull_request_target`
+is blocked by default in public repos and isn't needed; no job checks out PR code) turns on GitHub
 **native auto-merge (squash)** — a PR still merges only once **every ruleset-required check is
 green**. Requires repo setting **Allow auto-merge** (on).
 
