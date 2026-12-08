@@ -38,7 +38,7 @@ kubectl get nodes   # expect 4 nodes, all NotReady (no CNI yet)
 
 ## 1. Gateway API CRDs (so Cilium's gateway controller can register)
 ```sh
-kubectl apply --server-side -f k8s/infra/network/gateway-api/crds/standard-install-v1.6.3.yaml
+kubectl apply --server-side -f k8s/infra/network/gateway-api-crds/manifests/standard-install-v1.6.3.yaml
 ```
 
 ## 2. Cilium — the CNI + kube-proxy replacement
@@ -85,24 +85,24 @@ kubectl -n argocd label secret repo-homelab argocd.argoproj.io/secret-type=repos
 kubectl apply -f k8s/clusters/prod/project.yaml
 kubectl apply -f k8s/clusters/prod/root.yaml
 ```
-Argo CD now syncs every Application under `k8s/clusters/prod/apps/` in sync-wave order:
+Argo CD now syncs every per-app `application*.yaml` (see `k8s/CONVENTIONS.md`) in sync-wave order:
 Cilium (-5) → Argo CD self / Gateway CRDs (-4) → cert-manager / sealed-secrets (-3) →
 PKI / Proxmox CSI / Gateway (-2). It adopts the hand-installed Cilium + Argo CD.
 
 ## 6. Proxmox CSI credentials
-Follow `k8s/infra/storage/proxmox-csi/extra/README.md` to seal `proxmox-csi-config` and
+Follow `k8s/infra/storage/proxmox-csi/README.md` to seal `proxmox-csi-config` and
 commit it. Until then the `proxmox-csi` controller waits (no default StorageClass usable).
 
 ## 6b. Platform secrets + placeholders (Phase 4 components)
 Argo CD syncs these components, but each waits on a secret / a substitution:
 - **cloudflared** — migrate the tunnel: seal `cloudflared-credentials` and replace
-  `REPLACE_TUNNEL_ID` in `k8s/infra/network/cloudflared/deployment.yaml`
+  `REPLACE_TUNNEL_ID` in `k8s/infra/network/cloudflared/manifests/deployment.yaml`
   (`k8s/infra/network/cloudflared/README.md`).
 - **external-dns** — seal `cloudflare-api-token`; set `example.com` → your zone and
   `REPLACE_TUNNEL_ID` → tunnel UUID in `k8s/infra/network/external-dns/values.yaml`.
-- **Grafana** — seal `grafana-admin` (`k8s/infra/monitoring/manifests/README.md`).
+- **Grafana** — seal `grafana-admin` (`k8s/infra/monitoring/monitoring-config/README.md`).
 - **Gateway/routes** — set `*.example.com` → your domain in the shared Gateway and the
-  HTTPRoutes (`k8s/infra/network/gateway-api/`).
+  HTTPRoutes (`k8s/infra/network/{gateway,http-routes}/`).
 - **GPU** — verify: a pod with `runtimeClassName: nvidia` requesting `nvidia.com/gpu: 1`
   runs `nvidia-smi` and sees the RTX 4000.
 

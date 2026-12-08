@@ -15,7 +15,7 @@ manual dispatch      ──▶  tofu-apply (self-hosted) apply, gated by the `ho
 
 | Workflow | Trigger | Runner | What it does |
 |---|---|---|---|
-| [pr-validate](../.github/workflows/pr-validate.yaml) | PR | GitHub-hosted | **offline, no Vault** — tofu fmt/validate, kubeconform (strict, full-coverage), YAML syntax (PyYAML), actionlint, renovate-config, shellcheck. Gate job **`pr-validate`** is a required check. |
+| [pr-validate](../.github/workflows/pr-validate.yaml) | PR | GitHub-hosted | **offline, no Vault** — tofu fmt/validate, kubeconform (strict, full-coverage), YAML syntax (PyYAML), actionlint, renovate-config, shellcheck, **k8s conventions** (`hack/lint/conventions.py`, one directory per app — see `k8s/CONVENTIONS.md`). Gate job **`pr-validate`** is a required check. |
 | [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
 | [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual (any branch) | self-hosted | real `tofu plan` vs. Proxmox via the **`house-operator-pr`** Vault role (owner `actor_id`, self-hosted runner, any branch, plan secrets only; signed-commit gated); **advisory** (not a required check — lab-dependent). |
 | [tofu-apply](../.github/workflows/tofu-apply.yaml) | manual (`workflow_dispatch`) | self-hosted | `tofu apply -auto-approve`, behind the `homelab` environment (required reviewers); Vault role **`house-operator-deploy`** |
@@ -49,7 +49,7 @@ approval before any step runs. Recommended: also set **Deployment branches → S
 
 The environment is also the **Vault trust boundary**: a job with `environment: homelab` gets an
 `environment` claim in its OIDC token, and the Vault role **`house-operator-deploy`**
-(`k8s/apps/security/vault/configure-auth.yaml`) is bound to `repository` + `ref=refs/heads/main` +
+(`k8s/apps/security/vault/manifests/configure-auth.yaml`) is bound to `repository` + `ref=refs/heads/main` +
 `environment=homelab` + `job_workflow_ref` ∈ {`tofu-apply.yaml@main`, `bootstrap.yaml@main`}. A token
 from any other workflow, branch, or a job without the environment cannot assume it. The
 non-deploy main workflows (backup-apps, renovate, tofu-plan dispatch) keep the `house-operator` role.
@@ -191,7 +191,7 @@ Merges are made by the queue/auto-merge, which may or may not fire `push` workfl
 commit that lands, and `security` also rescans weekly.
 
 ## Security notes
-- **Vault trust boundaries** (`k8s/apps/security/vault/configure-auth.yaml`, JWT mount `github-actions`):
+- **Vault trust boundaries** (`k8s/apps/security/vault/manifests/configure-auth.yaml`, JWT mount `github-actions`):
   | Role | Who can assume it | Secrets |
   |---|---|---|
   | `house-operator-deploy` | `tofu-apply` / `bootstrap`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |

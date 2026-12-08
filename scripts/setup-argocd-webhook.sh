@@ -6,7 +6,7 @@
 #   scripts/setup-argocd-webhook.sh activate   # step 2: after Argo CD synced the secret -> activate + ping test
 #
 # Step 1 generates a fresh random HMAC secret IN-PROCESS (Python `secrets`) and hands
-# it, over stdin only, to (a) kubeseal -> k8s/infra/controllers/argocd/webhook-github.sealedsecret.yaml
+# it, over stdin only, to (a) kubeseal -> k8s/infra/controllers/argocd/manifests/webhook-github.sealedsecret.yaml
 # and (b) the GitHub API, creating/updating the repo webhook (push events, JSON,
 # TLS verified). It is never printed, written to disk in plaintext, or put on argv.
 # The hook is left INACTIVE so GitHub doesn't send deliveries Argo CD can't verify
@@ -33,7 +33,7 @@ HOOK_URL="${ARGOCD_WEBHOOK_URL:-https://argocd.ogizhelev.com/api/webhook}"
 NS=argocd
 SECRET_NAME=argocd-webhook-github
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="$REPO_ROOT/k8s/infra/controllers/argocd/webhook-github.sealedsecret.yaml"
+OUT="$REPO_ROOT/k8s/infra/controllers/argocd/manifests/webhook-github.sealedsecret.yaml"
 KUBECONFIG_FILE="${KUBECONFIG_HOMELAB:-$HOME/.kube/homelab-prod.yaml}"
 
 need() { for b in "$@"; do command -v "$b" >/dev/null 2>&1 || { echo "ERROR: '$b' not found in PATH" >&2; exit 1; }; done; }

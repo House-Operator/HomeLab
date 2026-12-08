@@ -1,0 +1,2 @@
+# application.yaml is the Argo CD Application for this chart (synced by root), not chart content.
+application.yaml

@@ -1,0 +1,41 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: bulsatcom
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "3"
+    k3d-validate.homelab/expect: degraded
+spec:
+  project: homelab
+  sources:
+    # The Helm chart lives in a separate (private) repo; ArgoCD authenticates
+    # via the org-level github-app credential template.
+    - repoURL: https://github.com/House-Operator/bulsatcom-k8s.git
+      targetRevision: main
+      path: helm/bulsatcom
+      helm:
+        releaseName: bulsatcom
+        valueFiles:
+          - $values/k8s/apps/media/bulsatcom/values.yaml
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      ref: values
+    # HTTPRoute + SealedSecrets (credentials, ghcr pull) from this repo.
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/media/bulsatcom/manifests
+      directory:
+        exclude: "{values.yaml,application*.yaml}" # TEMP application*.yaml: restructure guard
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bulsatcom
+  syncPolicy:
+    automated:
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

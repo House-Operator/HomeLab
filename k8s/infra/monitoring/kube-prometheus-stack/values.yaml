@@ -109,7 +109,7 @@ grafana:
     # fronted) service account get/list/watch on every Secret in the cluster.
     # The chart's own ClusterRole hardcodes configmaps+secrets, so it is replaced
     # by a ConfigMaps-only role (rbac.useExistingClusterRole below, defined in
-    # k8s/infra/monitoring/manifests/grafana-sidecar-clusterrole.yaml).
+    # k8s/infra/monitoring/monitoring-config/manifests/grafana-sidecar-clusterrole.yaml).
     # Dashboards are only delivered as ConfigMaps from these namespaces; add a
     # namespace here when a new app ships a `grafana_dashboard` ConfigMap.
     dashboards:
