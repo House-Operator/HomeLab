@@ -4,7 +4,8 @@ name: k3d-validate
 # proving this repo's changes actually deploy and come up. All credentials are
 # mocked (re-sealed fake values); no homelab LAN / Vault / Proxmox / GPU is used.
 # Component versions the repo pins (sealed-secrets, argo-cd charts, Gateway API
-# CRDs) are read from k8s/ by bootstrap.sh, so a version bump is exercised here.
+# CRDs) are read from k8s/ by `k3d-ci bootstrap`, so a version bump is exercised here.
+# The tooling is the uv project at the repo root (code: hack/k3d/src/k3d_ci).
 # See hack/k3d/README.md. Required status check on main (default-branch-hardening).
 
 on:
@@ -15,7 +16,10 @@ on:
   merge_group:
   workflow_dispatch: {}
 
-# Needs write to push the ephemeral CI mirror branch (ci/k3d/<pr>-<run_id>-<attempt>).
+# Needs write to create, commit to and delete the ephemeral CI mirror branch
+# (ci/k3d/<pr>-<run_id>-<attempt>) through the GitHub API. GitHub creates the mirror
+# commit itself (createCommitOnBranch), so it is signed/Verified; no git credentials are
+# persisted on the runner, and nothing outside ci/k3d/ can be written (CiRef guard).
 permissions:
   contents: write
 
@@ -33,14 +37,15 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 45
     env:
-      K3D_VERSION: v5.8.3
       # Unique per run AND attempt (run_id), so a mirror branch left behind by a
       # killed run can never collide with a later run on the same PR.
       CI_REF: ci/k3d/${{ github.event.pull_request.number || (github.event_name == 'merge_group' && 'mq') || 'dispatch' }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # need history to branch/push the mirror
+          # The mirror is published through the API (see permissions): the token is not
+          # persisted in .git/config, and the committed HEAD is all the mirror needs.
+          persist-credentials: false
 
       - name: Free runner disk space
         run: |
@@ -49,37 +54,35 @@ jobs:
           sudo docker image prune -af || true
           df -h /
 
-      - name: Install pinned tools from .mise.toml (kubectl/helm/kubeseal/yq/jq)
+      - name: Install pinned tools from .mise.toml (kubectl/helm/kubeseal)
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: false
 
-      - name: Install k3d
-        run: |
-          set -euo pipefail
-          curl -sSfL "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" \
-            | TAG="${K3D_VERSION}" bash
-          k3d version
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false   # like mise above: no cross-run cache to poison
 
-      - name: Configure git identity for the mirror branch
-        run: |
-          git config user.name  "k3d-ci"
-          git config user.email "k3d-ci@users.noreply.github.com"
+      - name: Install the k3d tooling (uv.lock, hash-verified)
+        run: uv sync --locked --no-dev
 
-      - name: Bootstrap k3d + ArgoCD
-        run: ./hack/k3d/bootstrap.sh
+      - name: Install k3d (pinned release, SHA-256 verified)
+        run: |
+          uv run --no-sync k3d-ci install-k3d --dest "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Bootstrap k3d + ArgoCD (publishes the GitHub-signed mirror commit)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --no-sync k3d-ci bootstrap
 
       - name: Validate (sync + health + smoke)
-        run: ./hack/k3d/validate.sh
+        run: uv run --no-sync k3d-ci validate
 
       - name: Diagnostics (always)
         if: always()
-        run: |
-          mkdir -p /tmp/diag
-          kubectl get applications -n argocd -o wide > /tmp/diag/apps.txt 2>&1 || true
-          kubectl get pods -A -o wide           > /tmp/diag/pods.txt 2>&1 || true
-          kubectl get events -A --sort-by=.lastTimestamp > /tmp/diag/events.txt 2>&1 || true
-          kubectl cluster-info dump --output-directory=/tmp/diag/dump > /dev/null 2>&1 || true
+        run: uv run --no-sync k3d-ci diagnostics --output-dir /tmp/diag
 
       - name: Upload diagnostics
         if: always()
@@ -91,7 +94,6 @@ jobs:
 
       - name: Tear down (always)
         if: always()
-        run: |
-          k3d cluster delete homelab-ci || true
-          # Delete the ephemeral mirror branch.
-          git push origin --delete "${CI_REF}" || true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --no-sync k3d-ci teardown   # cluster + mirror branch, best effort

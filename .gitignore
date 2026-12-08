@@ -54,5 +54,11 @@ config.yaml
 docs/diagram.md
 v1_plates.csv
 
-# k3d-validate local run state (hack/k3d/bootstrap.sh)
-hack/k3d/.bootstrap-env
+# k3d-validate local run state (`uv run k3d-ci bootstrap`)
+hack/k3d/.state.json
+
+# ---- Python tooling (uv) ----
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

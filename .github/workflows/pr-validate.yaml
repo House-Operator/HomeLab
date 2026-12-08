@@ -150,8 +150,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Shellcheck
-        # hack/k3d/*.sh run inside the required k3d-validate check — lint them too.
-        run: shellcheck -x scripts/*.sh hack/k3d/*.sh hack/lib/*.sh  # shellcheck is preinstalled on ubuntu-latest
+        run: shellcheck -x scripts/*.sh  # shellcheck is preinstalled on ubuntu-latest
 
   conventions:
     name: k8s conventions (one dir per app)
@@ -162,12 +161,35 @@ jobs:
         run: pip install --quiet pyyaml
       - name: Enforce k8s/CONVENTIONS.md
         # Layout, Application names, prune/delete guards, unit-scoped sources,
-        # release-pinned external revisions, root include == hack/lib/apps.sh.
+        # release-pinned external revisions, root include == the k3d tooling's app list.
         run: python3 -I hack/lint/conventions.py
+
+  python:
+    # The k3d-validate tooling (hack/k3d/src/k3d_ci) runs inside a required check — gate it here.
+    name: python (k3d tooling)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Sync (uv.lock, hash-verified)
+        run: uv sync --locked
+      - name: Lint + format (ruff)
+        run: |
+          uv run --no-sync ruff check hack/k3d
+          uv run --no-sync ruff format --check hack/k3d
+      - name: Type-check (pyright, strict)
+        run: uv run --no-sync pyright
+      - name: Unit tests (pytest)
+        run: uv run --no-sync pytest
 
   pr-validate:
     name: pr-validate
-    needs: [tofu, kubernetes, yaml, actionlint, renovate, scripts, conventions]
+    needs: [tofu, kubernetes, yaml, actionlint, renovate, scripts, conventions, python]
     if: always()
     runs-on: ubuntu-latest
     steps:

@@ -1,0 +1,65 @@
+[project]
+name = "homelab-tooling"
+version = "0.1.0"
+description = "Python tooling for the HomeLab GitOps repo: the k3d PR-validation replica (hack/k3d)."
+readme = "hack/k3d/README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "kubernetes>=37.0.3",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "ruamel-yaml>=0.19.1",
+]
+
+[project.scripts]
+k3d-ci = "k3d_ci.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.16,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.11.16,<0.12"  # also selects the uv that setup-uv installs in CI
+
+[tool.uv.build-backend]
+module-name = "k3d_ci"
+module-root = "hack/k3d/src"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["hack/k3d/src", "hack/k3d/tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "RET", "PIE", "PTH",
+    "ARG", "PERF", "FURB", "RUF", "PL", "S", "TRY", "EXE", "T20", "DTZ", "ISC",
+]
+ignore = [
+    "PLR0913", # explicit keyword-only constructor/use-case parameters are clearer than bags
+    "TRY003",  # messages are built where the context is known
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The command runner is the single, audited place that starts processes: argv lists only,
+# never a shell, executables resolved to absolute paths.
+"hack/k3d/src/k3d_ci/process.py" = ["S603"]
+# Tests run git in throwaway repos and build fake HTTP requests.
+"hack/k3d/tests/**" = ["S101", "S105", "S106", "S310", "S603", "S607", "PLR2004", "ARG002"]
+
+[tool.pyright]
+include = ["hack/k3d"]
+extraPaths = ["hack/k3d/src"]
+typeCheckingMode = "strict"
+pythonVersion = "3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["hack/k3d/tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
