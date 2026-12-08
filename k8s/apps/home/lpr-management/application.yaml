@@ -15,8 +15,6 @@ spec:
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       path: k8s/apps/home/lpr-management/manifests
-      directory:
-        exclude: "application*.yaml" # TEMP restructure guard
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       ref: values
@@ -32,7 +30,7 @@ spec:
     namespace: lpr-management
   syncPolicy:
     automated:
-      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true

@@ -15,14 +15,12 @@ spec:
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/network/nebula-sync/manifests
-    directory:
-      exclude: "application*.yaml" # TEMP restructure guard
   destination:
     server: https://kubernetes.default.svc
     namespace: nebula-sync
   syncPolicy:
     automated:
-      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true

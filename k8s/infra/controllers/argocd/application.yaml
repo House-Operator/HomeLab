@@ -30,7 +30,7 @@ spec:
     namespace: argocd
   syncPolicy:
     automated:
-      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      prune: true
       selfHeal: true
     syncOptions:
       # Never prune the Argo CD CRDs during a self-managed re-sync.
