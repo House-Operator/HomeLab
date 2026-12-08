@@ -15,11 +15,12 @@
   prHourlyLimit: 0,
   prConcurrentLimit: 0,
   branchConcurrentLimit: 0,
-  // Keep PRs up to date with main: the ruleset requires branches to be current
-  // (strict status checks), so an owner-approved PR queued for auto-merge
-  // (automerge.yaml) would otherwise stall once main moves. Renovate's
-  // own automerge stays OFF — the owner's approval is the merge gate.
-  rebaseWhen: "behind-base-branch",
+  // main uses a MERGE QUEUE (ruleset), which tests every PR on top of the
+  // current main itself — a PR that is merely behind needs no rebase. Rebase
+  // only on conflicts: every rebase is a new commit, and a new commit revokes
+  // the owner's approval-gated auto-merge (automerge.yaml renovate-new-commit).
+  // Renovate's own automerge stays OFF — the owner's approval is the merge gate.
+  rebaseWhen: "conflicted",
   // Refresh .terraform.lock.hcl provider hashes.
   lockFileMaintenance: {
     enabled: true,

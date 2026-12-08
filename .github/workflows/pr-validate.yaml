@@ -9,6 +9,9 @@ name: pr-validate
 on:
   pull_request:
     branches: [main]
+  # Merge queue: required checks must also report on the queue's temporary
+  # merge commit (main + the PRs ahead + this PR) or the queue never merges.
+  merge_group:
   workflow_dispatch: {}
 
 permissions:
