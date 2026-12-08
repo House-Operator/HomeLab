@@ -5,7 +5,10 @@ name: automerge
 # GITHUB_TOKEN, so the resulting push to main does NOT fire push workflows
 # (security.yml's push run) — the PR already passed them and security.yml
 # rescans main weekly. Nothing ever merges before ALL ruleset-required checks
-# are green: these jobs only turn on GitHub native auto-merge (squash).
+# are green: these jobs only turn on GitHub native auto-merge, which feeds the
+# MERGE QUEUE on main (ruleset): the queue re-runs the required checks on main +
+# the PRs ahead + this PR and squash-merges in order, so open PRs never need a
+# manual "Update branch" after another one merges.
 #
 #  owner-automerge    The owner's own PRs: auto-merge is enabled when a non-draft
 #                     PR is opened or a draft is marked "Ready for review".
@@ -41,6 +44,17 @@ on:
 
 permissions: {}
 
+# GraphQL documents, passed to `gh api graphql` via env so their $variables are
+# never shell text. `gh pr view --json` has no isInMergeQueue field.
+env:
+  PR_STATE_QUERY: >-
+    query($owner: String!, $name: String!, $number: Int!) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    id state isDraft headRefOid isInMergeQueue autoMergeRequest { enabledAt }
+    labels(first: 100) { nodes { name } } } } }
+  DEQUEUE_MUTATION: >-
+    mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { clientMutationId } }
+
 # Identities are literal in each job's `if:` (the env context isn't available
 # there): 20031065 = owner (ogizhelev), 364831651 = houseoperatorapp[bot].
 
@@ -75,14 +89,20 @@ jobs:
           set -euo pipefail
           # Decide from the PR's CURRENT state (not the event payload), so
           # out-of-order events converge on the right answer.
-          state=$(gh pr view "$PR" --json isDraft,state,labels,autoMergeRequest \
-            --jq '{draft: .isDraft, open: (.state == "OPEN"), optout: ([.labels[].name] | index("no-automerge") != null), auto: (.autoMergeRequest != null)}')
+          state=$(gh api graphql -f query="$PR_STATE_QUERY" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR" \
+            --jq '.data.repository.pullRequest | {id, draft: .isDraft, open: (.state == "OPEN"), optout: ([.labels.nodes[].name] | index("no-automerge") != null), auto: (.autoMergeRequest != null), queued: .isInMergeQueue}')
           echo "PR #$PR ($ACTION): $state"
           draft=$(jq -r .draft <<<"$state"); open=$(jq -r .open <<<"$state")
           optout=$(jq -r .optout <<<"$state"); auto=$(jq -r .auto <<<"$state")
+          queued=$(jq -r .queued <<<"$state"); node=$(jq -r .id <<<"$state")
           [ "$open" = "true" ] || { echo "PR is not open — nothing to do."; exit 0; }
 
           if [ "$draft" = "true" ] || [ "$optout" = "true" ]; then
+            if [ "$queued" = "true" ]; then
+              # Already in the merge queue: --disable-auto doesn't remove it.
+              gh api graphql -f query="$DEQUEUE_MUTATION" -f id="$node" >/dev/null
+              echo "Removed from the merge queue (draft=$draft, no-automerge=$optout)."
+            fi
             if [ "$auto" = "true" ]; then
               gh pr merge "$PR" --disable-auto
               echo "Auto-merge DISABLED (draft=$draft, no-automerge=$optout)."
@@ -92,9 +112,12 @@ jobs:
             exit 0
           fi
 
-          [ "$auto" = "true" ] && { echo "Auto-merge already enabled."; exit 0; }
-          # --auto queues the merge until all required checks pass (gh merges
-          # right away if the PR is already mergeable).
+          if [ "$auto" = "true" ] || [ "$queued" = "true" ]; then
+            echo "Already set (auto-merge=$auto, in merge queue=$queued)."; exit 0
+          fi
+          # --auto: once required checks pass the PR joins the MERGE QUEUE, which
+          # re-tests it on top of main (+ PRs ahead) and squash-merges it — no
+          # manual "Update branch". (--squash only matters without a queue.)
           gh pr merge "$PR" --auto --squash
           echo "Auto-merge ENABLED for PR #$PR (squash, after all required checks)."
 
@@ -149,6 +172,7 @@ jobs:
       group: automerge-renovate-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
+      contents: write # dequeue from the merge queue
       pull-requests: write # disable auto-merge
     steps:
       - name: Disable auto-merge unless the owner approved this exact head
@@ -158,9 +182,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          read -r head auto < <(gh pr view "$PR" --json headRefOid,autoMergeRequest \
-            --jq '"\(.headRefOid) \(.autoMergeRequest != null)"')
-          [ "$auto" = "true" ] || { echo "Auto-merge not enabled on PR #$PR — nothing to do."; exit 0; }
+          read -r head auto queued node < <(gh api graphql -f query="$PR_STATE_QUERY" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR" \
+            --jq '.data.repository.pullRequest | "\(.headRefOid) \(.autoMergeRequest != null) \(.isInMergeQueue) \(.id)"')
+          if [ "$auto" != "true" ] && [ "$queued" != "true" ]; then
+            echo "Auto-merge not enabled on PR #$PR — nothing to do."; exit 0
+          fi
           # Owner's most recent approval (one page: a PR won't have >100 reviews;
           # --paginate would apply --jq per page and could hide an earlier one).
           approved=$(gh api "repos/$GH_REPO/pulls/$PR/reviews?per_page=100" \
@@ -169,7 +195,10 @@ jobs:
             echo "Owner approved the current head ($head) — keeping auto-merge."
             exit 0
           fi
-          gh pr merge "$PR" --disable-auto
+          if [ "$queued" = "true" ]; then
+            gh api graphql -f query="$DEQUEUE_MUTATION" -f id="$node" >/dev/null
+          fi
+          if [ "$auto" = "true" ]; then gh pr merge "$PR" --disable-auto; fi
           echo "::notice::PR #$PR got new commit $head (owner approved ${approved:-nothing}) — auto-merge DISABLED. Re-approve to merge."
 
   renovate-rerun:

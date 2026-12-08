@@ -10,6 +10,8 @@ name: security
 on:
   pull_request:
     branches: [main]
+  # Merge queue: required checks must also report on the queue's merge commit.
+  merge_group:
   push:
     branches: [main]
   schedule:
@@ -71,6 +73,11 @@ jobs:
           fetch-depth: 0
       - uses: trufflesecurity/trufflehog@f0e85943d890fd2dd7752fa050cad4749bf4a954 # main
         with:
+          # The action derives the range itself for push/pull_request only; for
+          # merge_group give it the queue's exact range (else: full-history scan).
+          # Empty strings on other events = unset (the action tests `-n`).
+          base: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+          head: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || '' }}
           extra_args: --only-verified
 
   dependency-review:

@@ -10,6 +10,9 @@ name: k3d-validate
 on:
   pull_request:
     branches: [main]
+  # Merge queue: validate the exact commit that will land on main (main + the
+  # PRs ahead of this one + this PR) — the required check must report here too.
+  merge_group:
   workflow_dispatch: {}
 
 # Needs write to push the ephemeral CI mirror branch (ci/k3d/<pr>-<run_id>-<attempt>).
@@ -26,13 +29,14 @@ jobs:
     runs-on: ubuntu-latest
     # Fork PRs get a read-only token and can't push the mirror branch — skip them
     # (the offline kubeconform/yaml gates still cover forks).
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # merge_group commits are always built in this repo (gh-readonly-queue/main/*).
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 45
     env:
       K3D_VERSION: v5.8.3
       # Unique per run AND attempt (run_id), so a mirror branch left behind by a
       # killed run can never collide with a later run on the same PR.
-      CI_REF: ci/k3d/${{ github.event.pull_request.number || 'dispatch' }}-${{ github.run_id }}-${{ github.run_attempt }}
+      CI_REF: ci/k3d/${{ github.event.pull_request.number || (github.event_name == 'merge_group' && 'mq') || 'dispatch' }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
