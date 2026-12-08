@@ -74,13 +74,36 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app/data
+            # Config from git, mounted read-only over the PVC's copies (nothing is seeded).
+            - name: zigbee2mqtt-configmap
+              mountPath: /app/data/configuration.yaml
+              subPath: configuration.yaml
+              readOnly: true
+            - name: zigbee2mqtt-configmap
+              mountPath: /app/data/automations.yaml
+              subPath: automations.yaml
+              readOnly: true
+            # Overlays /app/data/secret.yaml with the Secret's key (read-only; z2m only
+            # reads it for `!secret` references).
+            - name: secret
+              mountPath: /app/data/secret.yaml
+              subPath: secret.yaml
+              readOnly: true
           resources:
             requests:
               cpu: 50m
               memory: 128Mi
             limits:
               memory: 512Mi
+              cpu: 500m
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: zigbee2mqtt-data
+        - name: zigbee2mqtt-configmap
+          configMap:
+            name: zigbee2mqtt-config
+        - name: secret
+          secret:
+            secretName: zigbee2mqtt-secret
+            defaultMode: 0440
