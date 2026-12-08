@@ -2,7 +2,7 @@
 # Ephemeral, single-node, sized for a GitHub-hosted ubuntu-latest runner
 # (4 vCPU / 16 GB RAM / 14 GB disk). NOT a prod topology — it exists only to
 # sync the GitOps stack with ArgoCD and assert it comes up. See hack/k3d/README.md.
-apiVersion: k3d.io/v1alpha4
+apiVersion: k3d.io/v1alpha5
 kind: Simple
 metadata:
   name: homelab-ci
