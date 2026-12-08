@@ -219,13 +219,6 @@ jobs:
       cancel-in-progress: false
     permissions:
       actions: write # gh workflow run
-      # Observed 2026-12-08: renovate.yaml dispatched from a job holding ONLY
-      # actions: write ends in startup_failure (same file runs fine when a user
-      # dispatches it) — the dispatched run can't get more than this token has,
-      # and renovate.yaml needs id-token: write (Vault OIDC) + contents: read.
-      # This job never requests an OIDC token itself and checks out nothing.
-      contents: read
-      id-token: write
     steps:
       - name: Dispatch renovate.yaml on main if the box was just ticked
         env:
