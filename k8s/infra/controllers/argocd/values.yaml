@@ -76,6 +76,16 @@ configs:
   secret:
     argocdServerAdminPassword: "$2b$10$iLag8.jGLraLpc9LAQRXqu91dn0ug6QYecL8uFgUzDKdxx5XB451i"
     argocdServerAdminPasswordMtime: "2026-12-03T00:00:00Z"
+    # GitHub push webhook (https://argocd.ogizhelev.com/api/webhook): a merge to
+    # main refreshes the tracking Applications at once (they auto-sync) instead
+    # of waiting for the ~3 min poll. Only a REFERENCE lives here — the HMAC
+    # secret itself is in the argocd-webhook-github SealedSecret (labelled
+    # app.kubernetes.io/part-of: argocd, required for $-references). The same
+    # value is set on the GitHub repo webhook by scripts/setup-argocd-webhook.sh;
+    # Argo CD rejects payloads with a bad signature (401). Git payloads only
+    # trigger a refresh, never a sync of anything Argo CD wasn't already tracking.
+    extra:
+      webhook.github.secret: $argocd-webhook-github:secret
 
 controller:
   replicas: 1
