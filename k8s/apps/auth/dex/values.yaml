@@ -1,5 +1,12 @@
 replicaCount: 2
 
+# Pin the image by digest (Renovate format F1, comment directly above `tag:`).
+# The chart's default is "v<appVersion>" — dex tags carry the `v` prefix, so
+# `2.46.0` does not exist on ghcr.io (only `v2.46.0`).
+image:
+  # renovate: depName=ghcr.io/dexidp/dex
+  tag: "v2.46.0@sha256:933fcd3f523338c847b88ef84a7145fb2fcb7b9917f08418612afeaaa2001777"
+
 # Replace pods in-place on rollout. With hard anti-affinity and only 2
 # schedulable worker nodes, a surge pod (default maxSurge 25%→1) has no 3rd
 # node to land on and the rollout wedges; maxSurge 0 + maxUnavailable 1 frees
