@@ -5,6 +5,11 @@
 # Main Frigate NVR image (GPU / TensorRT build).
 image:
   repository: ghcr.io/blakeblackshear/frigate
+  # Frigate version written to config.yaml's `version:` (see
+  # templates/configmap-config.yaml). Tracked by Renovate format F4 (plain
+  # version, no digest) and must equal the version part of `tag` below.
+  # renovate: depName=ghcr.io/blakeblackshear/frigate
+  configVersion: "0.18.4"
   # renovate: depName=ghcr.io/blakeblackshear/frigate
   tag: "0.18.4-tensorrt@sha256:dde27a9ade0b31466e1b9f35b6f41af5b46dde9dd5f36e3fedf87c9a10965974"
 

@@ -1,5 +1,12 @@
 replicaCount: 2
 
+# Pin the image by digest (Renovate format F1, comment directly above `tag:`).
+# The chart's default is "v<appVersion>" — dex tags carry the `v` prefix, so
+# `2.46.0` does not exist on ghcr.io (only `v2.46.0`).
+image:
+  # renovate: depName=ghcr.io/dexidp/dex
+  tag: "v2.46.0@sha256:933fcd3f523338c847b88ef84a7145fb2fcb7b9917f08418612afeaaa2001777"
+
 # Replace pods in-place on rollout. With hard anti-affinity and only 2
 # schedulable worker nodes, a surge pod (default maxSurge 25%→1) has no 3rd
 # node to land on and the rollout wedges; maxSurge 0 + maxUnavailable 1 frees
@@ -25,96 +32,14 @@ podDisruptionBudget:
   enabled: true
   minAvailable: 1
 
-config:
-  issuer: https://dex.ogizhelev.com/dex
-
-  storage:
-    type: kubernetes
-    config:
-      inCluster: true
-
-  web:
-    http: 0.0.0.0:5556
-
-  logger:
-    level: info
-    format: json
-
-  oauth2:
-    skipApprovalScreen: true
-
-  connectors:
-    - type: github
-      id: github
-      name: GitHub
-      config:
-        clientID: $GITHUB_CLIENT_ID
-        clientSecret: $GITHUB_CLIENT_SECRET
-        redirectURI: https://dex.ogizhelev.com/dex/callback
-        orgs:
-          - name: House-Operator
-        loadAllGroups: false
-        teamNameField: slug
-
-  staticClients:
-    - id: kubernetes
-      name: Kubernetes
-      secretEnv: KUBERNETES_CLIENT_SECRET
-      redirectURIs:
-        - http://localhost:8000
-        - http://localhost:18000
-        - urn:ietf:wg:oauth:2.0:oob
-    - id: vault
-      name: Vault
-      secretEnv: VAULT_CLIENT_SECRET
-      redirectURIs:
-        - http://vault.lan/ui/vault/auth/oidc/oidc/callback
-        - http://localhost:8200/ui/vault/auth/oidc/oidc/callback # UI via kubectl port-forward
-        - http://localhost:8250/oidc/callback # vault CLI (-method=oidc)
-    - id: argocd
-      name: Argo CD
-      secretEnv: ARGOCD_CLIENT_SECRET
-      redirectURIs:
-        - https://argocd.ogizhelev.com/auth/callback
-        - https://argocd.lan/auth/callback
-        - http://localhost:8085/auth/callback # argocd CLI (--sso)
-    - id: grafana
-      name: Grafana
-      secretEnv: GRAFANA_CLIENT_SECRET
-      redirectURIs:
-        - https://grafana.ogizhelev.com/login/generic_oauth
-
-envVars:
-  - name: GITHUB_CLIENT_ID
-    valueFrom:
-      secretKeyRef:
-        name: dex-github-oauth
-        key: clientID
-  - name: GITHUB_CLIENT_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: dex-github-oauth
-        key: clientSecret
-  - name: KUBERNETES_CLIENT_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: dex-clients
-        key: kubernetesClientSecret
-  - name: VAULT_CLIENT_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: dex-clients
-        key: vaultClientSecret
-  - name: ARGOCD_CLIENT_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: dex-clients
-        key: argocdClientSecret
-  - name: GRAFANA_CLIENT_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: dex-clients
-        key: grafanaClientSecret
+# The whole Dex config (connectors, static clients and their secrets) lives in
+# the SealedSecret `dex-config` (key config.yaml, manifests/dex-config.sealedsecret.yaml)
+# and is mounted at /etc/dex/config.yaml — no env vars, secrets inline. The chart's
+# `config:` / `envVars:` are intentionally unused. Config changes do NOT roll the
+# pods: restart after re-sealing (kubectl -n dex rollout restart deploy/dex).
+configSecret:
+  create: false
+  name: dex-config
 
 resources:
   requests:

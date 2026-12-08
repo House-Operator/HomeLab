@@ -14,3 +14,17 @@ resources:
     memory: 64Mi
   limits:
     memory: 128Mi
+
+
+metrics:
+  serviceMonitor:
+    enabled: true
+    namespace: "monitoring"
+    annotations: {}
+    interval: 30s
+    scrapeTimeout: 30s
+  dashboards:
+    create: true
+    labels:
+      grafana_dashboard: "1"
+    namespace: ""

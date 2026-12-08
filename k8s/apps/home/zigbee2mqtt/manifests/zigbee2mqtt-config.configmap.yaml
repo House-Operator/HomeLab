@@ -1,0 +1,150 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zigbee2mqtt-config
+  namespace: zigbee2mqtt
+data:
+  # Mounted read-only at /app/data/configuration.yaml, so this file is the source of
+  # truth: rename devices / add groups HERE; z2m cannot write to it (UI edits that
+  # save to configuration.yaml fail). Credentials live in secret.yaml (SealedSecret
+  # zigbee2mqtt-secret), referenced via `!secret`.
+  configuration.yaml: |
+    version: 5
+    frontend:
+      enabled: true
+      package: zigbee2mqtt-windfront
+      port: 8080
+      host: 0.0.0.0
+      notification_filter:
+        - 'z2m: Failed to ping.*'
+      disable_ui_serving: false
+    mqtt:
+      base_topic: zigbee2mqtt
+      server: mqtt://mosquitto.zigbee2mqtt.svc.cluster.local:1883
+      user: '!secret mqtt_user'
+      password: '!secret mqtt_password'
+      client_id: z2mqtt
+    serial:
+      port: '!secret serial_port'
+      adapter: zstack
+    advanced:
+      channel: 20
+      network_key: '!secret network_key'
+      pan_id: 20503
+      ext_pan_id:
+        - 144
+        - 182
+        - 28
+        - 7
+        - 139
+        - 21
+        - 179
+        - 122
+      log_level: info
+      log_console_json: false
+      log_debug_to_mqtt_frontend: false
+    availability:
+      active:
+        timeout: 10
+      passive:
+        timeout: 1500
+    homeassistant:
+      enabled: true
+    devices:
+      '0xa4c138a001a7bab3':
+        friendly_name: cover office
+        icon: device_icons/4b208a59d6c5761e94278c527ef1d903.png
+        cover_position_tilt_disable_report: false
+      '0xa4c13857e2d809a4':
+        friendly_name: lights balcony 1st floor
+        icon: device_icons/d76931c8fb7339863f6b614111b91e1c.png
+      '0xa4c13890a18c75ff':
+        friendly_name: light living room
+        icon: device_icons/ad8ac0e9975d843d44ae512aac6a86e5.png
+      '0xa4c138793dfe4fdd':
+        friendly_name: light dinning room
+        icon: device_icons/ad8ac0e9975d843d44ae512aac6a86e5.png
+      '0xa4c1382631089700':
+        friendly_name: light bathroom 1st floor
+        icon: device_icons/ad8ac0e9975d843d44ae512aac6a86e5.png
+      '0xa4c138c5bce36226':
+        friendly_name: lights bathroom 2nd floor
+        icon: device_icons/ad8ac0e9975d843d44ae512aac6a86e5.png
+      '0xa4c138aa1a20a746':
+        friendly_name: light Adrians room
+        icon: device_icons/44cbc4d7d284559859f25dec7a43b42d.png
+      '0xa4c138665877c940':
+        friendly_name: cover adrians room
+        icon: device_icons/4b208a59d6c5761e94278c527ef1d903.png
+      '0xa4c1383b00cb7714':
+        friendly_name: light bedroom
+        icon: device_icons/44cbc4d7d284559859f25dec7a43b42d.png
+      '0xa4c138e9691c2171':
+        friendly_name: cover bedroom window
+        icon: device_icons/4b208a59d6c5761e94278c527ef1d903.png
+      '0xa4c138051bfaabf1':
+        friendly_name: cover bedroom door
+        icon: device_icons/4b208a59d6c5761e94278c527ef1d903.png
+      '0xa4c1381e64f25b3e':
+        friendly_name: light balcony 2nd floor
+        icon: device_icons/44cbc4d7d284559859f25dec7a43b42d.png
+      '0xa4c138ca260e37fc':
+        friendly_name: cover dinning room
+        icon: device_icons/4b208a59d6c5761e94278c527ef1d903.png
+      '0xa4c1384628279d9e':
+        friendly_name: light entrance door
+        icon: device_icons/ad8ac0e9975d843d44ae512aac6a86e5.png
+      '0x385cfbfffe96dac5':
+        friendly_name: boiler
+        state_action: true
+        icon: device_icons/1cf82434ccdea601c38467bf4514c0c3.png
+      '0x385cfbfffee761e9':
+        friendly_name: oven
+        icon: device_icons/1cf82434ccdea601c38467bf4514c0c3.png
+      '0xa4c13844f06b25b1':
+        friendly_name: zigbee-outside
+        temperature_precision: 2
+        humidity_precision: 2
+        temperature_calibration: 0
+        icon: device_icons/ddd05fe2ed7c1fbb69d67af7f2ca578a.png
+      '0xa4c1380b8f7c011e':
+        friendly_name: contact balcony door office
+        icon: device_icons/67d8a38ea355da6e701908018fd64f87.png
+      '0x70b3d52b601d132c':
+        friendly_name: Raphael_light
+        icon: device_icons/891fe1ea30760e219004850d8ff8ade0.png
+      '0xa4c13812a23391a4':
+        friendly_name: presence_entrance
+        icon: device_icons/424489d7cfb7b151975bf2e8e9bec9fb.png
+      '0xa4c1384fe65faca7':
+        friendly_name: presense_bathroom_1st_floor
+        icon: device_icons/424489d7cfb7b151975bf2e8e9bec9fb.png
+      '0xa4c138327e689916':
+        friendly_name: presense_wardrobe
+        icon: device_icons/424489d7cfb7b151975bf2e8e9bec9fb.png
+      '0xa4c138e069e96666':
+        friendly_name: presense_bathroom_2nd_floor
+        icon: device_icons/424489d7cfb7b151975bf2e8e9bec9fb.png
+      '0xa4c138d5bed5961d':
+        friendly_name: presense_kitchen
+        icon: device_icons/424489d7cfb7b151975bf2e8e9bec9fb.png
+      '0xa4c1385edf253a2e':
+        friendly_name: dryer
+      '0xa4c1384dd446b058':
+        friendly_name: washing
+    groups: {}
+    health:
+      reset_on_check: true
+  # Mounted read-only at /app/data/automations.yaml.
+  automations.yaml: |
+    entrance_door_switch1_auto_off:
+      trigger:
+        entity: 'light entrance door'
+        attribute: state_l1
+        state: 'ON'
+      action:
+        entity: 'light entrance door'
+        payload: turn_on
+        turn_off_after: 1
+        payload_off:
+          state_l1: 'OFF'

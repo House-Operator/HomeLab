@@ -36,6 +36,17 @@ DOCKER_CONFIG_STUB = SecretStr(
 MOSQUITTO_PASSWORD_FILE_STUB = SecretStr(
     "ci:$7$101$cistubsaltstubsalt$cistubhashstubhashstubhashstubhashstubhashAA"
 )
+# A minimal Dex config that starts: the committed dex-config SealedSecret holds the WHOLE
+# Dex config (a generic `{}` makes Dex exit: no storage/issuer), so it gets a parseable,
+# credential-free stand-in (in-memory storage, local password DB, no real connector).
+DEX_CONFIG_STUB = SecretStr(
+    "issuer: http://dex.ci.invalid/dex\n"
+    "storage:\n"
+    "  type: memory\n"
+    "web:\n"
+    "  http: 0.0.0.0:5556\n"
+    "enablePasswordDB: true\n"
+)
 
 
 class Sealer(Protocol):
@@ -59,13 +70,21 @@ class FakeValues(BaseModel):
             "passwd": MOSQUITTO_PASSWORD_FILE_STUB,
         }
     )
+    # Per-secret overrides, keyed "<namespace>/<name>/<key>": for generic key names
+    # (`config.yaml`) whose stub depends on which secret they belong to.
+    by_secret: dict[str, SecretStr] = Field(
+        default_factory=lambda: {"dex/dex-config/config.yaml": DEX_CONFIG_STUB}
+    )
     by_suffix: tuple[tuple[str, SecretStr], ...] = (
         (".json", EMPTY_OBJECT),
         (".yaml", EMPTY_OBJECT),
         (".yml", EMPTY_OBJECT),
     )
 
-    def for_key(self, key: str) -> SecretStr:
+    def for_key(self, key: str, *, secret: str = "") -> SecretStr:
+        """The fake value for `key`; `secret` is the owning "<namespace>/<name>"."""
+        if f"{secret}/{key}" in self.by_secret:
+            return self.by_secret[f"{secret}/{key}"]
         if key in self.by_name:
             return self.by_name[key]
         return next(
@@ -127,7 +146,10 @@ class MockSecret(BaseModel):
             type=template.type or "Opaque",
             labels=template.metadata.labels,
             annotations=template.metadata.annotations,
-            string_data={key: fake_values.for_key(key) for key in sealed.spec.encrypted_data},
+            string_data={
+                key: fake_values.for_key(key, secret=f"{namespace}/{name}")
+                for key in sealed.spec.encrypted_data
+            },
         )
 
     def manifest(self) -> str:
