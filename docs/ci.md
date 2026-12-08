@@ -98,6 +98,42 @@ State is a **local** backend, **encrypted** with OpenTofu native state encryptio
 > (e.g. an S3-compatible store / MinIO in-cluster) for multi-runner safety. Single runner +
 > the `tofu-prod` concurrency group is sufficient for now.
 
+## Argo CD push webhook
+
+Argo CD polls Git every ~3 min; a GitHub **push webhook** makes a merge to `main` refresh the
+tracking Applications immediately (they auto-sync, so the refresh starts the sync).
+
+```
+merge to main ──▶ GitHub push webhook ──▶ https://argocd.ogizhelev.com/api/webhook
+                  (HMAC-SHA256 signed)     Cloudflare ─▶ tunnel ─▶ shared Gateway ─▶ argocd-server
+```
+
+- **Secret:** `argocd-secret` holds only a reference, `webhook.github.secret:
+  $argocd-webhook-github:secret` (`k8s/infra/controllers/argocd/values.yaml`). The value lives in the
+  `argocd-webhook-github` SealedSecret (`webhook-github.sealedsecret.yaml`, label
+  `app.kubernetes.io/part-of: argocd` — required for `$`-references). Argo CD answers **401** to a
+  payload whose signature doesn't match, and Git payloads only ever trigger a *refresh* of apps it
+  already tracks.
+- **Setup / rotation** — `scripts/setup-argocd-webhook.sh` (the secret only travels over stdin to
+  `kubeseal` and the GitHub API; never printed, on argv, or on disk in plaintext):
+  1. `scripts/setup-argocd-webhook.sh` — new secret → SealedSecret + repo webhook (push, JSON,
+     TLS verified), left **inactive**.
+  2. Commit the SealedSecret **in the same PR** as the `values.yaml` reference (never merge the
+     reference alone: an unresolved `$`-reference falls back to the *literal string* — public in
+     this repo — as the HMAC key). Merge; wait for the `argocd` app to be **Synced**.
+  3. `scripts/setup-argocd-webhook.sh activate` — first sends an **unsigned probe**, which must get
+     **401** (a 200 means Argo CD has *no* secret yet and verifies nothing → wait for the sync, re-run
+     step 3); then activates the hook and has GitHub send a signed ping, which must get **200**. A
+     401 on the signed ping means the secrets differ — wait for the sync and re-run step 3; re-run
+     step 1 (rotation) only if the SealedSecret it wrote was never merged.
+- **Cloudflare:** `/api/webhook` must stay reachable for GitHub. When the Cloudflare Access app for
+  `argocd.ogizhelev.com` is added, also add a **more specific** Access app for
+  `argocd.ogizhelev.com/api/webhook` with a **Bypass** policy whose include rule is the GitHub
+  hook IP ranges (`gh api meta --jq .hooks`); the HMAC check is the authentication. If deliveries
+  show 403 / a challenge page, check WAF / Bot Fight Mode for that path.
+- **Troubleshooting:** repo Settings → Webhooks → *Recent Deliveries* (status + response), and
+  `argocd-server` logs (`GitHub webhook HMAC verification failed` = wrong secret).
+
 ## Renovate
 
 Dependency bumps (providers, GitHub Actions pinned by SHA, mise tools) come via
