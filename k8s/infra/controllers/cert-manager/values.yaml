@@ -52,4 +52,4 @@ resources:
 
 # Enable once a Prometheus Operator is present.
 prometheus:
-  enabled: false
+  enabled: true
