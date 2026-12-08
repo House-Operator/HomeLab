@@ -80,6 +80,10 @@
   //      comment holds the same digest in canonical form for comparison:
   //   # renovate: depName=registry/image tag=v1.2.3 digest=sha256:abcdef...
   //   sha: "abcdef..."
+  // F4 — plain version with no digest (a value Frigate itself reads, e.g. the config
+  //      `version:`), tracked beside the F1 image pin so both bump in the same unit PR:
+  //   # renovate: depName=registry/image
+  //   configVersion: "1.2.3"
   customManagers: [
     {
       customType: "regex",
@@ -114,6 +118,17 @@
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
     },
+    {
+      customType: "regex",
+      description: "F4: plain version (no digest) in Helm values",
+      managerFilePatterns: ["/^k8s/(apps|infra)/[^/]+/[^/]+/values(-[a-z0-9-]+)?\\.yaml$/"],
+      matchStrings: [
+        "# renovate: depName=(?<depName>\\S+)[ \\t]*\\n\\s+configVersion:\\s+\"(?<currentValue>[^@\"]+)\"",
+      ],
+      datasourceTemplate: "docker",
+      versioningTemplate: "docker",
+      depTypeTemplate: "plain-version",
+    },
   ],
 
   packageRules: [
@@ -145,6 +160,11 @@
       matchManagers: ["kubernetes", "custom.regex"],
       matchDatasources: ["docker"],
       pinDigests: true,
+    },
+    // ...except F4 plain versions, which carry no digest field.
+    {
+      matchDepTypes: ["plain-version"],
+      pinDigests: false,
     },
     // Never digest-pin chart versions (targetRevision: 1.2.3@sha256 breaks Argo CD).
     {
