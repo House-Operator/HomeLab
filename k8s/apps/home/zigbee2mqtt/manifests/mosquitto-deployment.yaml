@@ -37,7 +37,7 @@ spec:
         # emptyDir as uid 1883 with 0700, so mosquitto sees an owned, non-world-
         # readable file (newer mosquitto refuses otherwise).
         - name: prep-passwd
-          image: docker.io/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+          image: docker.io/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
           command: ["sh", "-c", "cp /secret/passwd /auth/passwd && chmod 0700 /auth/passwd"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -52,7 +52,7 @@ spec:
               mountPath: /auth
       containers:
         - name: mosquitto
-          image: docker.io/library/eclipse-mosquitto:2.0.20@sha256:21421af7b32bf9ce508e9090c8eb13bb81f410ca778dc205506180a6f862d0eb
+          image: docker.io/library/eclipse-mosquitto:2.0.23@sha256:6a332cc7a8dbe011cbc076180cbb76b37c6f0f55809682ea08e7980ef0112ad9
           ports:
             - name: mqtt
               containerPort: 1883
