@@ -19,7 +19,7 @@ spec:
       targetRevision: main
       ref: values
     - repoURL: https://github.com/House-Operator/FrigateLPRManagement.v2.git
-      targetRevision: v0.1.4
+      targetRevision: v0.2.0
       path: charts/frigate-lpr
       helm:
         releaseName: lpr
