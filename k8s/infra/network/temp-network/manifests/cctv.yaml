@@ -32,6 +32,9 @@ addressType: IPv4
 endpoints:
   - addresses:
       - 77.70.108.236
+    # conditions: {} is added by the API server to every endpoint; without it Argo CD
+    # sees a permanent diff (same reason as the port name below).
+    conditions: {}
 ports:
   # name: "" is what the API server defaults it to. ports is an atomic list, so
   # without it Argo CD compares the whole list and stays OutOfSync forever.
