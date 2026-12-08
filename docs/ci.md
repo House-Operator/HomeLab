@@ -111,9 +111,10 @@ merge to main ──▶ GitHub push webhook ──▶ https://argocd.ogizhelev.c
 - **Secret:** `argocd-secret` holds only a reference, `webhook.github.secret:
   $argocd-webhook-github:secret` (`k8s/infra/controllers/argocd/values.yaml`). The value lives in the
   `argocd-webhook-github` SealedSecret (`webhook-github.sealedsecret.yaml`, label
-  `app.kubernetes.io/part-of: argocd` — required for `$`-references). Argo CD answers **401** to a
-  payload whose signature doesn't match, and Git payloads only ever trigger a *refresh* of apps it
-  already tracks.
+  `app.kubernetes.io/part-of: argocd` — required for `$`-references). Argo CD (v3.6.4) answers
+  **400** `Webhook processing failed` to a GitHub payload whose signature doesn't match (not 401 —
+  that path is only wired for registry webhooks), and Git payloads only ever trigger a *refresh* of
+  apps it already tracks. With **no** secret configured it skips the check and answers 200.
 - **Setup / rotation** — `scripts/setup-argocd-webhook.sh` (the secret only travels over stdin to
   `kubeseal` and the GitHub API; never printed, on argv, or on disk in plaintext):
   1. `scripts/setup-argocd-webhook.sh` — new secret → SealedSecret + repo webhook (push, JSON,
@@ -121,18 +122,31 @@ merge to main ──▶ GitHub push webhook ──▶ https://argocd.ogizhelev.c
   2. Commit the SealedSecret **in the same PR** as the `values.yaml` reference (never merge the
      reference alone: an unresolved `$`-reference falls back to the *literal string* — public in
      this repo — as the HMAC key). Merge; wait for the `argocd` app to be **Synced**.
-  3. `scripts/setup-argocd-webhook.sh activate` — first sends an **unsigned probe**, which must get
-     **401** (a 200 means Argo CD has *no* secret yet and verifies nothing → wait for the sync, re-run
-     step 3); then activates the hook and has GitHub send a signed ping, which must get **200**. A
-     401 on the signed ping means the secrets differ — wait for the sync and re-run step 3; re-run
-     step 1 (rotation) only if the SealedSecret it wrote was never merged.
-- **Cloudflare:** `/api/webhook` must stay reachable for GitHub. When the Cloudflare Access app for
+  3. `scripts/setup-argocd-webhook.sh activate` — first sends a **badly signed probe**, which must
+     get **400** (a 200 means Argo CD has *no* secret yet and verifies nothing → wait for the sync,
+     re-run step 3); then activates the hook and has GitHub send a signed ping, which must get
+     **200**. A **400** on the signed ping means the secrets differ: check the
+     `argocd-webhook-github` Secret was unsealed and carries `app.kubernetes.io/part-of: argocd`
+     (otherwise Argo uses the literal reference text as the key), then re-run step 3; re-run step 1
+     (rotation) only if the SealedSecret it wrote was never merged. A **403** is Cloudflare, not Argo.
+- **Cloudflare:** `/api/webhook` must stay reachable for GitHub. The zone's allow-list custom rule
+  (block everything `not (…)` an allowed pattern) needs this clause, or GitHub gets Cloudflare's
+  403 *Attention Required* page:
+  ```
+  or (http.host eq "argocd.ogizhelev.com" and http.request.uri.path eq "/api/webhook"
+      and http.request.method eq "POST" and starts_with(http.user_agent, "GitHub-Hookshot/")
+      and any(http.request.headers["x-github-event"][*] in {"push" "ping"})
+      and ip.src in {<gh api meta --jq .hooks>})
+  ```
+  When the Cloudflare Access app for
   `argocd.ogizhelev.com` is added, also add a **more specific** Access app for
   `argocd.ogizhelev.com/api/webhook` with a **Bypass** policy whose include rule is the GitHub
   hook IP ranges (`gh api meta --jq .hooks`); the HMAC check is the authentication. If deliveries
   show 403 / a challenge page, check WAF / Bot Fight Mode for that path.
 - **Troubleshooting:** repo Settings → Webhooks → *Recent Deliveries* (status + response), and
-  `argocd-server` logs (`GitHub webhook HMAC verification failed` = wrong secret).
+  `argocd-server` logs (`GitHub webhook HMAC verification failed` / `Webhook processing failed:
+  HMAC verification failed` = wrong secret). Status: 200 ok · 400 bad signature (or bad payload) ·
+  403 Cloudflare.
 
 ## Renovate
 

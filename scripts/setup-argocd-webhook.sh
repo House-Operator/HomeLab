@@ -14,7 +14,13 @@
 #
 # Then: commit the SealedSecret, open a PR, merge, wait for the `argocd` app to sync,
 # and run step 2. It activates the hook and sends a ping: Argo CD answers 200 if the
-# signature verifies, 401 if the secrets differ.
+# signature verifies, 400 ("Webhook processing failed") if the secrets differ.
+#
+# Argo CD v3.6.4 status codes for GitHub deliveries (util/webhook): a bad GitHub
+# signature is NOT 401 — the GitHub parser returns go-playground's
+# ErrHMACVerificationFailed, which Argo's handler doesn't map to 401 (it checks
+# its own registry sentinel), so it falls through to 400. With NO secret set,
+# Argo skips HMAC entirely and answers 200 to anything.
 #
 # Needs: gh (token with `repo` or `admin:repo_hook`; repo admin), python3, and for
 # step 1 kubeseal + the sealing target: $KUBECONFIG_HOMELAB (default
@@ -108,7 +114,7 @@ activate)
   id="$(hook_id)"
   [ -n "$id" ] || { echo "ERROR: no webhook for $HOOK_URL on $REPO — run step 1 first" >&2; exit 1; }
 
-  # 1) Negative probe: a ping with a WRONG signature must be rejected (401). Argo CD
+  # 1) Negative probe: a ping with a WRONG signature must be rejected (400). Argo CD
   #    skips HMAC entirely when it has no webhook secret and would answer 200 to
   #    anything — so a 200 from the real ping alone proves nothing.
   probe=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$HOOK_URL" \
@@ -117,9 +123,10 @@ activate)
     -H "X-Hub-Signature-256: sha256=$(printf '0%.0s' $(seq 64))" \
     --data '{"zen":"setup-argocd-webhook negative probe","hook_id":0}' || echo "000")
   case "$probe" in
-    401) echo "probe with a bad signature: 401 — Argo CD is enforcing a webhook secret." ;;
+    400) echo "probe with a bad signature: 400 — Argo CD is enforcing a webhook secret." ;;
     200) echo "FAIL — Argo CD accepted an UNSIGNED probe: it has no webhook secret yet. Merge the PR with the SealedSecret, wait for the 'argocd' app to be Synced (argocd-server restarts on the secret change), then re-run '$0 activate'. Hook left as-is." >&2; exit 1 ;;
-    *)   echo "FAIL — probe got HTTP $probe (expected 401). Check Cloudflare (WAF / Bot Fight Mode / Access) on /api/webhook and argocd-server health." >&2; exit 1 ;;
+    403) echo "FAIL — probe got 403 from Cloudflare (WAF/Bot Fight Mode/Access): allow POST /api/webhook from GitHub's hook IPs (gh api meta --jq .hooks) — see docs/ci.md." >&2; exit 1 ;;
+    *)   echo "FAIL — probe got HTTP $probe (expected 400). Check Cloudflare on /api/webhook and argocd-server health." >&2; exit 1 ;;
   esac
 
   # 2) Real ping signed by GitHub with the hook's secret must be accepted (200).
@@ -135,8 +142,9 @@ activate)
     [ -n "$res" ] && break
   done
   case "${res:-timeout}" in
-    200) echo "OK — Argo CD enforces a secret (unsigned probe -> 401) and accepted GitHub's signed ping (200). Merges to main now refresh apps immediately." ;;
-    401) echo "FAIL — Argo CD rejected GitHub's signature: its secret differs from the hook's. If the merged SealedSecret is the one step 1 last wrote, wait for the 'argocd' app to sync and re-run '$0 activate'; only re-run step 1 (rotation) if that file was never merged/overwritten." >&2; exit 1 ;;
+    200) echo "OK — Argo CD enforces a secret (unsigned probe -> 400) and accepted GitHub's signed ping (200). Merges to main now refresh apps immediately." ;;
+    403) echo "FAIL — GitHub's ping was blocked by Cloudflare (403): allow POST /api/webhook from GitHub's hook IPs (gh api meta --jq .hooks) — see docs/ci.md." >&2; exit 1 ;;
+    400) echo "FAIL — Argo CD rejected GitHub's signature (400): its secret differs from the hook's. Check: the argocd-webhook-github Secret exists (SealedSecret unsealed) with label app.kubernetes.io/part-of=argocd — else Argo uses the literal reference as key; argocd-server logs say 'HMAC verification failed'. If the merged SealedSecret is the one step 1 last wrote, wait for the 'argocd' app to sync and re-run '$0 activate'; only re-run step 1 (rotation) if that file was never merged/overwritten." >&2; exit 1 ;;
     timeout) echo "FAIL — no delivery result for the new ping after 60s; check Settings → Webhooks → Recent Deliveries." >&2; exit 1 ;;
     *)   echo "FAIL — ping delivery returned HTTP $res; check Recent Deliveries and Cloudflare on /api/webhook." >&2; exit 1 ;;
   esac

@@ -82,7 +82,7 @@ configs:
     # secret itself is in the argocd-webhook-github SealedSecret (labelled
     # app.kubernetes.io/part-of: argocd, required for $-references). The same
     # value is set on the GitHub repo webhook by scripts/setup-argocd-webhook.sh;
-    # Argo CD rejects payloads with a bad signature (401). Git payloads only
+    # Argo CD rejects payloads with a bad signature (400). Git payloads only
     # trigger a refresh, never a sync of anything Argo CD wasn't already tracking.
     extra:
       webhook.github.secret: $argocd-webhook-github:secret
