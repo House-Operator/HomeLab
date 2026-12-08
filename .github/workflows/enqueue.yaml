@@ -1,0 +1,149 @@
+name: enqueue
+
+# Puts a PR into the MERGE QUEUE on main (ruleset) as the GitHub App.
+#
+# Why a separate workflow: GitHub's built-in GITHUB_TOKEN cannot add PRs to a
+# merge queue ("If the target branch uses a merge queue, the built-in
+# GITHUB_TOKEN cannot add pull requests to the queue" — docs.github.com,
+# automate-dependabot-with-actions). Auto-merge enabled with it is recorded but
+# never turns into a queue entry, and events it causes don't start the
+# merge_group checks anyway. automerge.yaml (hosted, no secrets) decides WHEN a
+# PR may merge and dispatches this workflow; this one runs from main only,
+# re-checks the PR itself (inputs are untrusted), and enables auto-merge with an
+# App installation token — the queue then runs the required checks on
+# merge_group and squash-merges.
+#
+# Merge rules (same as automerge.yaml):
+#   owner PR    (user id 20031065)          open, non-draft, same-repo, no `no-automerge` label
+#   Renovate PR (houseoperatorapp[bot] 364831651, renovate/*)  the owner's latest
+#               approval is on the current head == approved_sha (--match-head-commit)
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number"
+        required: true
+        type: string
+      approved_sha:
+        description: "Renovate PRs only: the head commit the owner approved"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  id-token: write # mint the GitHub OIDC token for Vault auth
+  contents: read
+
+concurrency:
+  group: enqueue-${{ inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  enqueue:
+    # Self-hosted so it can reach Vault (vault.lan) for the GitHub App creds.
+    runs-on: [self-hosted, homelab]
+    timeout-minutes: 5
+    # Dispatch-only and main-only: the Vault role house-operator is bound to
+    # refs/heads/main as well, so a dispatch on another branch gets no secrets.
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Require a verified-signed commit before Vault
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          v=$(gh api "repos/$GH_REPO/commits/$SHA" --jq '.commit.verification.verified')
+          [ "$v" = "true" ] || { echo "::error::Commit $SHA is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
+          echo "Commit signature verified."
+
+      # Decide with GITHUB_TOKEN (read-only) BEFORE touching Vault: an ineligible
+      # PR never gets the App key fetched.
+      - name: Check the PR may merge
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]{1,7}$ ]] || { echo "::error::pr must be a number"; exit 1; }
+          [[ -z "$APPROVED_SHA" || "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::approved_sha must be a 40-hex commit"; exit 1; }
+          pr=$(gh api "repos/$GH_REPO/pulls/$PR" --jq '{state, draft, author: .user.id, head: .head.sha, ref: .head.ref, repo: .head.repo.full_name, base: .base.ref, labels: [.labels[].name]}')
+          echo "PR #$PR: $pr"
+          jq -e --arg repo "$GH_REPO" '.state == "open" and (.draft | not) and .repo == $repo and .base == "main"' <<<"$pr" >/dev/null \
+            || { echo "::notice::PR #$PR is not an open, non-draft, same-repo PR into main — nothing to do."; echo "go=false" >>"$GITHUB_OUTPUT"; exit 0; }
+          author=$(jq -r .author <<<"$pr"); head=$(jq -r .head <<<"$pr"); ref=$(jq -r .ref <<<"$pr")
+          match=""
+          if [ "$author" = "20031065" ]; then
+            if jq -e '.labels | index("no-automerge")' <<<"$pr" >/dev/null; then
+              echo "::notice::PR #$PR has no-automerge — nothing to do."; echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
+            fi
+          elif [ "$author" = "364831651" ] && [[ "$ref" == renovate/* ]]; then
+            # Owner's most recent approval (one page: a PR won't have >100 reviews).
+            approved=$(gh api "repos/$GH_REPO/pulls/$PR/reviews?per_page=100" \
+              --jq '[.[] | select(.user.id == 20031065 and .state == "APPROVED") | .commit_id] | last // ""')
+            if [ -z "$APPROVED_SHA" ] || [ "$approved" != "$APPROVED_SHA" ] || [ "$head" != "$APPROVED_SHA" ]; then
+              echo "::notice::PR #$PR head $head, owner approved ${approved:-nothing}, requested ${APPROVED_SHA:-nothing} — not enqueuing."
+              echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
+            fi
+            match="$APPROVED_SHA"
+          else
+            echo "::warning::PR #$PR is neither the owner's nor a Renovate PR — refusing."; echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
+          fi
+          { echo "go=true"; echo "match=$match"; } >>"$GITHUB_OUTPUT"
+
+      - name: Fetch GitHub App creds from Vault
+        if: steps.check.outputs.go == 'true'
+        id: secrets
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: http://vault.lan
+          method: jwt
+          path: github-actions
+          role: house-operator
+          jwtGithubAudience: https://github.com/House-Operator
+          exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
+          secrets: |
+            house-operator/data/github-app app_id | APP_ID ;
+            house-operator/data/github-app private_key | APP_PRIVATE_KEY
+
+      - name: Generate token from GitHub App (HomeLab, merge only)
+        if: steps.check.outputs.go == 'true'
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ steps.secrets.outputs.APP_ID }}
+          private-key: ${{ steps.secrets.outputs.APP_PRIVATE_KEY }}
+          repositories: HomeLab
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Enable auto-merge as the App (joins the merge queue once checks pass)
+        if: steps.check.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          MATCH: ${{ steps.check.outputs.match }}
+          # GraphQL document via env, so its $variables are never shell text.
+          STATE_QUERY: >-
+            query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) { isInMergeQueue autoMergeRequest { enabledBy { login } } } } }
+        run: |
+          set -euo pipefail
+          state=$(gh api graphql -F number="$PR" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -f query="$STATE_QUERY" \
+            --jq '.data.repository.pullRequest | "\(.isInMergeQueue) \(.autoMergeRequest.enabledBy.login // "")"')
+          read -r queued by <<<"$state"
+          echo "PR #$PR: in merge queue=$queued, auto-merge enabled by=${by:-nobody}"
+          [ "$queued" = "true" ] && { echo "Already in the merge queue."; exit 0; }
+          # A request recorded by github-actions (GITHUB_TOKEN) never enqueues — replace it.
+          if [ -n "$by" ]; then gh pr merge "$PR" --disable-auto; fi
+          if [ -n "$MATCH" ]; then
+            gh pr merge "$PR" --auto --squash --match-head-commit "$MATCH"
+          else
+            gh pr merge "$PR" --auto --squash
+          fi
+          echo "PR #$PR: auto-merge enabled as the App — it joins the merge queue once required checks pass."
