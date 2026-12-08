@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from k3d_ci.argocd import AppStatus, LiveApplication
+from k3d_ci.config import ARGOCD, SEALING_CONTROLLER, RepoChart, RepoLayout
 from k3d_ci.repository import HomelabRepository
 
 from .conftest import REPO_ROOT, homelab_tree, write
@@ -50,13 +51,13 @@ def test_chart_version_reads_any_source_as_text(tmp_path: Path) -> None:
     assert repository.chart_version(app, "missing") is None
 
 
-def test_the_real_repo_pins_the_bootstrap_charts() -> None:
-    repository = HomelabRepository(REPO_ROOT)
-    controllers = REPO_ROOT / "k8s/infra/controllers"
-    assert repository.chart_version(
-        controllers / "sealed-secrets/application.yaml", "sealed-secrets"
-    )
-    assert repository.chart_version(controllers / "argocd/application.yaml", "argo-cd")
+@pytest.mark.parametrize("pinned", [SEALING_CONTROLLER, ARGOCD], ids=["sealed-secrets", "argocd"])
+def test_the_real_repo_pins_the_bootstrap_charts(pinned: RepoChart) -> None:
+    layout = RepoLayout(REPO_ROOT)
+    app_file = layout.controller_unit(pinned.unit) / "application.yaml"
+    version = HomelabRepository(REPO_ROOT).chart_version(app_file, pinned.chart)
+    assert version
+    assert all(path.is_file() for path in pinned.at_version(layout, version).values_files)
 
 
 def _app(

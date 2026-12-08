@@ -7,6 +7,7 @@ response bodies are never echoed.
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from typing import Protocol
@@ -26,10 +27,14 @@ APPLICATIONS = "applications"
 
 class _Condition(Protocol):
     @property
-    def type(self) -> str | None: ...
+    @abstractmethod
+    def type(self) -> str | None:
+        """The condition type, e.g. `Ready`."""
 
     @property
-    def status(self) -> str | None: ...
+    @abstractmethod
+    def status(self) -> str | None:
+        """`True`, `False` or `Unknown`."""
 
 
 def condition_true(conditions: Sequence[_Condition] | None, condition_type: str) -> bool:
@@ -61,9 +66,9 @@ class KubeApi:
         self._storage = client.StorageV1Api(api_client)
         self._custom = client.CustomObjectsApi(api_client)
 
-    @classmethod
+    @staticmethod
     @contextmanager
-    def connect(cls, kube_context: str) -> Generator[KubeApi]:
+    def connect(kube_context: str) -> Generator[KubeApi]:
         """An API session bound to `kube_context` (never the kubeconfig's current context)."""
         try:
             # kubernetes.config's loaders carry no parameter annotations.
@@ -75,7 +80,7 @@ class KubeApi:
                 f"cannot use kubeconfig context {kube_context!r}: {error}"
             ) from error
         with api_client:
-            yield cls(api_client)
+            yield KubeApi(api_client)
 
     def nodes_ready(self) -> bool:
         nodes = _call(lambda: self._core.list_node().items)

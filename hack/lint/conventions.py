@@ -5,7 +5,8 @@ Structural rules (each failure names the file and the rule):
   layout    every application*.yaml sits at k8s/<apps|infra>/<category>/<unit>/, and no other
             file anywhere under k8s/ is an Argo CD Application (except clusters/prod/root.yaml)
   name      metadata.name == <unit> (application.yaml) or <unit>-<x> (application-<x>.yaml); unique
-  root      root.yaml's include glob is exactly ROOT_INCLUDE (mirrored by hack/lib/apps.sh)
+  root      root.yaml's include glob is exactly ROOT_INCLUDE (mirrored by
+            hack/k3d/src/k3d_ci/repository.py)
   guards    finalizer resources-finalizer.argocd.argoproj.io + sync-options Prune=false,Delete=false
   scope     HomeLab paths (HomeLab source paths, any source's $values/… valueFiles) stay inside
             the unit directory
@@ -500,7 +501,7 @@ class ConventionsLinter:
             yield f"{source.repo_url} targetRevision {revision!r} is not a release version"
 
     def _check_root_include(self) -> None:
-        """root: the root app includes exactly what hack/lib/apps.sh lists."""
+        """root: the root app includes exactly what hack/k3d/src/k3d_ci/repository.py lists."""
         source = section(section(load_yaml(ROOT_APP), "spec"), "source")
         include = section(source, "directory").get("include")
         if include != ROOT_INCLUDE:
@@ -508,7 +509,7 @@ class ConventionsLinter:
                 Rule.ROOT,
                 ROOT_APP,
                 f"include must be {ROOT_INCLUDE!r} (got {include!r}); "
-                "update hack/lib/apps.sh + this lint together",
+                "update hack/k3d/src/k3d_ci/repository.py + this lint together",
             )
 
     def _check_unit_directories(self) -> None:

@@ -21,22 +21,19 @@ from __future__ import annotations
 import json
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from k3d_ci.config import (
-    ARGOCD_CHART,
+    ARGOCD,
     ARGOCD_NAMESPACE,
-    ARGOCD_REPO,
     KYVERNO,
     NGINX_GATEWAY_FABRIC,
-    SEALED_SECRETS_CHART,
-    SEALED_SECRETS_CONTROLLER,
-    SEALED_SECRETS_NAMESPACE,
-    SEALED_SECRETS_REPO,
+    SEALING_CONTROLLER,
+    SEALING_CONTROLLER_NAME,
     CiRef,
     ClusterConfig,
     HelmChart,
+    RepoChart,
     RepoLayout,
 )
 from k3d_ci.console import log, section
@@ -70,50 +67,6 @@ ROLLOUT_SECONDS = 180
 SHORT_WAIT_SECONDS = 120
 
 
-@dataclass(frozen=True)
-class RepoCharts:
-    """The charts whose versions come from the repo's own Applications."""
-
-    sealed_secrets: HelmChart
-    argocd: HelmChart
-
-    @classmethod
-    def read(cls, layout: RepoLayout) -> RepoCharts:
-        repository = HomelabRepository(layout.root)
-
-        def version(unit: Path, chart: str) -> str:
-            app_file = unit / "application.yaml"
-            found = repository.chart_version(app_file, chart)
-            if not found:
-                where = repository.relative(app_file)
-                raise ConfigurationError(f"could not read the {chart} chart version from {where}")
-            return found
-
-        sealed_secrets = version(layout.sealed_secrets_unit, SEALED_SECRETS_CHART)
-        argocd = version(layout.argocd_unit, ARGOCD_CHART)
-        log.info("chart versions from repo: sealed-secrets=%s argo-cd=%s", sealed_secrets, argocd)
-        return cls(
-            sealed_secrets=HelmChart(
-                release="sealed-secrets",
-                chart=SEALED_SECRETS_CHART,
-                repo_url=SEALED_SECRETS_REPO,
-                namespace=SEALED_SECRETS_NAMESPACE,
-                version=sealed_secrets,
-                values_files=(layout.sealed_secrets_unit / "values.yaml",),
-                create_namespace=False,
-            ),
-            argocd=HelmChart(
-                release="argocd",
-                chart=ARGOCD_CHART,
-                repo_url=ARGOCD_REPO,
-                namespace=ARGOCD_NAMESPACE,
-                version=argocd,
-                # Minimal install; the repo's argocd Application reconciles the full config.
-                set_values=("configs.params.server\\.insecure=true",),
-            ),
-        )
-
-
 class Bootstrapper:
     def __init__(
         self,
@@ -144,15 +97,16 @@ class Bootstrapper:
                 "GITHUB_TOKEN with contents:write (locally: GITHUB_TOKEN=$(gh auth token))"
             )
         self._runner.require(*REQUIRED_TOOLS)
-        charts = RepoCharts.read(self._layout)
+        sealing_controller = self._repo_chart(SEALING_CONTROLLER)
+        argocd = self._repo_chart(ARGOCD)
         self._create_cluster()
         with KubeApi.connect(self._cluster.kube_context) as api:
             self._require(api.nodes_ready, "all nodes Ready", NODES_READY_SECONDS)
             self._install_storage_class(api)
             self._install_gateway(api)
-            cert_pem = self._install_sealed_secrets(charts.sealed_secrets)
+            cert_pem = self._install_sealing_controller(sealing_controller)
             self._install_kyverno(api)
-            self._install_argocd(api, charts.argocd)
+            self._install_argocd(api, argocd)
             self._publish_mirror(cert_pem)
             self._apply_root()
             self._prefer(
@@ -196,10 +150,23 @@ class Bootstrapper:
                 ROLLOUT_SECONDS,
             )
 
-    def _install_sealed_secrets(self, chart: HelmChart) -> str:
+    def _repo_chart(self, pinned: RepoChart) -> HelmChart:
+        """`pinned` at the version the repo's own Application installs."""
+        repository = HomelabRepository(self._layout.root)
+        app_file = self._layout.controller_unit(pinned.unit) / "application.yaml"
+        version = repository.chart_version(app_file, pinned.chart)
+        if not version:
+            where = repository.relative(app_file)
+            raise ConfigurationError(
+                f"could not read the {pinned.chart} chart version from {where}"
+            )
+        log.info("chart version from repo: %s=%s", pinned.chart, version)
+        return pinned.at_version(self._layout, version)
+
+    def _install_sealing_controller(self, chart: HelmChart) -> str:
         with section("sealed-secrets controller (adopt-compatible with the repo app)"):
             self._helm.upgrade_install(chart)
-            cert_pem = self._kubeseal.fetch_cert(SEALED_SECRETS_CONTROLLER, chart.namespace)
+            cert_pem = self._kubeseal.fetch_cert(SEALING_CONTROLLER_NAME, chart.namespace)
             log.info("fetched the sealed-secrets controller certificate")
             return cert_pem
 

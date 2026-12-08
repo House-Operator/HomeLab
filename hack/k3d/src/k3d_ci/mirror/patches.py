@@ -9,6 +9,7 @@ Each patch is small, declarative and tolerant of a missing target file, so the l
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,11 +38,13 @@ GPU_PRESENT_LABEL = "nvidia.com/gpu.present"
 # Root token of the CI-only dev-mode Vault: a mock, but still never shown in a log.
 VAULT_DEV_ROOT_TOKEN = SecretStr("ci-root")
 
-type KeyPath = tuple[str, ...]
+KeyPath = tuple[str, ...]
 
 
 class MirrorPatch(Protocol):
-    def apply(self, tree: Path) -> None: ...
+    @abstractmethod
+    def apply(self, tree: Path) -> None:
+        """Patch the mirror work tree in place."""
 
 
 def edit_documents(

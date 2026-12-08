@@ -13,6 +13,7 @@ handled automatically wherever it lives and whatever it is called.
 from __future__ import annotations
 
 import json
+from abc import abstractmethod
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -38,7 +39,9 @@ MOSQUITTO_PASSWORD_FILE_STUB = SecretStr(
 
 
 class Sealer(Protocol):
-    def seal(self, secret_manifest: str, cert: Path) -> str: ...
+    @abstractmethod
+    def seal(self, secret_manifest: str, cert: Path) -> str:
+        """Seal a Secret manifest to `cert`; returns the SealedSecret as YAML."""
 
 
 class FakeValues(BaseModel):

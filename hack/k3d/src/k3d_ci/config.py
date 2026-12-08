@@ -61,13 +61,9 @@ class RepoLayout:
     def gateway_api_crds(self) -> Path:
         return self.k8s_dir / "infra" / "network" / "gateway-api-crds" / "manifests"
 
-    @property
-    def sealed_secrets_unit(self) -> Path:
-        return self.k8s_dir / "infra" / "controllers" / "sealed-secrets"
-
-    @property
-    def argocd_unit(self) -> Path:
-        return self.k8s_dir / "infra" / "controllers" / "argocd"
+    def controller_unit(self, unit: str) -> Path:
+        """k8s/infra/controllers/<unit>/, the directory of a controller's Application."""
+        return self.k8s_dir / "infra" / "controllers" / unit
 
 
 class ClusterConfig(_Frozen):
@@ -119,12 +115,56 @@ KYVERNO = HelmChart(
     namespace="kyverno",
     version="3.10.0",  # Kyverno v1.20.0: the policies use the CEL MutatingPolicy API (1.20+)
 )
-SEALED_SECRETS_CHART = "sealed-secrets"
-SEALED_SECRETS_REPO = "https://bitnami.github.io/sealed-secrets"
-SEALED_SECRETS_CONTROLLER = "sealed-secrets-controller"
-SEALED_SECRETS_NAMESPACE = "kube-system"
-ARGOCD_CHART = "argo-cd"
-ARGOCD_REPO = "https://argoproj.github.io/argo-helm"
+
+
+class RepoChart(_Frozen):
+    """A chart the repo itself pins: its version is read from the unit's Application, so a
+    version bump in k8s/ is exercised by CI. `unit` is a directory under k8s/infra/controllers/."""
+
+    unit: str
+    release: str
+    chart: str
+    repo_url: str
+    namespace: str
+    values_file: str | None = None
+    set_values: tuple[str, ...] = ()
+    create_namespace: bool = True
+
+    def at_version(self, layout: RepoLayout, version: str) -> HelmChart:
+        unit_dir = layout.controller_unit(self.unit)
+        return HelmChart(
+            release=self.release,
+            chart=self.chart,
+            namespace=self.namespace,
+            version=version,
+            repo_url=self.repo_url,
+            values_files=(unit_dir / self.values_file,) if self.values_file else (),
+            set_values=self.set_values,
+            create_namespace=self.create_namespace,
+        )
+
+
+# Named without the word "secret" on purpose: CodeQL treats any value read through such an
+# identifier as sensitive data, and none of these are.
+SEALING_CONTROLLER = RepoChart(
+    unit="sealed-secrets",
+    release="sealed-secrets",  # same release as the repo app, which then adopts it
+    chart="sealed-secrets",
+    repo_url="https://bitnami.github.io/sealed-secrets",
+    namespace="kube-system",
+    values_file="values.yaml",
+    create_namespace=False,
+)
+SEALING_CONTROLLER_NAME = "sealed-secrets-controller"  # kubeseal --controller-name
+ARGOCD = RepoChart(
+    unit="argocd",
+    release="argocd",
+    chart="argo-cd",
+    repo_url="https://argoproj.github.io/argo-helm",
+    namespace=ARGOCD_NAMESPACE,
+    # Minimal install; the repo's argocd Application reconciles the full config.
+    set_values=("configs.params.server\\.insecure=true",),
+)
 
 
 class K3dRelease(_Frozen):

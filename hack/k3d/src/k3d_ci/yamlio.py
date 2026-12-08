@@ -32,7 +32,7 @@ __all__ = [
     "write_documents",
 ]
 
-type YamlMapping = dict[str, Any]
+YamlMapping = dict[str, Any]
 
 LONG_LINE_WIDTH = 4096
 

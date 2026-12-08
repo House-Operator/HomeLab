@@ -5,6 +5,7 @@ They warn but never fail the gate; the result table shows what was reachable.
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -46,9 +47,11 @@ DEFAULT_SMOKE_CHECKS = (
 
 
 class PortForwarder(Protocol):
+    @abstractmethod
     def port_forward(
         self, namespace: str, service: str, remote_port: int
-    ) -> AbstractContextManager[int]: ...
+    ) -> AbstractContextManager[int]:
+        """Forward a free loopback port to the Service while open; yields that port."""
 
 
 class SmokeTester:

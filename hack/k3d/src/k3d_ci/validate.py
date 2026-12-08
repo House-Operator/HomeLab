@@ -17,6 +17,7 @@ Apps annotated `expect: degraded` are reported but not gated. Smoke tests are ad
 from __future__ import annotations
 
 import time
+from abc import abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -33,7 +34,9 @@ APPS_GLOB = "k8s/<apps|infra>/<category>/<unit>/application*.yaml"
 
 
 class ApplicationSource(Protocol):
-    def list_applications(self, namespace: str) -> list[YamlMapping]: ...
+    @abstractmethod
+    def list_applications(self, namespace: str) -> list[YamlMapping]:
+        """Every Application in `namespace`, as plain JSON mappings."""
 
 
 @dataclass(frozen=True)

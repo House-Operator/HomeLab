@@ -40,7 +40,7 @@ from k3d_ci.validate import Validator
 EXIT_OK, EXIT_FAILED, EXIT_BUG, EXIT_INTERRUPTED = 0, 1, 2, 130
 DEFAULT_K3D_DESTINATION = "~/.local/bin"
 
-type Command = Callable[[Settings, argparse.Namespace], int]
+Command = Callable[[Settings, argparse.Namespace], int]
 
 
 @dataclass(frozen=True)

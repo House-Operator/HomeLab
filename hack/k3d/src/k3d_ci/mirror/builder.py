@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+from abc import abstractmethod
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,9 +29,11 @@ from k3d_ci.tools.git import Git, TreeChanges
 
 
 class MirrorPublisher(Protocol):
+    @abstractmethod
     def publish(
         self, ref: CiRef, *, parent: str, headline: str, tree: Path, changes: TreeChanges
-    ) -> str: ...
+    ) -> str:
+        """Publish `changes` (files of `tree`) on top of `parent`; returns the commit id."""
 
 
 class GitHubPublisher:
