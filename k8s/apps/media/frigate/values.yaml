@@ -9,6 +9,11 @@ image:
   tag: "0.18.4-tensorrt@sha256:dde27a9ade0b31466e1b9f35b6f41af5b46dde9dd5f36e3fedf87c9a10965974"
 
 # Helper image for the init step (downloads detector models, seeds config.yaml).
+jsonExporterImage:
+  repository: quay.io/prometheuscommunity/json-exporter
+  # renovate: depName=quay.io/prometheuscommunity/json-exporter
+  tag: "v0.8.0@sha256:3aad20d41a0b31dfaaf7ab1a091440e92a82a61ef68b76750eac0ad50a983652"
+
 curlImage:
   repository: docker.io/curlimages/curl
   # renovate: depName=docker.io/curlimages/curl

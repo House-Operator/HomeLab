@@ -1,5 +1,3 @@
 # Exceptions to hack/lint/conventions.py. Every entry needs a reason; an entry
 # that no longer matches a failure is itself an error (so this list only shrinks).
-- rule: revision
-  file: k8s/apps/media/bulsatcom/application.yaml
-  reason: chart tracks bulsatcom-k8s `main`; pinned to its release tag (v1.0.2) together with the image digest in the pin-hygiene PR.
+[]

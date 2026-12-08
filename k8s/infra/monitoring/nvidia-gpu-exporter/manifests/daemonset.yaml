@@ -33,7 +33,6 @@ spec:
           effect: NoExecute
       containers:
         - name: nvidia-gpu-exporter
-          # renovate: depName=docker.io/utkuozdemir/nvidia_gpu_exporter
           image: docker.io/utkuozdemir/nvidia_gpu_exporter:2.1.0@sha256:3d5e7a9fbd43165f86a317845debeb686fdd3a0fa3950d37bc0a75e352269d6f
           args:
             - --web.listen-address=:9835

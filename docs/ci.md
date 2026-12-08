@@ -159,6 +159,28 @@ coupled to `talos_cluster.auto.tfvars` and must be bumped in both places togethe
 Renovate runs **self-hosted** ([renovate.yaml](../.github/workflows/renovate.yaml), every 6h +
 manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`.
 
+**What it tracks (k8s):** every unit in `k8s/<apps|infra>/<category>/<unit>/` (see
+[`k8s/CONVENTIONS.md`](../k8s/CONVENTIONS.md)):
+- `argocd` manager: chart versions (Helm repo + OCI) and git chart tags in `application*.yaml`.
+- `kubernetes` manager: `image:` lines in `manifests*/` — `tag@sha256`, digests pinned + refreshed.
+- regex managers F1–F3: `# renovate:` comments in `values*.yaml` (formats documented in
+  `renovate.json5`; `helm-values` is off to avoid double tracking).
+
+**One PR per unit** (`renovate/<unit>`): a chart bump and all of that unit's image bumps land
+together; digest-only refreshes go to `renovate/<unit>-digests`. You approve → auto-merge + the
+merge queue (see *Auto-merge*).
+
+**Own apps** (`lpr-management`, `bulsatcom`): GHCR is private and a GitHub App token can't read
+packages, so versions and image digests come from the apps' **GitHub Releases** (custom
+datasource `house-operator-release`, which parses `pull by digest:` from the release body). The
+workflow mints a **second, read-only App token** (`FrigateLPRManagement.v2,bulsatcom-k8s`,
+`contents:read` + `metadata:read`) and hands it to Renovate only, via host rules scoped to those
+repos' URL prefixes. No PAT, no new secret — the App key stays in Vault
+(`house-operator/data/github-app`).
+
+**Dry run / debugging:** *Actions → Renovate → Run workflow* with `dry_run=lookup|full` (no
+branches/PRs written) and `log_level=debug`.
+
 ## Auto-merge
 
 [automerge.yaml](../.github/workflows/automerge.yaml) (hosted, `GITHUB_TOKEN` only, triggered by `pull_request` — `pull_request_target`

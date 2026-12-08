@@ -2,7 +2,7 @@ global:
   enabled: true
 
 server:
-  # renovate: depName=hashicorp/vault registryUrl=https://helm.releases.hashicorp.com
+  # Image version follows the vault chart's default (chart bump = image bump).
   image:
     repository: hashicorp/vault
 

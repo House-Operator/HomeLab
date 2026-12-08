@@ -13,7 +13,6 @@ spec:
   sources:
     - repoURL: https://helm.releases.hashicorp.com
       chart: vault
-      # renovate: depName=vault registryUrl=https://helm.releases.hashicorp.com
       targetRevision: 0.28.1
       helm:
         releaseName: vault

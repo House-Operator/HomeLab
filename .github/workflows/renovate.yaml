@@ -7,6 +7,16 @@ on:
         description: "Open all pending PRs immediately (ignore schedule)"
         type: boolean
         default: false
+      dry_run:
+        description: "Dry run: live = normal run, lookup = only log available updates, full = also compute branches (no writes)"
+        type: choice
+        options: ["live", "lookup", "full"]
+        default: "live"
+      log_level:
+        description: "Renovate log level"
+        type: choice
+        options: ["info", "debug"]
+        default: "info"
   schedule:
     # Run every 6 hours; offset to avoid peak times.
     - cron: "17 */6 * * *"
@@ -57,6 +67,23 @@ jobs:
           private-key: ${{ steps.secrets.outputs.APP_PRIVATE_KEY }}
           repositories: HomeLab
 
+      # Own apps (k8s/CONVENTIONS.md): Renovate reads FrigateLPRManagement.v2 and
+      # bulsatcom-k8s — their git tags (argocd manager) and GitHub Releases (custom
+      # datasource house-operator-release: version + image digest; GHCR itself is
+      # private and App tokens can't read packages). Separate token, least privilege:
+      # only those two repos, contents:read + metadata:read. Handed to Renovate
+      # alone, via host rules scoped to those repos' URL prefixes; masked by the
+      # action and revoked in its post step.
+      - name: Generate read-only token for own app repos
+        id: read-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ steps.secrets.outputs.APP_ID }}
+          private-key: ${{ steps.secrets.outputs.APP_PRIVATE_KEY }}
+          repositories: FrigateLPRManagement.v2,bulsatcom-k8s
+          permission-contents: read
+          permission-metadata: read
+
       - name: Renovate
         uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
         with:
@@ -64,3 +91,10 @@ jobs:
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_FORCE: ${{ inputs.bypass_schedule && '{"schedule":[]}' || '{}' }}
+          RENOVATE_DRY_RUN: ${{ inputs.dry_run != 'live' && inputs.dry_run || '' }} # empty = unset (scheduled runs are live)
+          LOG_LEVEL: ${{ inputs.log_level || 'info' }}
+          # hostType-less rules cover the custom datasource; hostType github rules win
+          # over the platform token's api.github.com rule for these paths (git-tags
+          # lookups); the github.com rule covers the git ls-remote fallback.
+          RENOVATE_HOST_RULES: >-
+            ${{ format('[{{"matchHost":"https://api.github.com/repos/House-Operator/FrigateLPRManagement.v2/","token":"{0}"}},{{"matchHost":"https://api.github.com/repos/House-Operator/bulsatcom-k8s/","token":"{0}"}},{{"hostType":"github","matchHost":"https://api.github.com/repos/House-Operator/FrigateLPRManagement.v2/","token":"{0}"}},{{"hostType":"github","matchHost":"https://api.github.com/repos/House-Operator/bulsatcom-k8s/","token":"{0}"}},{{"matchHost":"https://github.com/House-Operator/bulsatcom-k8s","token":"{0}"}},{{"matchHost":"https://github.com/House-Operator/FrigateLPRManagement.v2","token":"{0}"}}]', steps.read-token.outputs.token) }}

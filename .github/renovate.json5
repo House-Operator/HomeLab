@@ -29,80 +29,136 @@
   terraform: {
     managerFilePatterns: ["/\\.tofu$/"],
   },
-  // Scan Helm values overrides for image tag updates.
-  "helm-values": {
-    managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
-  },
-  // Three custom managers handle the SHA-pin formats used across values files.
-  // Each requires a # renovate: comment immediately before the pinned field.
+
+  // ── Kubernetes: one directory per unit (k8s/CONVENTIONS.md) ──────────────
+  // k8s/<apps|infra>/<category>/<unit>/{application*.yaml, values*.yaml, manifests*/}
   //
-  // Format 1 — tag@sha256 (most charts):
+  // argocd     — chart versions (helm repo / OCI) and git chart tags in application*.yaml.
+  // kubernetes — `image:` lines in raw manifests (tag@sha256, digest pinned).
+  // regex      — `# renovate:` comments in values*.yaml (formats F1–F3 below).
+  // helm-values is OFF: every values pin carries a `# renovate:` comment, so the
+  // generic manager would only double-track them.
+  argocd: {
+    managerFilePatterns: ["/^k8s/(apps|infra)/[^/]+/[^/]+/application(-[a-z0-9-]+)?\\.yaml$/"],
+  },
+  kubernetes: {
+    managerFilePatterns: ["/^k8s/(apps|infra)/[^/]+/[^/]+/manifests(-[a-z0-9-]+)?/[^/]+\\.yaml$/"],
+  },
+  "helm-values": {
+    enabled: false,
+  },
+
+  // Own apps (House-Operator/*) publish images to PRIVATE GHCR, which a GitHub App
+  // token can't read. Their GitHub Releases can be read (read-only App token,
+  // .github/workflows/renovate.yaml) and each release body states the image
+  // digest: "- pull by digest: `ghcr.io/house-operator/<img>@sha256:<hex>`".
+  customDatasources: {
+    "house-operator-release": {
+      defaultRegistryUrlTemplate: "https://api.github.com/repos/House-Operator/{{packageName}}/releases?per_page=100",
+      format: "json",
+      transformTemplates: [
+        '{"releases": [$[draft = false and prerelease = false and $contains(body, "pull by digest:")].{"version": $replace(tag_name, /^v/, ""), "releaseTimestamp": published_at, "changelogUrl": html_url, "digest": $match(body, /pull by digest: `[^`@]+@(sha256:[a-f0-9]{64})`/).groups[0]}]}',
+      ],
+    },
+  },
+
+  // Values-file pins. Every format starts with the same comment, placed on the
+  // line directly above the pinned field:
+  //   # renovate: [datasource=<ds>] depName=<image> [packageName=<name>] [tag=<version>]
+  // datasource defaults to docker; own apps use datasource=custom.house-operator-release
+  // packageName=<GitHub repo>.
+  //
+  // F1 — tag@sha256 (default):
   //   # renovate: depName=registry/image
   //   tag: "v1.2.3@sha256:abcdef..."
-  //
-  // Format 2 — digest: "sha256:hex" (cert-manager, node-exporter):
+  // F2 — digest-only field, version in the comment (charts where digest wins: cert-manager,
+  //      node-exporter, own apps):
   //   # renovate: depName=registry/image tag=v1.2.3
   //   digest: "sha256:abcdef..."
-  //
-  // Format 3 — sha: "hex" or sha: "sha256:hex" (kube-prometheus-stack):
+  // F3 — kube-prometheus-stack `sha:` (chart template adds `@sha256:` itself, so the value
+  //      stays BARE hex; an existing `sha256:` prefix is preserved as written):
   //   # renovate: depName=registry/image tag=v1.2.3
   //   sha: "abcdef..."
   customManagers: [
     {
       customType: "regex",
-      description: "Format 1: tag@sha256 pins in Helm values",
-      managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
+      description: "F1: tag@sha256 pins in Helm values",
+      managerFilePatterns: ["/^k8s/(apps|infra)/[^/]+/[^/]+/values(-[a-z0-9-]+)?\\.yaml$/"],
       matchStrings: [
-        "# renovate: depName=(?<depName>[^\\n]+)\\n\\s+tag:\\s+\"(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]+)\"",
+        "# renovate:(?: datasource=(?<datasource>\\S+))? depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?[ \\t]*\\n\\s+tag:\\s+\"(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\"",
       ],
-      datasourceTemplate: "docker",
+      datasourceTemplate: "{{#if datasource}}{{{datasource}}}{{else}}docker{{/if}}",
       versioningTemplate: "docker",
     },
     {
       customType: "regex",
-      description: "Format 2: digest-only pins in Helm values",
-      managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
+      description: "F2: digest-only pins in Helm values (version in the comment)",
+      managerFilePatterns: ["/^k8s/(apps|infra)/[^/]+/[^/]+/values(-[a-z0-9-]+)?\\.yaml$/"],
       matchStrings: [
-        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n\\s+digest:\\s+\"(?<currentDigest>sha256:[a-f0-9]+)\"",
+        "# renovate:(?: datasource=(?<datasource>\\S+))? depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))? tag=(?<currentValue>\\S+)[ \\t]*\\n\\s+digest:\\s+\"(?<currentDigest>sha256:[a-f0-9]{64})\"",
       ],
-      datasourceTemplate: "docker",
+      datasourceTemplate: "{{#if datasource}}{{{datasource}}}{{else}}docker{{/if}}",
       versioningTemplate: "docker",
     },
     {
       customType: "regex",
-      description: "Format 3: sha-only pins in Helm values (kube-prometheus-stack)",
-      managerFilePatterns: ["/k8s/.*values.*\\.yaml$/"],
+      description: "F3: sha pins in Helm values (kube-prometheus-stack, bare hex)",
+      managerFilePatterns: ["/^k8s/(apps|infra)/[^/]+/[^/]+/values(-[a-z0-9-]+)?\\.yaml$/"],
       matchStrings: [
-        // Capture the indentation so autoReplace preserves the varying nesting.
-        "# renovate: depName=(?<depName>[^\\n]+) tag=(?<currentValue>[^\\n]+)\\n(?<indent>[ \\t]+)sha:\\s+\"(?<currentDigest>(?:sha256:)?[a-f0-9]+)\"",
+        // Capture indentation, quoting and an optional sha256: prefix so the write
+        // reproduces the line exactly; compare digests in canonical sha256:<hex> form
+        // (a bare-hex currentDigest never equals Renovate's sha256:<hex> → phantom
+        // digest updates that write identical bytes → "update failure").
+        "# renovate: depName=(?<depName>\\S+) tag=(?<currentValue>\\S+)[ \\t]*\\n(?<indent>[ \\t]+)sha:\\s+(?<quote>\"?)(?<shaPrefix>(?:sha256:)?)(?<shaHex>[a-f0-9]{64})\"?",
       ],
-      // The chart template hardcodes @sha256:{{ .image.sha }}, so the sha value
-      // MUST be BARE hex. Renovate's newDigest is always sha256:<hex>, so strip
-      // that prefix on write — else it re-injects it and the chart renders
-      // @sha256:sha256:<hex> (ImagePullBackOff). Prior recurrence: commit 7ac2070.
-      autoReplaceStringTemplate: "# renovate: depName={{{depName}}} tag={{#if newValue}}{{{newValue}}}{{else}}{{{currentValue}}}{{/if}}\n{{{indent}}}sha: \"{{#if newDigest}}{{{replace 'sha256:' '' newDigest}}}{{else}}{{{replace 'sha256:' '' currentDigest}}}{{/if}}\"",
+      currentDigestTemplate: "sha256:{{{shaHex}}}",
+      autoReplaceStringTemplate: "# renovate: depName={{{depName}}} tag={{#if newValue}}{{{newValue}}}{{else}}{{{currentValue}}}{{/if}}\n{{{indent}}}sha: {{{quote}}}{{{shaPrefix}}}{{#if newDigest}}{{{replace 'sha256:' '' newDigest}}}{{else}}{{{shaHex}}}{{/if}}{{{quote}}}",
       datasourceTemplate: "docker",
       versioningTemplate: "docker",
     },
   ],
+
   packageRules: [
-    // Helm chart versions updated via ArgoCD Application targetRevision.
+    // ONE PR PER UNIT: a unit's chart bump and all of its image bumps (application*.yaml,
+    // values*.yaml, manifests*/) share one branch/PR, e.g. renovate/lpr-management.
+    // The unit is the 4th path segment of k8s/<tier>/<category>/<unit>/… (fixed depth,
+    // enforced by hack/lint/conventions.py).
+    {
+      matchFileNames: ["k8s/**"],
+      groupName: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}}",
+      separateMajorMinor: false,
+      separateMultipleMajor: false,
+      separateMinorPatch: false,
+    },
+    // Digest drift on an UNCHANGED tag gets its own per-unit branch: version bumps and
+    // digest refreshes rewrite the same pinned line, and sharing a branch caused upgrade
+    // collisions before.
+    {
+      matchFileNames: ["k8s/**"],
+      matchUpdateTypes: ["digest", "pinDigest"],
+      groupName: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}} digests",
+    },
+    // tag@sha256 everywhere: raw manifests and values pins get digests pinned + kept current.
+    {
+      matchManagers: ["kubernetes", "custom.regex"],
+      matchDatasources: ["docker"],
+      pinDigests: true,
+    },
+    // Never digest-pin chart versions (targetRevision: 1.2.3@sha256 breaks Argo CD).
     {
       matchManagers: ["argocd"],
-      groupName: "helm charts",
-      commitMessageTopic: "helm chart {{depName}}",
+      pinDigests: false,
     },
-    // Container image updates from values.yaml (helm-values manager).
+    // HomeLab's own sources track `main` on purpose.
     {
-      matchManagers: ["helm-values"],
-      groupName: "helm images",
-      commitMessageTopic: "image {{depName}}",
+      matchManagers: ["argocd"],
+      matchPackageNames: ["https://github.com/House-Operator/HomeLab.git"],
+      enabled: false,
     },
-    // Container image SHA pins (all three custom regex managers).
+    // apiVersion tracking (kubernetes-api datasource) — not wanted.
     {
-      matchManagers: ["custom.regex"],
-      groupName: "helm image pins",
-      commitMessageTopic: "image {{depName}}",
+      matchDatasources: ["kubernetes-api"],
+      enabled: false,
     },
     {
       matchManagers: ["terraform"],
@@ -128,13 +184,6 @@
       matchUpdateTypes: ["major", "minor"],
       enabled: false,
     },
-    // proxmox-csi-plugin lives on ghcr.io/sergelogvinov (third-party); our GitHub App
-    // token is scoped to ogizhelev/HomeLab only, so the ghcr.io token exchange returns
-    // 403. Disable tracking to prevent the lookup failure from blocking other updates.
-    {
-      matchPackageNames: ["ghcr.io/sergelogvinov/proxmox-csi-plugin"],
-      enabled: false,
-    },
     // ArgoCD bundles redis and pulls it from ecr-public.aws.com, not docker.io.
     // Renovate (depName=docker.io/library/redis) computes a Docker Hub digest
     // that doesn't resolve on that registry, so a bump breaks the pod with
@@ -144,17 +193,6 @@
       matchFileNames: ["k8s/infra/controllers/argocd/values.yaml"],
       matchPackageNames: ["docker.io/library/redis"],
       enabled: false,
-    },
-    // Keep digest/pinDigest refreshes in a SEPARATE branch from the version
-    // bumps. Both rewrite the same pinned line, so sharing one branch caused
-    // upgrade collisions AND tripped the "fewer deps after autoreplace" guard
-    // (disabling digest entirely broke the version bump's own digest, writing
-    // an unmatchable tag). The version bump still carries its new digest; this
-    // separate branch only covers digest drift on an unchanged tag.
-    {
-      matchManagers: ["custom.regex"],
-      matchUpdateTypes: ["digest", "pinDigest"],
-      groupName: "helm image digests",
     },
   ],
 }

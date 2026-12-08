@@ -34,7 +34,6 @@ spec:
                     operator: DoesNotExist
       containers:
         - name: pve-exporter
-          # renovate: depName=prompve/prometheus-pve-exporter
           image: docker.io/prompve/prometheus-pve-exporter:3.12.0
           args:
             - --config.file=/etc/prometheus/pve.yml
