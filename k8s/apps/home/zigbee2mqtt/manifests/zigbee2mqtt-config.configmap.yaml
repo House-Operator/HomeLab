@@ -25,7 +25,9 @@ data:
       password: '!secret mqtt_password'
       client_id: z2mqtt
     serial:
-      port: '!secret serial_port'
+      # Not a !secret: z2m only resolves !secret for mqtt.*, network_key and a few
+      # other keys, so serial.port is passed to herdsman literally.
+      port: socket://10.10.4.107:6638
       adapter: zstack
     advanced:
       channel: 20
