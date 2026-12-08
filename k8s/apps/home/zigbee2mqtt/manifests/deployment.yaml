@@ -52,7 +52,6 @@ spec:
               mountPath: /app/data
       containers:
         - name: zigbee2mqtt
-          # renovate: depName=ghcr.io/koenkk/zigbee2mqtt
           image: ghcr.io/koenkk/zigbee2mqtt:2.14.4
           env:
             - name: TZ

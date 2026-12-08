@@ -16,7 +16,7 @@ tolerations:
 controller:
   plugin:
     image:
-      # renovate: depName=ghcr.io/sergelogvinov/proxmox-csi-plugin
+      # renovate: depName=ghcr.io/sergelogvinov/proxmox-csi-controller
       tag: "v0.23.0@sha256:11dcf6c087015b3df5db17fe47bd7a6e499a15471cdbbfdfd53ab52dab83399b"
   attacher:
     image:
@@ -34,7 +34,7 @@ controller:
 node:
   plugin:
     image:
-      # renovate: depName=ghcr.io/sergelogvinov/proxmox-csi-plugin
+      # renovate: depName=ghcr.io/sergelogvinov/proxmox-csi-node
       tag: "v0.23.0@sha256:923d079346c411c8f6f64225941638be45a59f61071df9dffadebf97b728fb1b"
   driverRegistrar:
     image:

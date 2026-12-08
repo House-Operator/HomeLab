@@ -29,7 +29,6 @@ spec:
               type: RuntimeDefault
           containers:
             - name: noip-renewer
-              # renovate: depName=simaofsilva/noip-renewer
               image: docker.io/simaofsilva/noip-renewer:alpine@sha256:22710b423b19d5ee27c3f9614940622a9ce7a4a26a8c14e32dcda5a73ebce002
               env:
                 - name: NO_IP_USERNAME
