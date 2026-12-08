@@ -184,14 +184,24 @@ branches/PRs written) and `log_level=debug`.
 ## Auto-merge
 
 [automerge.yaml](../.github/workflows/automerge.yaml) (hosted, `GITHUB_TOKEN` only, triggered by `pull_request` — `pull_request_target`
-is blocked by default in public repos and isn't needed; no job checks out PR code) turns on GitHub
-**native auto-merge (squash)** — a PR still merges only once **every ruleset-required check is
-green**. Requires repo setting **Allow auto-merge** (on).
+is blocked by default in public repos and isn't needed; no job checks out PR code) decides **when** a
+PR may merge and hands the enqueue to [enqueue.yaml](../.github/workflows/enqueue.yaml)
+(`workflow_dispatch` on **main**, self-hosted, Vault role `house-operator` → GitHub App token scoped to
+HomeLab with `contents`+`pull-requests: write`). It re-checks the PR itself (inputs are untrusted:
+owner PR without `no-automerge`, or Renovate PR whose head the owner approved) and turns on GitHub
+**native auto-merge (squash)** as the App — a PR still merges only once **every ruleset-required check
+is green**. Requires repo setting **Allow auto-merge** (on).
+
+> **Why the App token:** GitHub's built-in `GITHUB_TOKEN` *cannot add PRs to a merge queue* (GitHub
+> docs, "automate Dependabot with Actions"). Auto-merge enabled with it is recorded
+> (`enabled by github-actions`) but the PR never enters the queue, and events it causes wouldn't start
+> the `merge_group` checks either. Manual fallback: **Merge when ready** in the UI, or
+> `gh pr merge <n> --squash --auto` as yourself.
 
 | Job | Trigger | What it does |
 |---|---|---|
-| `owner-automerge` | **your** PR into `main` is opened (non-draft) or marked *Ready for review* | enables auto-merge. **Opt out:** open as a draft, or add the **`no-automerge`** label (disables it; removing the label re-enables). Converting back to draft disables it. |
-| `renovate-approved` | **you approve** a Renovate PR (`renovate/*` → `main`) | enables auto-merge for the approved commit. Other reviewers / PRs: no-op. |
+| `owner-automerge` | **your** PR into `main` is opened (non-draft) or marked *Ready for review* | dispatches `enqueue.yaml` (auto-merge as the App). **Opt out:** open as a draft, or add the **`no-automerge`** label (disables it; removing the label re-enables). Converting back to draft disables it. |
+| `renovate-approved` | **you approve** a Renovate PR (`renovate/*` → `main`) | dispatches `enqueue.yaml` for the approved commit (`--match-head-commit`). Other reviewers / PRs: no-op. |
 | `renovate-new-commit` | a **new commit** lands on a Renovate PR (new version, rebase, lockfile refresh) | turns auto-merge **off** unless you approved that exact head — so only a commit you approved merges. Re-approve to re-queue. |
 | `renovate-rerun` | **you tick** the *rebase/retry* box on a Renovate PR | dispatches `renovate.yaml` on `main` immediately instead of waiting for the schedule. |
 
@@ -208,16 +218,16 @@ a Renovate PR that is merely behind is not rebased (the queue handles it); only 
 rebases it, and that new commit needs your re-approval. On **your own** PRs, commits you push after
 auto-merge is enabled keep it on; on **Renovate** PRs they revoke it and leave the queue
 (`renovate-new-commit`). Opting out (draft / `no-automerge`) also removes a PR from the queue.
-Merges are made by the queue/auto-merge, which may or may not fire `push` workflows on `main`
-(`GITHUB_TOKEN`-attributed events don't); the queue already ran every required check on the exact
-commit that lands, and `security` also rescans weekly.
+Merges are made by the queue on behalf of the App, so the `push` to `main` fires `security`'s push
+run (the only `push: main` workflow); the queue already ran every required check on the exact commit
+that lands.
 
 ## Security notes
 - **Vault trust boundaries** (`k8s/apps/security/vault/manifests/configure-auth.yaml`, JWT mount `github-actions`):
   | Role | Who can assume it | Secrets |
   |---|---|---|
   | `house-operator-deploy` | `tofu-apply` / `bootstrap`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |
-  | `house-operator` | any workflow running **from main** (backup-apps, renovate) | all CI KV (`house-operator-ci`) |
+  | `house-operator` | any workflow running **from main** (backup-apps, renovate, enqueue) | all CI KV (`house-operator-ci`) |
   | `house-operator-backup` | `backup-cluster.yaml` from main | CI KV + raft snapshot |
   | `house-operator-pr` | any run **initiated by the owner** (`actor_id`) on the self-hosted runner — **any branch, any event** (PRs, feature-branch or main dispatch) | **plan secrets only** (`house-operator-plan`: `proxmox/*`, `tofu`, `r2`) |
   | `house-operator-renovate` | **Renovate** (`houseoperatorapp[bot]`, actor_id 364831651): `pull_request` from `renovate/*` into `main`, self-hosted runner | **plan secrets only** (`house-operator-plan`) |

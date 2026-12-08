@@ -1,14 +1,14 @@
 name: automerge
 
-# PR merge automation (all jobs hosted, no checkout, no third-party actions;
-# event data reaches the shell only via env). Every job merges/queues with
-# GITHUB_TOKEN, so the resulting push to main does NOT fire push workflows
-# (security.yml's push run) — the PR already passed them and security.yml
-# rescans main weekly. Nothing ever merges before ALL ruleset-required checks
-# are green: these jobs only turn on GitHub native auto-merge, which feeds the
-# MERGE QUEUE on main (ruleset): the queue re-runs the required checks on main +
-# the PRs ahead + this PR and squash-merges in order, so open PRs never need a
-# manual "Update branch" after another one merges.
+# PR merge automation (all jobs hosted, no checkout, no third-party actions,
+# no secrets; event data reaches the shell only via env). These jobs decide
+# WHEN a PR may merge. The enqueue itself is done by enqueue.yaml (dispatched on
+# main, GitHub App token from Vault): GitHub's GITHUB_TOKEN CANNOT add PRs to a
+# merge queue — auto-merge enabled with it is recorded but never enqueues.
+# Nothing ever merges before ALL ruleset-required checks are green: auto-merge
+# feeds the MERGE QUEUE on main (ruleset), which re-runs the required checks on
+# main + the PRs ahead + this PR (merge_group) and squash-merges in order, so
+# open PRs never need a manual "Update branch" after another one merges.
 #
 #  owner-automerge    The owner's own PRs: auto-merge is enabled when a non-draft
 #                     PR is opened or a draft is marked "Ready for review".
@@ -17,6 +17,7 @@ name: automerge
 #                     back to draft also disables it.
 #  renovate-approved  Renovate PRs (houseoperatorapp[bot], renovate/* -> main):
 #                     auto-merge only after the OWNER approves that exact commit.
+#  (owner-automerge and renovate-approved hand off to enqueue.yaml.)
 #  renovate-new-commit  Any new commit on a Renovate PR (new version, rebase,
 #                     lockfile refresh) turns auto-merge OFF again — GitHub keeps
 #                     it queued for pushes by writers like the bot, and approvals
@@ -47,7 +48,7 @@ env:
   PR_STATE_QUERY: >-
     query($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    id state isDraft headRefOid isInMergeQueue autoMergeRequest { enabledAt }
+    id state isDraft headRefOid isInMergeQueue autoMergeRequest { enabledAt enabledBy { login } }
     labels(first: 100) { nodes { name } } } } }
   DEQUEUE_MUTATION: >-
     mutation($id: ID!) { dequeuePullRequest(input: {id: $id}) { clientMutationId } }
@@ -73,8 +74,9 @@ jobs:
       group: automerge-owner-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
-      contents: write # merge the PR
-      pull-requests: write # enable/disable auto-merge
+      contents: write # dequeue from the merge queue
+      pull-requests: write # disable auto-merge
+      actions: write # gh workflow run enqueue.yaml
     steps:
       - name: Enable or disable auto-merge
         env:
@@ -87,11 +89,12 @@ jobs:
           # Decide from the PR's CURRENT state (not the event payload), so
           # out-of-order events converge on the right answer.
           state=$(gh api graphql -f query="$PR_STATE_QUERY" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR" \
-            --jq '.data.repository.pullRequest | {id, draft: .isDraft, open: (.state == "OPEN"), optout: ([.labels.nodes[].name] | index("no-automerge") != null), auto: (.autoMergeRequest != null), queued: .isInMergeQueue}')
+            --jq '.data.repository.pullRequest | {id, draft: .isDraft, open: (.state == "OPEN"), optout: ([.labels.nodes[].name] | index("no-automerge") != null), auto: (.autoMergeRequest != null), by: (.autoMergeRequest.enabledBy.login // ""), queued: .isInMergeQueue}')
           echo "PR #$PR ($ACTION): $state"
           draft=$(jq -r .draft <<<"$state"); open=$(jq -r .open <<<"$state")
           optout=$(jq -r .optout <<<"$state"); auto=$(jq -r .auto <<<"$state")
           queued=$(jq -r .queued <<<"$state"); node=$(jq -r .id <<<"$state")
+          by=$(jq -r .by <<<"$state")
           [ "$open" = "true" ] || { echo "PR is not open — nothing to do."; exit 0; }
 
           if [ "$draft" = "true" ] || [ "$optout" = "true" ]; then
@@ -109,14 +112,15 @@ jobs:
             exit 0
           fi
 
-          if [ "$auto" = "true" ] || [ "$queued" = "true" ]; then
-            echo "Already set (auto-merge=$auto, in merge queue=$queued)."; exit 0
+          # A request recorded by github-actions (GITHUB_TOKEN) never enqueues, so
+          # only a queue entry or an App/owner request counts as "already set".
+          if [ "$queued" = "true" ] || { [ "$auto" = "true" ] && [ "$by" != "github-actions" ]; }; then
+            echo "Already set (auto-merge=$auto by ${by:-nobody}, in merge queue=$queued)."; exit 0
           fi
-          # --auto: once required checks pass the PR joins the MERGE QUEUE, which
-          # re-tests it on top of main (+ PRs ahead) and squash-merges it — no
-          # manual "Update branch". (--squash only matters without a queue.)
-          gh pr merge "$PR" --auto --squash
-          echo "Auto-merge ENABLED for PR #$PR (squash, after all required checks)."
+          # enqueue.yaml re-checks the PR, then enables auto-merge as the GitHub App:
+          # once required checks pass the PR joins the MERGE QUEUE.
+          gh workflow run enqueue.yaml --ref main -f pr="$PR"
+          echo "Dispatched enqueue.yaml for PR #$PR (auto-merge as the App, after all required checks)."
 
   renovate-approved:
     name: renovate auto-merge (owner-approved)
@@ -134,8 +138,8 @@ jobs:
       group: automerge-renovate-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
-      contents: write # merge the PR
-      pull-requests: write # enable auto-merge
+      actions: write # gh workflow run enqueue.yaml
+      pull-requests: read # gh pr view
     steps:
       - name: Enable auto-merge (squash) for the approved commit
         env:
@@ -150,10 +154,11 @@ jobs:
             echo "::warning::PR #$PR head ($head) is not the approved commit ($APPROVED_SHA) — not enabling auto-merge. Re-approve the new commit."
             exit 0
           fi
-          # --match-head-commit is checked only NOW; later pushes are handled by
-          # renovate-new-commit, which turns auto-merge off again.
-          gh pr merge "$PR" --auto --squash --match-head-commit "$APPROVED_SHA"
-          echo "PR #$PR: auto-merge enabled for $APPROVED_SHA."
+          # enqueue.yaml re-checks the approval and enables auto-merge as the App with
+          # --match-head-commit (checked only then; later pushes are handled by
+          # renovate-new-commit, which turns auto-merge off again).
+          gh workflow run enqueue.yaml --ref main -f pr="$PR" -f approved_sha="$APPROVED_SHA"
+          echo "PR #$PR: dispatched enqueue.yaml for approved $APPROVED_SHA."
 
   renovate-new-commit:
     name: renovate new commit (revoke auto-merge)
