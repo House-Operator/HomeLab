@@ -6,6 +6,7 @@ metadata:
   name: cilium
   namespace: argocd
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "-5"
     k3d-validate.homelab/expect: skip
 spec:
@@ -25,7 +26,7 @@ spec:
     namespace: kube-system
   syncPolicy:
     automated:
-      prune: true
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
       selfHeal: true
     syncOptions:
       - ServerSideApply=true

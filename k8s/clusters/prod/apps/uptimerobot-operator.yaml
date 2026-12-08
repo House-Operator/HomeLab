@@ -6,6 +6,7 @@ metadata:
   name: uptimerobot-operator
   namespace: argocd
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "0"
     k3d-validate.homelab/expect: degraded
 spec:
@@ -27,7 +28,7 @@ spec:
     namespace: uptimerobot-operator
   syncPolicy:
     automated:
-      prune: true
+      prune: false # TEMP restructure guard: re-enabled after the per-app move
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
