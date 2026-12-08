@@ -28,7 +28,7 @@ spec:
     namespace: uptimerobot-operator
   syncPolicy:
     automated:
-      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true

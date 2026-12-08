@@ -24,14 +24,12 @@ spec:
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       path: k8s/apps/security/vault/manifests
-      directory:
-        exclude: "{values.yaml,application*.yaml}" # TEMP application*.yaml: restructure guard
   destination:
     server: https://kubernetes.default.svc
     namespace: vault
   syncPolicy:
     automated:
-      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true

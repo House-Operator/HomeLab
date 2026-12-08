@@ -15,15 +15,12 @@ spec:
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
     path: k8s/infra/controllers/uptimerobot-operator/manifests-config
-    directory:
-      # values.yaml is a Helm values file, not a Kubernetes manifest — skip it.
-      exclude: "{values.yaml,application*.yaml}" # TEMP application*.yaml: restructure guard
   destination:
     server: https://kubernetes.default.svc
     namespace: uptimerobot-operator
   syncPolicy:
     automated:
-      prune: false # TEMP restructure guard: re-enabled after the per-app move
+      prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
