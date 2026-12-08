@@ -76,7 +76,6 @@ jobs:
           jq -e --arg repo "$GH_REPO" '.state == "open" and (.draft | not) and .repo == $repo and .base == "main"' <<<"$pr" >/dev/null \
             || { echo "::notice::PR #$PR is not an open, non-draft, same-repo PR into main — nothing to do."; echo "go=false" >>"$GITHUB_OUTPUT"; exit 0; }
           author=$(jq -r .author <<<"$pr"); head=$(jq -r .head <<<"$pr"); ref=$(jq -r .ref <<<"$pr")
-          match=""
           if [ "$author" = "20031065" ]; then
             if jq -e '.labels | index("no-automerge")' <<<"$pr" >/dev/null; then
               echo "::notice::PR #$PR has no-automerge — nothing to do."; echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
@@ -89,11 +88,12 @@ jobs:
               echo "::notice::PR #$PR head $head, owner approved ${approved:-nothing}, requested ${APPROVED_SHA:-nothing} — not enqueuing."
               echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
             fi
-            match="$APPROVED_SHA"
           else
             echo "::warning::PR #$PR is neither the owner's nor a Renovate PR — refusing."; echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
           fi
-          { echo "go=true"; echo "match=$match"; } >>"$GITHUB_OUTPUT"
+          # Pin the head validated here: a push between this check and the merge step
+          # makes --match-head-commit fail instead of enqueuing an unchecked commit.
+          { echo "go=true"; echo "head=$head"; } >>"$GITHUB_OUTPUT"
 
       - name: Fetch GitHub App creds from Vault
         if: steps.check.outputs.go == 'true'
@@ -127,23 +127,23 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ inputs.pr }}
-          MATCH: ${{ steps.check.outputs.match }}
+          HEAD_SHA: ${{ steps.check.outputs.head }}
           # GraphQL document via env, so its $variables are never shell text.
           STATE_QUERY: >-
             query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
-            pullRequest(number: $number) { isInMergeQueue autoMergeRequest { enabledBy { login } } } } }
+            pullRequest(number: $number) { state isDraft isInMergeQueue autoMergeRequest { enabledBy { login } }
+            labels(first: 100) { nodes { name } } } } }
         run: |
           set -euo pipefail
           state=$(gh api graphql -F number="$PR" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -f query="$STATE_QUERY" \
-            --jq '.data.repository.pullRequest | "\(.isInMergeQueue) \(.autoMergeRequest.enabledBy.login // "")"')
-          read -r queued by <<<"$state"
-          echo "PR #$PR: in merge queue=$queued, auto-merge enabled by=${by:-nobody}"
+            --jq '.data.repository.pullRequest | "\(.state == "OPEN" and (.isDraft | not) and ([.labels.nodes[].name] | index("no-automerge") == null)) \(.isInMergeQueue) \(.autoMergeRequest.enabledBy.login // "")"')
+          read -r ok queued by <<<"$state"
+          echo "PR #$PR: still eligible=$ok, in merge queue=$queued, auto-merge enabled by=${by:-nobody}"
+          # Re-check right before acting: an opt-out (no-automerge / draft / close) made
+          # while Vault + the token step ran must win.
+          [ "$ok" = "true" ] || { echo "::notice::PR #$PR opted out or closed meanwhile — not enabling."; exit 0; }
           [ "$queued" = "true" ] && { echo "Already in the merge queue."; exit 0; }
           # A request recorded by github-actions (GITHUB_TOKEN) never enqueues — replace it.
           if [ -n "$by" ]; then gh pr merge "$PR" --disable-auto; fi
-          if [ -n "$MATCH" ]; then
-            gh pr merge "$PR" --auto --squash --match-head-commit "$MATCH"
-          else
-            gh pr merge "$PR" --auto --squash
-          fi
+          gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD_SHA"
           echo "PR #$PR: auto-merge enabled as the App — it joins the merge queue once required checks pass."
