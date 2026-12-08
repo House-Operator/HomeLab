@@ -1,0 +1,199 @@
+name: automerge
+
+# PR merge automation (all jobs hosted, no checkout, no third-party actions;
+# event data reaches the shell only via env). Every job merges/queues with
+# GITHUB_TOKEN, so the resulting push to main does NOT fire push workflows
+# (security.yml's push run) — the PR already passed them and security.yml
+# rescans main weekly. Nothing ever merges before ALL ruleset-required checks
+# are green: these jobs only turn on GitHub native auto-merge (squash).
+#
+#  owner-automerge    The owner's own PRs: auto-merge is enabled when a non-draft
+#                     PR is opened or a draft is marked "Ready for review".
+#                     Opt out: open as draft, or add the `no-automerge` label
+#                     (disables it; removing the label re-enables). Converting
+#                     back to draft also disables it.
+#  renovate-approved  Renovate PRs (houseoperatorapp[bot], renovate/* -> main):
+#                     auto-merge only after the OWNER approves that exact commit.
+#  renovate-new-commit  Any new commit on a Renovate PR (new version, rebase,
+#                     lockfile refresh) turns auto-merge OFF again — GitHub keeps
+#                     it queued for pushes by writers like the bot, and approvals
+#                     aren't required by the ruleset — so only an approved head
+#                     ever merges. Re-approve the new commit to re-queue it.
+#  renovate-rerun     Owner ticks Renovate's "rebase/retry" box -> dispatch
+#                     renovate.yaml on main now instead of at the next 6h run.
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited, synchronize]
+    branches: [main]
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+# Identities are literal in each job's `if:` (the env context isn't available
+# there): 20031065 = owner (ogizhelev), 364831651 = houseoperatorapp[bot].
+
+jobs:
+  owner-automerge:
+    name: owner auto-merge
+    # Owner's own same-repo PRs; label events only for `no-automerge`.
+    if: >-
+      github.event_name == 'pull_request' &&
+      !contains(fromJSON('["edited","synchronize"]'), github.event.action) &&
+      github.event.pull_request.user.id == 20031065 &&
+      github.actor_id == '20031065' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (!contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
+        github.event.label.name == 'no-automerge')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: automerge-owner-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write # merge the PR
+      pull-requests: write # enable/disable auto-merge
+    steps:
+      - name: Enable or disable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          # Decide from the PR's CURRENT state (not the event payload), so
+          # out-of-order events converge on the right answer.
+          state=$(gh pr view "$PR" --json isDraft,state,labels,autoMergeRequest \
+            --jq '{draft: .isDraft, open: (.state == "OPEN"), optout: ([.labels[].name] | index("no-automerge") != null), auto: (.autoMergeRequest != null)}')
+          echo "PR #$PR ($ACTION): $state"
+          draft=$(jq -r .draft <<<"$state"); open=$(jq -r .open <<<"$state")
+          optout=$(jq -r .optout <<<"$state"); auto=$(jq -r .auto <<<"$state")
+          [ "$open" = "true" ] || { echo "PR is not open — nothing to do."; exit 0; }
+
+          if [ "$draft" = "true" ] || [ "$optout" = "true" ]; then
+            if [ "$auto" = "true" ]; then
+              gh pr merge "$PR" --disable-auto
+              echo "Auto-merge DISABLED (draft=$draft, no-automerge=$optout)."
+            else
+              echo "Auto-merge stays off (draft=$draft, no-automerge=$optout)."
+            fi
+            exit 0
+          fi
+
+          [ "$auto" = "true" ] && { echo "Auto-merge already enabled."; exit 0; }
+          # --auto queues the merge until all required checks pass (gh merges
+          # right away if the PR is already mergeable).
+          gh pr merge "$PR" --auto --squash
+          echo "Auto-merge ENABLED for PR #$PR (squash, after all required checks)."
+
+  renovate-approved:
+    name: renovate auto-merge (owner-approved)
+    if: >-
+      github.event_name == 'pull_request_review' &&
+      github.event.review.state == 'approved' &&
+      github.event.review.user.id == 20031065 &&
+      github.event.pull_request.user.id == 364831651 &&
+      startsWith(github.event.pull_request.head.ref, 'renovate/') &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: automerge-renovate-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write # merge the PR
+      pull-requests: write # enable auto-merge
+    steps:
+      - name: Enable auto-merge (squash) for the approved commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          APPROVED_SHA: ${{ github.event.review.commit_id }}
+        run: |
+          set -euo pipefail
+          head=$(gh pr view "$PR" --json headRefOid --jq .headRefOid)
+          if [ "$head" != "$APPROVED_SHA" ]; then
+            echo "::warning::PR #$PR head ($head) is not the approved commit ($APPROVED_SHA) — not enabling auto-merge. Re-approve the new commit."
+            exit 0
+          fi
+          # --match-head-commit is checked only NOW; later pushes are handled by
+          # renovate-new-commit, which turns auto-merge off again.
+          gh pr merge "$PR" --auto --squash --match-head-commit "$APPROVED_SHA"
+          echo "PR #$PR: auto-merge enabled for $APPROVED_SHA."
+
+  renovate-new-commit:
+    name: renovate new commit (revoke auto-merge)
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'synchronize' &&
+      github.event.pull_request.user.id == 364831651 &&
+      startsWith(github.event.pull_request.head.ref, 'renovate/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: automerge-renovate-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      pull-requests: write # disable auto-merge
+    steps:
+      - name: Disable auto-merge unless the owner approved this exact head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          read -r head auto < <(gh pr view "$PR" --json headRefOid,autoMergeRequest \
+            --jq '"\(.headRefOid) \(.autoMergeRequest != null)"')
+          [ "$auto" = "true" ] || { echo "Auto-merge not enabled on PR #$PR — nothing to do."; exit 0; }
+          # Owner's most recent approval (one page: a PR won't have >100 reviews;
+          # --paginate would apply --jq per page and could hide an earlier one).
+          approved=$(gh api "repos/$GH_REPO/pulls/$PR/reviews?per_page=100" \
+            --jq '[.[] | select(.user.id == 20031065 and .state == "APPROVED") | .commit_id] | last // ""')
+          if [ "$approved" = "$head" ]; then
+            echo "Owner approved the current head ($head) — keeping auto-merge."
+            exit 0
+          fi
+          gh pr merge "$PR" --disable-auto
+          echo "::notice::PR #$PR got new commit $head (owner approved ${approved:-nothing}) — auto-merge DISABLED. Re-approve to merge."
+
+  renovate-rerun:
+    name: renovate rerun (rebase box ticked)
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'edited' &&
+      github.actor_id == '20031065' &&
+      github.event.pull_request.user.id == 364831651 &&
+      startsWith(github.event.pull_request.head.ref, 'renovate/') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.changes.body != null &&
+      contains(github.event.pull_request.body, '[x] <!-- rebase-check -->')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: automerge-renovate-rerun
+      cancel-in-progress: false
+    permissions:
+      actions: write # gh workflow run
+    steps:
+      - name: Dispatch renovate.yaml on main if the box was just ticked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          OLD_BODY: ${{ github.event.changes.body.from }}
+        run: |
+          set -euo pipefail
+          # Only a fresh tick (unchecked -> checked), not other edits of a PR
+          # whose box is already ticked.
+          if printf '%s' "$OLD_BODY" | grep -qiF '[x] <!-- rebase-check -->'; then
+            echo "Rebase box was already ticked before this edit — nothing to do."
+            exit 0
+          fi
+          gh workflow run renovate.yaml --ref main
+          echo "Dispatched Renovate for PR #$PR."

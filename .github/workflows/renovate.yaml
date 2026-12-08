@@ -15,7 +15,7 @@ permissions:
   id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
 
-# One Renovate run at a time (schedule, manual, or renovate-retrigger dispatch);
+# One Renovate run at a time (schedule, manual, or automerge.yaml renovate-rerun dispatch);
 # a newer request waits instead of racing the same branches.
 concurrency:
   group: renovate
