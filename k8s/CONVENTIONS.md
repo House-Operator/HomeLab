@@ -18,7 +18,7 @@ Examples: `infra/network/external-dns/` holds `external-dns` + `external-dns-{cr
 
 `k8s/clusters/prod/root.yaml` (applied by hand, not self-managed) syncs
 `clusters/prod/project.yaml` and every `apps/*/*/application*.yaml` / `infra/*/*/application*.yaml`.
-`hack/lib/apps.sh` lists the same set for CI; `hack/lint/conventions.py` (the `conventions`
+The k3d tooling (`hack/k3d/src/k3d_ci/repository.py`) lists the same set for CI; `hack/lint/conventions.py` (the `conventions`
 job in `pr-validate`) enforces everything below.
 
 Shared, non-synced templates live in `k8s/_shared/` (e.g. the `ghcr-pull` seal command).

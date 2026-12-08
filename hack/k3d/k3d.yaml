@@ -1,4 +1,4 @@
-# k3d cluster for the PR validation workflow (hack/k3d/bootstrap.sh).
+# k3d cluster for the PR validation workflow (`uv run k3d-ci bootstrap`).
 # Ephemeral, single-node, sized for a GitHub-hosted ubuntu-latest runner
 # (4 vCPU / 16 GB RAM / 14 GB disk). NOT a prod topology — it exists only to
 # sync the GitOps stack with ArgoCD and assert it comes up. See hack/k3d/README.md.

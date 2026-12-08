@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+from k3d_ci.argocd import AppStatus
+from k3d_ci.config import ValidateTimings
+from k3d_ci.errors import ClusterError
+from k3d_ci.report import render_summary
+from k3d_ci.repository import HomelabRepository
+from k3d_ci.smoke import SmokeCheck, SmokeResult
+from k3d_ci.validate import ValidationReport, Validator
+from k3d_ci.yamlio import YamlMapping
+
+from .conftest import homelab_tree
+
+TIMINGS = ValidateTimings(appear_timeout=60, health_timeout=60, stable_polls=2, poll_interval=10)
+
+
+def app(name: str, sync: str = "Synced", health: str = "Healthy", expect: str = "") -> YamlMapping:
+    annotations = {"k3d-validate.homelab/expect": expect} if expect else {}
+    return {
+        "metadata": {"name": name, "annotations": annotations},
+        "status": {"sync": {"status": sync}, "health": {"status": health}},
+    }
+
+
+HEALTHY = [app("root"), app("dex"), app("frigate", health="Degraded", expect="degraded")]
+
+
+class ScriptedApplications:
+    """Returns one scripted snapshot per poll; the last one repeats."""
+
+    def __init__(self, *snapshots: list[YamlMapping] | ClusterError) -> None:
+        self._snapshots = list(snapshots)
+
+    def list_applications(self, namespace: str) -> list[YamlMapping]:
+        snapshot = self._snapshots.pop(0) if len(self._snapshots) > 1 else self._snapshots[0]
+        if isinstance(snapshot, ClusterError):
+            raise snapshot
+        return snapshot
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def validate(tmp_path: Path, applications: ScriptedApplications) -> ValidationReport:
+    clock = FakeClock()
+    return Validator(
+        applications=applications,
+        repository=HomelabRepository(homelab_tree(tmp_path)),
+        smoke_tester=None,
+        timings=TIMINGS,
+        ci_ref="ci/k3d/1-1-1",
+        clock=clock,
+        sleep=clock.sleep,
+    ).run()
+
+
+def test_converged_stack_passes_and_degraded_apps_are_not_gated(tmp_path: Path) -> None:
+    report = validate(tmp_path, ScriptedApplications(HEALTHY))
+    assert report.passed
+    assert report.expected == ("dex", "frigate")
+    assert set(report.gated) == {"root", "dex"}
+    assert set(report.not_gated) == {"frigate"}
+
+
+def test_missing_children_fail_after_the_timeout(tmp_path: Path) -> None:
+    report = validate(tmp_path, ScriptedApplications([app("root"), app("dex")]))
+    assert not report.passed
+    assert report.missing == ("frigate",)
+
+
+def test_unexpected_children_fail(tmp_path: Path) -> None:
+    report = validate(tmp_path, ScriptedApplications([*HEALTHY, app("stray")]))
+    assert report.unexpected == ("stray",)
+    assert not report.passed
+
+
+def test_a_flapping_app_must_pass_consecutive_polls(tmp_path: Path) -> None:
+    flapping = [app("root"), app("dex", sync="OutOfSync"), HEALTHY[2]]
+    # appear, unexpected and classify read 3 snapshots; then health: pass, fail, pass, pass.
+    snapshots = ScriptedApplications(HEALTHY, HEALTHY, HEALTHY, HEALTHY, flapping, HEALTHY)
+    assert validate(tmp_path, snapshots).passed
+
+
+def test_a_never_healthy_app_times_out(tmp_path: Path) -> None:
+    stuck = [app("root"), app("dex", health="Progressing"), HEALTHY[2]]
+    report = validate(tmp_path, ScriptedApplications(stuck))
+    assert not report.passed
+    assert not report.gated["dex"].passes
+
+
+def test_api_errors_count_as_nothing_found(tmp_path: Path) -> None:
+    report = validate(tmp_path, ScriptedApplications(ClusterError("down")))
+    assert not report.passed
+    assert report.missing == ("dex", "frigate")
+
+
+def _rows(markdown: str) -> Iterator[str]:
+    return (line for line in markdown.splitlines() if line.startswith("| `"))
+
+
+def test_summary_renders_the_verdict_snapshot() -> None:
+    report = ValidationReport(
+        ci_ref="ci/k3d/1-1-1",
+        expected=("dex",),
+        missing=("gone",),
+        unexpected=(),
+        gated={"dex": AppStatus("Synced", "Healthy"), "root": AppStatus("Synced", "Degraded")},
+        not_gated={"frigate": AppStatus("Synced", "Degraded")},
+        smoke=(SmokeResult(SmokeCheck("argocd", "argocd", "argocd-server", 80, "/healthz"), 200),),
+        failures=("x",),
+    )
+    markdown = render_summary(report)
+    assert "overall **❌ FAILED**" in markdown
+    assert "- `gone`" in markdown
+    assert list(_rows(markdown)) == [
+        "| `dex` | Synced | Healthy | — | — | ✅ pass |",
+        "| `root` | Synced | Degraded | — | — | ❌ FAIL |",
+        "| `frigate` | Synced | Degraded | — | — |",
+        "| `argocd` | `/healthz` | ✅ 200 |",
+    ]
