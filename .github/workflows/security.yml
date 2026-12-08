@@ -32,7 +32,11 @@ jobs:
       contents: read
       security-events: write # upload SARIF to code scanning
     steps:
+      # On PRs scan the PR HEAD commit (not GitHub's ephemeral test-merge
+      # commit) and attach the SARIF to it — see the upload step below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install Trivy
         run: |
           curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
@@ -61,6 +65,15 @@ jobs:
         with:
           sarif_file: trivy.sarif
           category: trivy
+          # The ruleset's code_scanning rule waits for Trivy results on the PR's
+          # CURRENT test-merge commit or its HEAD. GitHub regenerates the
+          # test-merge commit (new SHA) while a PR sits open, so results bound to
+          # the old merge SHA (the default, GITHUB_SHA) stop counting and the PR
+          # is blocked forever ("waiting for results from Trivy"). Bind them to
+          # the stable PR HEAD instead — exactly what CodeQL default setup does.
+          # Elsewhere (push/schedule/merge_group): empty = action defaults.
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || '' }}
+          sha: ${{ github.event.pull_request.head.sha || '' }}
 
   trufflehog:
     name: TruffleHog (git-history secrets)
