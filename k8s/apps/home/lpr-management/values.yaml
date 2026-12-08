@@ -5,8 +5,8 @@ image:
   # Own app: version + digest come from the GitHub Release of FrigateLPRManagement.v2
   # (multi-arch, signed provenance). Keep the tag equal to the chart targetRevision in
   # application.yaml — Renovate bumps both in one PR (renovate/lpr-management).
-  # renovate: datasource=custom.house-operator-release depName=ghcr.io/house-operator/frigate-lpr packageName=FrigateLPRManagement.v2 tag=0.2.0
-  digest: "sha256:391fc27b4d506774a1f7c96b2a4598d00f95fc5ffd1cc733db1ad7fac5e79167"
+  # renovate: datasource=custom.house-operator-release depName=ghcr.io/house-operator/frigate-lpr packageName=FrigateLPRManagement.v2 tag=0.2.1
+  digest: "sha256:df8e8b538dc4660f5399b50d69a4938e68b1d297cf8f0d041484de824d8fb056"
 imagePullSecrets:
   - name: ghcr-pull
 topology: monolith
