@@ -71,11 +71,15 @@ jobs:
           url: http://vault.lan
           method: jwt
           path: github-actions
-          # Always the owner plan role (configure-auth.yaml): runs YOU trigger,
-          # from any branch (PR, feature-branch or main dispatch), self-hosted
-          # runner only, PLAN secrets only (proxmox/*, tofu, r2) — everything
-          # this job reads below. Least privilege even when run from main.
-          role: house-operator-pr
+          # Plan roles (configure-auth.yaml), PLAN secrets only (proxmox/*, tofu,
+          # r2 — everything this job reads below), self-hosted runner only:
+          #  - Renovate bot (houseoperatorapp[bot], actor_id 364831651):
+          #    house-operator-renovate — its renovate/* PRs into main only.
+          #  - everyone else -> house-operator-pr, which Vault only grants to
+          #    runs the OWNER initiated (any branch, PR or dispatch).
+          # Picking a role here is not the security boundary — Vault's bound
+          # claims are; a wrong pick simply fails closed.
+          role: ${{ github.actor_id == '364831651' && 'house-operator-renovate' || 'house-operator-pr' }}
           jwtGithubAudience: https://github.com/House-Operator
           exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
