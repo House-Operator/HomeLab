@@ -1,102 +1,118 @@
+"""The mirror builder and the CLI, exercised against this repository's own committed HEAD.
+
+Building from the real (signed) HEAD means no test ever creates a commit, and the mirror
+under test is the one CI publishes.
+"""
+
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from k3d_ci.argocd import SKIP, Application
 from k3d_ci.cli import main
 from k3d_ci.config import CiRef
 from k3d_ci.errors import ConfigurationError
 from k3d_ci.mirror.builder import MirrorBuilder
+from k3d_ci.mirror.reseal import find_sealed_secret_files
 from k3d_ci.process import CommandRunner
 from k3d_ci.tools.git import TreeChanges
+from k3d_ci.yamlio import parse_documents
 
 from .conftest import REPO_ROOT, FakeSealer
 
 REF = CiRef.of("ci/k3d/9-9-1")
+NO_CERT = Path("not-a-certificate")  # FakeSealer never reads it
+VAULT_HOOK = "k8s/apps/security/vault/manifests/configure-auth.yaml"
+
+
+def git(*args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(REPO_ROOT), *args], check=True, capture_output=True, text=True
+    ).stdout
 
 
 class RecordingPublisher:
+    """Captures what would be published, including every file of the mirror tree."""
+
     def __init__(self) -> None:
         self.parent = ""
         self.changes = TreeChanges((), ())
+        self.tree_files: set[str] = set()
         self.contents: dict[str, str] = {}
+        self.sealed_secret_files: set[str] = set()
 
     def publish(
         self, ref: CiRef, *, parent: str, headline: str, tree: Path, changes: TreeChanges
     ) -> str:
         self.parent, self.changes = parent, changes
+        self.tree_files = {
+            path.relative_to(tree).as_posix()
+            for path in tree.rglob("*")
+            if path.is_file() and ".git" not in path.relative_to(tree).parts
+        }
         self.contents = {path: (tree / path).read_text() for path in changes.changed}
+        self.sealed_secret_files = {
+            path.relative_to(tree).as_posix() for path in find_sealed_secret_files(tree)
+        }
         return "c0ffee"
 
 
-def git_output(repo: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    ).stdout
+def skipped_at_head(path: str) -> bool:
+    documents = parse_documents(git("show", f"HEAD:{path}"))
+    application = Application.parse(documents[0]) if len(documents) == 1 else None
+    return application is not None and application.expectation == SKIP
 
 
-def test_mirror_is_built_from_committed_head_only(
-    make_git_repo: Callable[[], Path], runner: CommandRunner
-) -> None:
-    repo = make_git_repo()
-    (repo / "local.env").write_text("TOKEN=never-leaves-this-machine\n")
-    (repo / "k8s/apps/auth/dex/values.yaml").write_text("replicaCount: 5\n")  # uncommitted edit
+def test_mirror_is_built_from_the_committed_head_only(runner: CommandRunner) -> None:
+    status, worktrees = git("status", "--porcelain"), git("worktree", "list")
     publisher = RecordingPublisher()
     builder = MirrorBuilder(
         runner=runner,
-        repo_root=repo,
+        repo_root=REPO_ROOT,
         sealer=FakeSealer(),
-        cert=repo / "cert.pem",
+        cert=NO_CERT,
         ci_ref=REF,
         publisher=publisher,
     )
     assert builder.build() == "c0ffee"
-    assert publisher.parent == git_output(repo, "rev-parse", "HEAD").strip()
-    assert publisher.changes.deleted == ("k8s/infra/network/cilium/application.yaml",)
-    assert set(publisher.changes.changed) == {
-        "k8s/clusters/prod/root.yaml",
-        "k8s/apps/auth/dex/application.yaml",
-        "k8s/apps/auth/dex/values.yaml",
-        "k8s/apps/auth/dex/manifests/github-oauth.sealedsecret.yaml",
-        "k8s/apps/media/frigate/application.yaml",
-    }
-    assert publisher.contents["k8s/apps/auth/dex/values.yaml"] == "replicaCount: 1\n"
-    assert "never-leaves" not in "".join(publisher.contents.values())
+    head = set(git("ls-tree", "-r", "--name-only", "HEAD").splitlines())
+    assert publisher.parent == git("rev-parse", "HEAD").strip()
+    # Only committed files can reach the mirror: no untracked or uncommitted content.
+    assert publisher.tree_files <= head
+    assert set(publisher.changes.changed) <= head
+    # Deletions are exactly the `expect: skip` apps and the prod-only Vault hook.
+    assert publisher.changes.deleted
+    for path in publisher.changes.deleted:
+        assert path == VAULT_HOOK or skipped_at_head(path)
+    assert f"targetRevision: {REF.name}" in publisher.contents["k8s/clusters/prod/root.yaml"]
+    # Every SealedSecret is re-sealed (only the fake sealer's ciphertext remains).
+    for path in publisher.sealed_secret_files & set(publisher.changes.changed):
+        assert "AgCIciphertext" in publisher.contents[path]
     # The caller's checkout is untouched and the throwaway worktree is gone.
-    assert (
-        git_output(repo, "status", "--porcelain")
-        == " M k8s/apps/auth/dex/values.yaml\n?? local.env\n"
-    )
-    assert git_output(repo, "worktree", "list").count("\n") == 1
+    assert (git("status", "--porcelain"), git("worktree", "list")) == (status, worktrees)
 
 
-def test_without_a_publisher_nothing_leaves_the_machine(
-    make_git_repo: Callable[[], Path], runner: CommandRunner
-) -> None:
-    repo = make_git_repo()
+def test_without_a_publisher_nothing_leaves_the_machine(runner: CommandRunner) -> None:
     builder = MirrorBuilder(
         runner=runner,
-        repo_root=repo,
+        repo_root=REPO_ROOT,
         sealer=FakeSealer(),
-        cert=repo / "c",
+        cert=NO_CERT,
         ci_ref=REF,
         publisher=None,
     )
     assert builder.build() is None
 
 
-def test_invalid_branch_names_are_refused(
-    make_git_repo: Callable[[], Path], runner: CommandRunner
-) -> None:
-    repo = make_git_repo()
+def test_invalid_branch_names_are_refused(runner: CommandRunner) -> None:
     builder = MirrorBuilder(
         runner=runner,
-        repo_root=repo,
+        repo_root=REPO_ROOT,
         sealer=FakeSealer(),
-        cert=repo / "c",
+        cert=NO_CERT,
         ci_ref=CiRef.of("ci/k3d/bad..name"),
         publisher=None,
     )

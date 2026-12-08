@@ -1,12 +1,14 @@
-"""Shared fixtures: throwaway git repositories, fixture manifests and fakes for external tools."""
+"""Shared fixtures: fixture manifests and fakes for external tools.
+
+No test creates a git commit (all commits in this repo are signed): the mirror tests build
+from this repository's own committed HEAD instead of a throwaway fixture repository.
+"""
 
 from __future__ import annotations
 
 import json
 import os
-import subprocess
 import textwrap
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -124,26 +126,6 @@ def homelab_tree(root: Path) -> Path:
 @pytest.fixture
 def runner() -> CommandRunner:
     return CommandRunner(os.environ)
-
-
-@pytest.fixture
-def make_git_repo(tmp_path: Path) -> Callable[[], Path]:
-    """A committed throwaway repository holding `homelab_tree` (local only, never pushed)."""
-
-    def make() -> Path:
-        repo = homelab_tree(tmp_path / "repo")
-        git = ["git", "-C", str(repo)]
-        identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
-        # Signing is off only for this local fixture so tests never need a key or prompt.
-        subprocess.run([*git, "init", "--quiet", "--initial-branch=main"], check=True)
-        subprocess.run([*git, "add", "--all"], check=True)
-        subprocess.run(
-            [*git, *identity, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "init"],
-            check=True,
-        )
-        return repo
-
-    return make
 
 
 class FakeSealer:
