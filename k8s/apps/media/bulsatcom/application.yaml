@@ -15,7 +15,7 @@ spec:
     # The Helm chart lives in a separate (private) repo; ArgoCD authenticates
     # via the org-level github-app credential template.
     - repoURL: https://github.com/House-Operator/bulsatcom-k8s.git
-      targetRevision: v1.0.2
+      targetRevision: v1.0.4
       path: helm/bulsatcom
       helm:
         releaseName: bulsatcom
