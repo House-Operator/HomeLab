@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import cast
 from urllib.request import HTTPRedirectHandler, Request
 
@@ -64,7 +64,7 @@ def app_jwt(runner: Runner, github: GitHub, now: float | None = None) -> str:
 class GitHubClient:
     runner: Runner
     github: GitHub
-    transport: Transport = default_transport
+    transport: Transport = field(default_factory=lambda: default_transport)
     _installation_token: str | None = None
 
     def _request(self, method: str, path: str, token: str, body: object | None = None) -> object:

@@ -7,7 +7,7 @@ correctly configured host asks for nothing.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from homelab_bootstrap import console
 from homelab_bootstrap.console import log
@@ -20,7 +20,7 @@ MAX_ATTEMPTS = 3
 class Guide:
     interactive: bool
     plan_only: bool = False
-    ask: Callable[[str], str] = console.ask
+    ask: Callable[[str], str] = field(default_factory=lambda: console.ask)
 
     def confirm(self, question: str) -> bool:
         if not self.interactive:

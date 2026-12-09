@@ -39,7 +39,9 @@ class Shell(Protocol):
         mutating: bool = ...,
         check: bool = ...,
         timeout: float = ...,
-    ) -> Result: ...
+    ) -> Result:
+        """Run a shell command line on the host."""
+        raise NotImplementedError
 
     def sh(
         self,
@@ -47,7 +49,9 @@ class Shell(Protocol):
         input_text: str | None = ...,
         mutating: bool = ...,
         check: bool = ...,
-    ) -> Result: ...
+    ) -> Result:
+        """Run an argv on the host, quoted."""
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)

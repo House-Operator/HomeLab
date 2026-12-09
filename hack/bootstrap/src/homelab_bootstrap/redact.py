@@ -19,6 +19,7 @@ MIN_SECRET_LENGTH = 4  # shorter values would shred ordinary words; validators e
 class Redactor:
     def __init__(self) -> None:
         self._values: set[str] = set()
+        self._pattern: re.Pattern[str] | None = None
         self._lock = threading.Lock()
 
     def register(self, *values: str) -> None:
@@ -29,15 +30,20 @@ class Redactor:
                     stripped = candidate.strip()
                     if len(stripped) >= MIN_SECRET_LENGTH:
                         self._values.add(stripped)
+            self._pattern = None
+
+    def _compiled(self) -> re.Pattern[str] | None:
+        with self._lock:
+            if self._pattern is None and self._values:
+                # longest first, so a secret that contains another one is masked as a whole
+                ordered = sorted(self._values, key=len, reverse=True)
+                self._pattern = re.compile("|".join(re.escape(value) for value in ordered))
+            return self._pattern
 
     def scrub_secrets(self, text: str) -> str:
         """Mask registered secrets only (for operator instructions that must show addresses)."""
-        with self._lock:
-            # longest first, so a secret that contains another one is masked as a whole
-            ordered = sorted(self._values, key=len, reverse=True)
-        for value in ordered:
-            text = text.replace(value, MASK)
-        return text
+        pattern = self._compiled()
+        return pattern.sub(MASK, text) if pattern is not None else text
 
     def scrub(self, text: str) -> str:
         text = self.scrub_secrets(text)
@@ -47,6 +53,7 @@ class Redactor:
     def clear(self) -> None:
         with self._lock:
             self._values.clear()
+            self._pattern = None
 
 
 REDACTOR = Redactor()

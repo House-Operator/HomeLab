@@ -6,6 +6,7 @@ makes `--plan` output and the final summary friendlier.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -83,12 +84,11 @@ def shred_dir(path: Path) -> None:
     if not path.exists():
         return
     for file in (p for p in path.rglob("*") if p.is_file() and not p.is_symlink()):
-        try:
+        # best effort: journaling/SSD volumes may not overwrite in place, and the file may be gone
+        with contextlib.suppress(OSError):
             size = file.stat().st_size
             with file.open("r+b") as handle:
                 handle.write(b"\0" * size)
                 handle.flush()
                 os.fsync(handle.fileno())
-        except OSError:
-            pass
     shutil.rmtree(path, ignore_errors=True)
