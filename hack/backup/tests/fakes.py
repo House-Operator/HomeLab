@@ -1,0 +1,219 @@
+# pyright: basic
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import cast
+from urllib.request import Request
+
+import pytest
+
+from homelab_bootstrap.errors import CommandError
+from homelab_bootstrap.proc import Call, Result, Runner
+from homelab_bootstrap.redact import REDACTOR
+
+# Fixture secrets: none may ever show up in argv, logs or files that outlive the session.
+SECRETS = {
+    "vault_token": "hvs.CAESIFAKEclienttokenFAKEFAKEFAKE",
+    "oidc_jwt": "eyJhbGciOiJSUzI1NiJ9.fakeoidcpayload.fakesig",
+    "oidc_bearer": "ghs_fakeRequestBearerToken12345",
+    "k8s_token": "eyJhbGciOiJSUzI1NiJ9.fakek8stokenpayload.k8ssig",
+    "restic_password": "restic-fixture-passphrase-1",
+    "r2_secret": "r2-fixture-secret-access-key-value",
+    "r2_key_id": "r2fixtureaccesskeyid",
+    "talos_key": "TALOSFIXTUREKEYMATERIAL",
+    "sealed_key_data": "c2VhbGVkLWZpeHR1cmUta2V5LWRhdGE=",
+}
+CA_PEM = "-----BEGIN CERTIFICATE-----\nZml4dHVyZS1jYQ==\n-----END CERTIFICATE-----"
+TFVARS = 'cluster = {\n  vip      = "10.10.4.16"\n  endpoint = "https://10.10.4.16:6443"\n}\n'
+KV = {
+    "r2": {
+        "s3_api": "https://acct.r2.cloudflarestorage.com",
+        "bucket": "homelab-bkt",
+        "access_key_id": SECRETS["r2_key_id"],
+        "secret_access_key": SECRETS["r2_secret"],
+    },
+    "restic": {"password": SECRETS["restic_password"]},
+    "k8s-api": {"ca_pem": CA_PEM},
+    "talos-backup": {
+        "talosconfig": f"context: x\ncontexts:\n  x:\n    key: {SECRETS['talos_key']}\n"
+    },
+}
+SEALED_LIST = {
+    "apiVersion": "v1",
+    "kind": "List",
+    "items": [
+        {
+            "metadata": {
+                "name": "sealed-secrets-keyabc",
+                "namespace": "kube-system",
+                "resourceVersion": "42",
+                "uid": "u-1",
+                "creationTimestamp": "2026-01-01T00:00:00Z",
+                "managedFields": [{"manager": "x"}],
+                "labels": {"sealedsecrets.bitnami.com/sealed-secrets-key": "active"},
+            },
+            "data": {"tls.crt": SECRETS["sealed_key_data"], "tls.key": SECRETS["sealed_key_data"]},
+            "type": "kubernetes.io/tls",
+        }
+    ],
+}
+
+
+@dataclass
+class FakeVault:
+    """Answers Vault + GitHub OIDC requests; remembers what was asked."""
+
+    requests: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    revoked: bool = False
+    login_status: int = 200
+    revoke_status: int = 204
+    minted: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    tokens_seen: list[str] = field(default_factory=list[str])
+
+    def __call__(self, request: Request) -> tuple[int, bytes]:
+        path = request.full_url.split("://", 1)[1].split("/", 1)[1]
+        self.requests.append((request.get_method(), path))
+        token = request.get_header("X-vault-token")
+        if token:
+            self.tokens_seen.append(token)
+        if path.startswith("oidc?"):
+            return 200, json.dumps({"value": SECRETS["oidc_jwt"]}).encode()
+        if path == "v1/auth/github-actions/login":
+            if self.login_status != 200:
+                return self.login_status, json.dumps({"errors": ["permission denied"]}).encode()
+            return 200, json.dumps({"auth": {"client_token": SECRETS["vault_token"]}}).encode()
+        if path.startswith("v1/house-operator/data/"):
+            name = path.rsplit("/", 1)[1]
+            return 200, json.dumps({"data": {"data": KV[name]}}).encode()
+        if path.startswith("v1/kubernetes/creds/"):
+            body = json.loads(cast(bytes, request.data) or b"{}")
+            self.minted.append((path.rsplit("/", 1)[1], body["kubernetes_namespace"]))
+            return 200, json.dumps(
+                {
+                    "lease_id": "kubernetes/creds/x/abc",
+                    "data": {"service_account_token": SECRETS["k8s_token"]},
+                }
+            ).encode()
+        if path == "v1/sys/storage/raft/snapshot":
+            return 200, b"\x1f\x8bFAKE-RAFT-SNAPSHOT"
+        if path == "v1/auth/token/revoke-self":
+            self.revoked = self.revoke_status == 204
+            return self.revoke_status, b""
+        return 404, b'{"errors":["unsupported path"]}'
+
+
+@dataclass
+class FakeRunner(Runner):
+    snapshots: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    backed_up: list[tuple[tuple[str, ...], bytes]] = field(
+        default_factory=list[tuple[tuple[str, ...], bytes]]
+    )
+    piped: list[tuple[Sequence[str], Sequence[str], Mapping[str, str], Mapping[str, str]]] = field(
+        default_factory=list
+    )
+    seen_env: list[Mapping[str, str]] = field(default_factory=list[Mapping[str, str]])
+    repo_exists: bool = True
+    fail_pipe: bool = False
+    forgotten: list[str] = field(default_factory=list[str])
+    counter: int = 0
+
+    def which(self, tool: str) -> str | None:
+        return f"/fake/{tool}"
+
+    def _new_snapshot(self, tag: str) -> str:
+        self.counter += 1
+        snapshot = f"snap{self.counter:04d}"
+        self.snapshots.setdefault(tag, []).append(snapshot)
+        return snapshot
+
+    def pipe(  # type: ignore[override]
+        self, producer, consumer, *, producer_env=None, consumer_env=None, timeout=0, mutating=True
+    ) -> None:
+        self.calls.append(Call(consumer[0], tuple(consumer[1:]), mutating))
+        self.piped.append((producer, consumer, dict(producer_env or {}), dict(consumer_env or {})))
+        tags = [consumer[i + 1] for i, a in enumerate(consumer) if a == "--tag"]
+        self._new_snapshot(tags[-1])  # restic creates the snapshot even from a truncated stream
+        if self.fail_pipe:
+            raise CommandError("producer failed")
+
+    def run(  # type: ignore[override]
+        self,
+        tool,
+        *args,
+        input_text=None,
+        input_bytes=None,
+        fds=None,
+        env=None,
+        cwd=None,
+        timeout=0,
+        check=True,
+        mutating=False,
+    ) -> Result:
+        self.calls.append(Call(tool, args, mutating))
+        self.seen_env.append(dict(env or {}))
+        if tool == "restic":
+            if args[:2] == ("cat", "config"):
+                return Result(0 if self.repo_exists else 1, "", "")
+            if args[0] == "init":
+                self.repo_exists = True
+            elif args[0] == "snapshots":
+                tag = args[args.index("--tag") + 1]
+                ids = self.snapshots.get(tag, [])
+                if "--json" in args:
+                    return Result(
+                        0, json.dumps([{"id": i} for i in ids], separators=(",", ":")), ""
+                    )
+                return Result(0, f"ID Time\n{len(ids)} snapshots", "")
+            elif args[0] == "backup":
+                path = Path(args[-1])
+                self.backed_up.append((args, path.read_bytes()))
+                tags = [args[i + 1] for i, a in enumerate(args) if a == "--tag"]
+                self._new_snapshot(tags[-1])
+            elif args[0] == "forget" and not args[1].startswith("--"):
+                self.forgotten.append(args[1])
+                for ids in self.snapshots.values():
+                    if args[1] in ids:
+                        ids.remove(args[1])
+        elif tool == "kubectl" and "get" in args:
+            return Result(0, json.dumps(SEALED_LIST), "")
+        elif tool == "talosctl":
+            Path(args[-1]).write_bytes(b"FAKE-ETCD-SNAPSHOT")
+        return Result(0, "", "")
+
+
+@pytest.fixture(autouse=True)
+def _redactor() -> None:
+    REDACTOR.clear()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    path = tmp_path / "repo"
+    (path / "tofu/clusters/prod").mkdir(parents=True)
+    (path / "tofu/clusters/prod/talos_cluster.auto.tfvars").write_text(TFVARS)
+    return path
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> dict[str, str]:
+    runner_temp = tmp_path / "runner_temp"
+    runner_temp.mkdir()
+    return {
+        "RUNNER_TEMP": str(runner_temp),
+        "ACTIONS_ID_TOKEN_REQUEST_URL": "http://oidc/oidc?x=1",
+        "ACTIONS_ID_TOKEN_REQUEST_TOKEN": SECRETS["oidc_bearer"],
+    }
+
+
+def assert_no_secret_in_argv(runner: FakeRunner) -> None:
+    for call in runner.calls:
+        line = " ".join((call.tool, *call.args))
+        for name, value in SECRETS.items():
+            assert value not in line, f"{name} leaked into argv: {line[:80]}"
+    for producer, consumer, _, _ in runner.piped:
+        line = " ".join([*producer, *consumer])
+        for name, value in SECRETS.items():
+            assert value not in line, f"{name} leaked into a pipe argv"

@@ -1,14 +1,21 @@
 name: backup-cluster
 
 # Daily disaster-recovery backup of the small, critical cluster artifacts to
-# Cloudflare R2 via restic (encrypted). Runs on the self-hosted runner, reusing
-# the Vault->R2 OIDC pattern. Backs up:
+# Cloudflare R2 via restic (encrypted). Runs on the self-hosted runner. Backs up:
 #   1. the Sealed Secrets controller private key (THE linchpin — without it every
 #      committed *.sealedsecret.yaml, incl. vault-init, is undecryptable),
 #   2. a Vault raft snapshot (all CI/platform secrets),
 #   3. a Talos etcd snapshot (full cluster state, fast-path recovery).
 # App DATA (zigbee2mqtt/mosquitto) is a SEPARATE job: backup-apps.yaml.
 # See docs/disaster-recovery.md.
+#
+# The logic lives in hack/backup (Python, `homelab-backup cluster`). Credentials, all
+# job-scoped: the Vault raft snapshot is fetched over Vault's HTTP API; the sealed-secrets
+# key is read with a throw-away ServiceAccount minted by Vault's Kubernetes secrets engine
+# (get/list secrets in kube-system only); the etcd snapshot uses a Talos client cert that
+# has ONLY the os:etcd:backup role (KV house-operator/talos-backup). No admin kubeconfig,
+# no admin talosconfig, no tofu state. The Vault token is revoked at the end (Vault deletes
+# the ServiceAccount) and every file is shredded.
 
 on:
   schedule:
@@ -19,14 +26,9 @@ permissions:
   id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
 
-# Serialize against tofu plan/apply/backup-apps so nobody reads state mid-write.
 concurrency:
-  group: tofu-prod
+  group: backup-cluster
   cancel-in-progress: false
-
-env:
-  TF_IN_AUTOMATION: "true"
-  TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
 
 jobs:
   backup:
@@ -47,116 +49,13 @@ jobs:
         with:
           cache: false
 
-      - name: Fetch secrets + snapshot token from Vault
-        id: secrets
-        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          url: http://vault.lan
-          method: jwt
-          path: github-actions
-          role: house-operator-backup # KV read + sys/storage/raft/snapshot (see configure-auth.yaml)
-          jwtGithubAudience: https://github.com/House-Operator
-          exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
-          outputToken: true # expose the client token for the raft snapshot
-          secrets: |
-            house-operator/data/proxmox/hp provider_api_token | PROXMOX_API_TOKEN ;
-            house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE ;
-            house-operator/data/restic password | RESTIC_PASSWORD ;
-            house-operator/data/r2 s3_api | R2_S3_API ;
-            house-operator/data/r2 bucket | R2_BUCKET ;
-            house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
-            house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY
+          enable-cache: false # like mise: no cross-run cache to poison
 
-      - name: Restore state from R2 if local copy missing
-        env:
-          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
-        run: |
-          set -euo pipefail
-          if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
-            mkdir -p "${TF_STATE_DIR}"
-            rclone copyto --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate" "${TF_STATE_DIR}/prod.tfstate"
-          fi
-
-      - name: Read cluster access from tofu state
-        working-directory: tofu/clusters/prod
-        env:
-          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
-          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
-        run: |
-          set -o pipefail
-          umask 077
-          tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate" \
-            2>&1 | sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g'
-          tofu output -raw kubeconfig  > "$RUNNER_TEMP/kubeconfig"
-          tofu output -raw talosconfig > "$RUNNER_TEMP/talosconfig"
-          tofu output -json controlplane_ips | jq -r '.[0]' > "$RUNNER_TEMP/cp_ip"
-          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Sync the backup tool (uv.lock, hash-verified)
+        run: uv sync --locked --no-dev --package homelab-backup
 
       - name: Produce artifacts and back up to R2 (restic)
-        env:
-          TALOSCONFIG: ${{ runner.temp }}/talosconfig
-          VAULT_TOKEN: ${{ steps.secrets.outputs.vault_token }}
-          RESTIC_REPOSITORY: s3:${{ steps.secrets.outputs.R2_S3_API }}/${{ steps.secrets.outputs.R2_BUCKET }}/restic-cluster
-          RESTIC_PASSWORD: ${{ steps.secrets.outputs.RESTIC_PASSWORD }}
-          AWS_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-        run: |
-          # Redact IPs; keep exit codes intact under set -e.
-          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
-          set -euo pipefail
-          umask 077
-          WORK="$RUNNER_TEMP/dr"; mkdir -p "$WORK"
-          trap 'rm -rf "$WORK"' EXIT   # never leave the etcd snapshot / sealed-secrets key on disk
-
-          # (1) Sealed Secrets controller private key — sanitized for clean re-apply on a fresh cluster.
-          kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml \
-            | yq 'del(.items[].metadata.resourceVersion, .items[].metadata.uid,
-                      .items[].metadata.creationTimestamp, .items[].metadata.managedFields,
-                      .items[].metadata.ownerReferences, .items[].metadata.generation)' \
-            > "$WORK/sealed-secrets-key.yaml"
-
-          # (2) Vault raft snapshot — taken INSIDE the cluster and streamed out.
-          # The snapshot API redirects to the active node's advertised api_addr
-          # (an internal pod IP:8200) which the runner can't route to, so run it
-          # via kubectl exec against vault-active (where the redirect resolves).
-          # This Vault CLI won't stream to '-' (tries to open a file named '-' on
-          # the read-only rootfs), so write to the writable PVC, cat it out to the
-          # runner (binary via command-level '>', not the log sed), then remove it.
-          kubectl -n vault exec vault-0 -- \
-            env VAULT_ADDR=http://vault-active.vault:8200 VAULT_TOKEN="$VAULT_TOKEN" \
-            vault operator raft snapshot save /vault/data/_dr-raft.snap
-          kubectl -n vault exec vault-0 -- cat /vault/data/_dr-raft.snap > "$WORK/vault-raft.snap"
-          kubectl -n vault exec vault-0 -- rm -f /vault/data/_dr-raft.snap
-
-          # (3) Talos etcd snapshot.
-          talosctl -n "$(cat "$RUNNER_TEMP/cp_ip")" etcd snapshot "$WORK/talos-etcd.snap"
-
-          # restic -> R2 (encrypted at rest). Init once; then back up each artifact + prune.
-          restic cat config >/dev/null 2>&1 || restic init
-          restic backup --tag dr --tag sealed-secrets-key "$WORK/sealed-secrets-key.yaml"
-          restic backup --tag dr --tag vault-raft          "$WORK/vault-raft.snap"
-          restic backup --tag dr --tag talos-etcd          "$WORK/talos-etcd.snap"
-          restic forget --tag dr --keep-daily 7 --keep-weekly 4 --prune
-          restic snapshots --tag dr
-
-      - name: Always remove sensitive files from the runner
-        if: always()
-        # Job-level EXIT-trap equivalent: the inline `trap` above only covers the
-        # artifacts step's shell, but kubeconfig/talosconfig/cp_ip are written in
-        # an earlier step. `if: always()` guarantees every sensitive file is gone
-        # on success, failure, or cancellation — nothing lingers on the
-        # self-hosted runner.
-        run: |
-          set +e
-          for f in "$RUNNER_TEMP/kubeconfig" "$RUNNER_TEMP/talosconfig" "$RUNNER_TEMP/cp_ip"; do
-            [ -e "$f" ] && { shred -fu "$f" 2>/dev/null || rm -f "$f"; }
-          done
-          rm -rf "$RUNNER_TEMP/dr"
-          echo "sensitive files removed from the runner"
+        run: uv run --no-sync --package homelab-backup homelab-backup cluster

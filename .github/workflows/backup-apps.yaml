@@ -5,8 +5,13 @@ name: backup-apps
 # Primary target: zigbee2mqtt data (database.db, coordinator_backup.json,
 # configuration.yaml network_key) so a rebuild does NOT require re-pairing every
 # Zigbee device. Also mosquitto persistence. Streamed pod->restic (no plaintext
-# on the runner disk). Extensible: add more `kubectl exec ... | restic backup`
-# lines for other app PVCs. See docs/disaster-recovery.md.
+# on the runner disk). See docs/disaster-recovery.md.
+#
+# The logic lives in hack/backup (Python, `homelab-backup apps`). It logs in to Vault
+# with this job's OIDC token, reads only restic + R2 + the cluster CA, and asks Vault's
+# Kubernetes secrets engine for a throw-away ServiceAccount allowed to `exec` in the
+# zigbee2mqtt namespace only. The Vault token is revoked at the end (Vault deletes the
+# ServiceAccount) and every file is shredded — no admin kubeconfig, no tofu state.
 
 on:
   schedule:
@@ -18,12 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tofu-prod
+  group: backup-apps
   cancel-in-progress: false
-
-env:
-  TF_IN_AUTOMATION: "true"
-  TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
 
 jobs:
   backup:
@@ -44,85 +45,13 @@ jobs:
         with:
           cache: false
 
-      - name: Fetch secrets from Vault
-        id: secrets
-        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          url: http://vault.lan
-          method: jwt
-          path: github-actions
-          role: house-operator # KV read only; no snapshot token needed
-          jwtGithubAudience: https://github.com/House-Operator
-          exportEnv: false
-          secrets: |
-            house-operator/data/proxmox/hp provider_api_token | PROXMOX_API_TOKEN ;
-            house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE ;
-            house-operator/data/restic password | RESTIC_PASSWORD ;
-            house-operator/data/r2 s3_api | R2_S3_API ;
-            house-operator/data/r2 bucket | R2_BUCKET ;
-            house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
-            house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY
+          enable-cache: false # like mise: no cross-run cache to poison
 
-      - name: Restore state from R2 if local copy missing
-        env:
-          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
-        run: |
-          set -euo pipefail
-          if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
-            mkdir -p "${TF_STATE_DIR}"
-            rclone copyto --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate" "${TF_STATE_DIR}/prod.tfstate"
-          fi
-
-      - name: Fetch kubeconfig from tofu state
-        working-directory: tofu/clusters/prod
-        env:
-          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
-          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
-        run: |
-          set -o pipefail
-          umask 077
-          tofu init -input=false -backend-config="path=${TF_STATE_DIR}/prod.tfstate" \
-            2>&1 | sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g'
-          tofu output -raw kubeconfig > "$RUNNER_TEMP/kubeconfig"
-          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - name: Sync the backup tool (uv.lock, hash-verified)
+        run: uv sync --locked --no-dev --package homelab-backup
 
       - name: Back up app data to R2 (restic, streamed)
-        env:
-          RESTIC_REPOSITORY: s3:${{ steps.secrets.outputs.R2_S3_API }}/${{ steps.secrets.outputs.R2_BUCKET }}/restic-apps
-          RESTIC_PASSWORD: ${{ steps.secrets.outputs.RESTIC_PASSWORD }}
-          AWS_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-        run: |
-          exec > >(sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g') 2>&1
-          set -euo pipefail
-          restic cat config >/dev/null 2>&1 || restic init
-
-          # zigbee2mqtt /app/data — the no-re-pair state (streamed pod -> restic, no disk).
-          kubectl -n zigbee2mqtt exec deploy/zigbee2mqtt -c zigbee2mqtt -- tar cf - -C /app/data . \
-            | restic backup --stdin --stdin-filename zigbee2mqtt-data.tar --tag app --tag zigbee2mqtt
-
-          # mosquitto /mosquitto/data — persistence/retained messages (low value, tiny).
-          kubectl -n zigbee2mqtt exec deploy/mosquitto -c mosquitto -- tar cf - -C /mosquitto/data . \
-            | restic backup --stdin --stdin-filename mosquitto-data.tar --tag app --tag mosquitto
-
-          restic forget --tag app --keep-daily 7 --keep-weekly 4 --prune
-          restic snapshots --tag app
-
-      - name: Always remove sensitive files from the runner
-        if: always()
-        # Job-level EXIT-trap equivalent: a shell `trap` only spans its own
-        # step's shell, but the kubeconfig is written in one step and consumed in
-        # the next — so cleanup must run after all steps. `if: always()` fires on
-        # success, failure, and cancellation, so cluster creds never linger on
-        # the self-hosted runner.
-        run: |
-          set +e
-          [ -e "$RUNNER_TEMP/kubeconfig" ] && { shred -fu "$RUNNER_TEMP/kubeconfig" 2>/dev/null || rm -f "$RUNNER_TEMP/kubeconfig"; }
-          echo "sensitive files removed from the runner"
+        run: uv run --no-sync --package homelab-backup homelab-backup apps

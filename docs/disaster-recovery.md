@@ -20,6 +20,8 @@ both encrypting to the Cloudflare R2 bucket `house-operator` with **restic**
 | `.github/workflows/backup-cluster.yaml` | `restic-cluster` | Sealed Secrets controller **private key**; **Vault raft snapshot**; **Talos etcd snapshot** |
 | `.github/workflows/backup-apps.yaml` | `restic-apps` | **zigbee2mqtt** `/app/data` (no-re-pair state); **mosquitto** `/mosquitto/data` |
 
+Both workflows are thin wrappers around the Python tool `hack/backup` (`homelab-backup apps|cluster`, see its README): no admin kubeconfig or tofu state is involved — Vault mints a job-scoped, revocable ServiceAccount, the Vault snapshot goes over Vault's HTTP API and the etcd snapshot uses a Talos client cert limited to `os:etcd:backup`. After a Vault restore the `configure-auth` hook re-creates the engine and roles.
+
 No large/regenerable data is backed up (see the loss table).
 
 ## Data-loss analysis — what survives a scratch install

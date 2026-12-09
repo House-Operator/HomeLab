@@ -1,0 +1,23 @@
+[project]
+name = "homelab-backup"
+version = "0.1.0"
+description = "Nightly HomeLab backups to R2 with job-scoped, revocable Vault-minted credentials."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "homelab-bootstrap",
+]
+
+[project.scripts]
+homelab-backup = "homelab_backup.cli:main"
+
+[tool.uv.sources]
+homelab-bootstrap = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "homelab_backup"
+module-root = "src"
