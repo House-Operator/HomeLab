@@ -47,6 +47,7 @@ def test_run_without_a_terminal_fails_cleanly(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(cli, "is_interactive", lambda: False)
+    monkeypatch.setattr(cli.prereqs, "ensure", lambda *_a, **_k: None)  # host-independent
     encrypted = tmp_path / "in.gpg"
     encrypted.write_bytes(b"x")
     code = cli.main(["run", str(encrypted), "--plan", "--workdir", str(tmp_path / "w")])

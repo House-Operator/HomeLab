@@ -19,7 +19,7 @@ from typing import cast
 
 from ruamel.yaml import YAML
 
-from homelab_bootstrap import gpg, inputs, phases, ssh
+from homelab_bootstrap import gpg, inputs, phases, prereqs, ssh
 from homelab_bootstrap.console import ask, ask_hidden, configure_logging, is_interactive, log
 from homelab_bootstrap.context import Context
 from homelab_bootstrap.errors import BootstrapError, ConfigurationError
@@ -84,12 +84,13 @@ def find_repo(explicit: Path | None) -> Path:
 @contextmanager
 def session(args: argparse.Namespace) -> Generator[tuple[Context, phases.Pipeline]]:
     runner = Runner(clean_environment(), plan_only=args.plan)
+    guide = Guide(interactive=is_interactive(), plan_only=args.plan)
+    prereqs.ensure(runner, guide)  # before the passphrase prompt: gpg itself may be missing
     parsed = read_inputs(Path(args.input), runner)
     REDACTOR.register(*parsed.secret_values())
     repo = find_repo(Path(args.repo) if args.repo else None)
     workdir = ensure_workdir(Path(args.workdir))
     names = phases.select(args.phase or [])
-    guide = Guide(interactive=is_interactive(), plan_only=args.plan)
     with locked(workdir):
         try:
             if set(names) <= phases.OFFLINE_PHASES:
@@ -125,15 +126,9 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_validate(args: argparse.Namespace) -> int:
     runner = Runner(clean_environment())
+    prereqs.ensure(runner, Guide(interactive=is_interactive()))
     parsed = read_inputs(Path(args.input), runner)
     REDACTOR.register(*parsed.secret_values())
-    missing = [
-        t
-        for t in ("gpg", "ssh", "tofu", "kubectl", "helm", "restic", "rclone")
-        if not runner.which(t)
-    ]
-    if missing:
-        raise ConfigurationError(f"missing tools: {', '.join(missing)}")
     log.info("input file is valid")
     return 0
 

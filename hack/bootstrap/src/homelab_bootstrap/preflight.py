@@ -5,23 +5,18 @@ from __future__ import annotations
 import socket
 from pathlib import Path
 
-from homelab_bootstrap import r2
+from homelab_bootstrap import prereqs, r2
 from homelab_bootstrap.console import log
 from homelab_bootstrap.errors import BootstrapError, ConfigurationError
 from homelab_bootstrap.github import GitHubClient
 from homelab_bootstrap.inputs import Inputs
 from homelab_bootstrap.proc import Runner
 
-REQUIRED_TOOLS = (
-    "gpg", "ssh", "ssh-keyscan", "ssh-keygen", "ssh-agent", "ssh-add", "openssl",
-    "tofu", "kubectl", "helm", "restic", "rclone",
-)  # fmt: skip
-HINT = "install the tools pinned in .mise.toml (`mise install`) plus gpg, openssh, openssl"
 PROXMOX_PORTS = (22, 8006)
 
 
 def check_tools(runner: Runner) -> list[str]:
-    return [tool for tool in REQUIRED_TOOLS if runner.which(tool) is None]
+    return prereqs.missing_tools(runner)
 
 
 def reachable(host: str, port: int, timeout: float = 5.0) -> bool:
@@ -45,7 +40,7 @@ def preflight(runner: Runner, inputs: Inputs, repo: Path, github: GitHubClient) 
     problems: list[str] = []
     missing = check_tools(runner)
     if missing:
-        problems.append(f"missing tools: {', '.join(missing)} — {HINT}")
+        problems.append(prereqs.explain(missing))
     if not (repo / "tofu/clusters/prod").is_dir():
         problems.append(f"{repo} is not a HomeLab checkout (tofu/clusters/prod not found)")
     problems.extend(
