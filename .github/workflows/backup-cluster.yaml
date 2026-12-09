@@ -9,13 +9,12 @@ name: backup-cluster
 # App DATA (zigbee2mqtt/mosquitto) is a SEPARATE job: backup-apps.yaml.
 # See docs/disaster-recovery.md.
 #
-# The logic lives in hack/backup (Python, `homelab-backup cluster`). Credentials, all
-# job-scoped: the Vault raft snapshot is fetched over Vault's HTTP API; the sealed-secrets
-# key is read with a throw-away ServiceAccount minted by Vault's Kubernetes secrets engine
-# (get/list secrets in kube-system only); the etcd snapshot uses a Talos client cert that
-# has ONLY the os:etcd:backup role (KV house-operator/talos-backup). No admin kubeconfig,
-# no admin talosconfig, no tofu state. The Vault token is revoked at the end (Vault deletes
-# the ServiceAccount) and every file is shredded.
+# The logic lives in hack/backup (Python, `homelab-backup cluster`). No Kubernetes credential,
+# no admin talosconfig, no tofu state: the sealed-secrets keys come from Vault KV (copied there
+# by the secrets-to-vault job; controller key renewal is off), the Vault raft snapshot over
+# Vault's HTTP API, and the etcd snapshot with a Talos client cert that has ONLY the
+# os:etcd:backup role (KV house-operator/talos-backup). The Vault token is revoked at the end
+# and every file is shredded.
 
 on:
   schedule:

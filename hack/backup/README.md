@@ -5,7 +5,7 @@ The nightly backups, run by `backup-apps.yaml` / `backup-cluster.yaml` on the se
 ```sh
 uv sync --locked --no-dev --package homelab-backup
 uv run --no-sync --package homelab-backup homelab-backup apps      # zigbee2mqtt (API) -> restic-apps
-uv run --no-sync --package homelab-backup homelab-backup cluster   # sealed-secrets key, Vault raft, Talos etcd -> restic-cluster
+uv run --no-sync --package homelab-backup homelab-backup cluster   # sealed-secrets key (from Vault KV), Vault raft, Talos etcd -> restic-cluster
 ```
 
 Both need a GitHub Actions job with `id-token: write`; they cannot be run from a laptop (by design:
@@ -16,19 +16,18 @@ the Vault roles are bound to the workflow file on `main`).
 1. Logs in to Vault (`http://vault.lan`) with the job's OIDC token (no `vault-action`, so nothing
    passes through step outputs or `GITHUB_ENV`).
 2. Reads only what the job needs from KV `house-operator/`: `r2` and `restic`; for `cluster` also
-   `k8s-api` (public cluster CA) and `talos-backup`.
+   `talos-backup` and the `k8s-secrets/kube-system/sealed-secrets-key*` entries (the Vault policy allows
+   exactly that prefix, not the other secrets copied from kube-system).
 3. `apps` (no Kubernetes access): connects to Zigbee2MQTT's frontend websocket (`ws://zigbee2mqtt.lan/api`),
    sends `bridge/request/backup` and gets a base64 zip of the data folder (it first forces a fresh coordinator
    backup). The zip is validated (must contain `database.db`) and streamed into `restic backup --stdin`
    as `zigbee2mqtt-backup.zip` (tags `app,zigbee2mqtt`). Mosquitto is not backed up: it has no backup API and
    holds only retained messages that its clients republish.
-4. `cluster`: asks Vault's **Kubernetes secrets engine** for a throw-away ServiceAccount (`backup-cluster`:
-   `get/list secrets` in `kube-system`; Vault creates the account + RoleBinding per job) and writes a 0600
-   kubeconfig to export the sealed-secrets key; fetches the Vault raft snapshot over
+4. `cluster` (no Kubernetes access either): rebuilds the sealed-secrets key Secrets (`tls.crt`/`tls.key`, plain
+   or base64 in KV) as the Secret List the restore side applies; fetches the Vault raft snapshot over
    `GET /v1/sys/storage/raft/snapshot`; takes the Talos etcd snapshot with a client cert that has only the
    `os:etcd:backup` role. Tags `dr,sealed-secrets-key|vault-raft|talos-etcd`.
-5. On success, error, SIGTERM or SIGINT: **revokes the Vault token** (Vault then deletes the
-   ServiceAccount, so the Kubernetes token stops working at once) and shreds the 0700 work directory.
+5. On success, error, SIGTERM or SIGINT: **revokes the Vault token** and shreds the 0700 work directory.
 
 The restic repositories and tags are unchanged. The restore side (`homelab-bootstrap`'s `appdata` phase)
 turns the Zigbee2MQTT zip into a tar for the data volume and skips `configuration.yaml`, `secret.yaml`
@@ -47,12 +46,15 @@ tracebacks; core dumps off; umask 077.
 
 ## One-time setup
 
-The etcd role cert is created by hand (it needs your admin talosconfig):
-
 ```sh
+# the etcd role cert (needs your admin talosconfig); rotate yearly
 talosctl config new --roles os:etcd:backup --crt-ttl 8760h talos-backup.yaml
 vault kv put house-operator/talos-backup talosconfig=@talos-backup.yaml
-shred -u talos-backup.yaml     # rotate yearly
+shred -u talos-backup.yaml
 ```
-The Vault engine, roles and RBAC are declarative (`k8s/apps/security/vault/manifests/configure-auth.yaml`,
-`.../backup-cluster.rbac.yaml`, `k8s/apps/home/zigbee2mqtt/manifests/backup-apps.rbac.yaml`).
+
+The sealed-secrets keys must be in KV (`house-operator/k8s-secrets/kube-system/sealed-secrets-key*`) and
+the controller's key renewal is **off** (`keyrenewperiod: "0"` in
+`k8s/infra/controllers/sealed-secrets/values.yaml`), otherwise a rotated key would not be in the copy.
+To rotate on purpose: rotate, re-seal what is needed, copy the new key into KV again.
+The Vault roles are declarative (`k8s/apps/security/vault/manifests/configure-auth.yaml`).

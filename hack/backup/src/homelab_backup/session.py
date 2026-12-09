@@ -1,9 +1,8 @@
 """One job's worth of credentials: logged in on entry, revoked and shredded on exit.
 
-Everything the job writes (kubeconfig, talosconfig, snapshots) lives in a private 0700
+Everything the job writes (talosconfig, snapshots, the key export) lives in a private 0700
 directory below RUNNER_TEMP. On success, on any error and on SIGTERM/SIGINT the files are
-shredded and the Vault token is revoked, which makes Vault delete the throw-away
-ServiceAccount that backs the minted kubeconfig, so the Kubernetes token stops working at once.
+shredded and the Vault token is revoked.
 """
 
 from __future__ import annotations

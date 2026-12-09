@@ -1,36 +1,74 @@
-"""backup-cluster: sealed-secrets key, Vault raft snapshot, Talos etcd snapshot -> restic."""
+"""backup-cluster: sealed-secrets key, Vault raft snapshot, Talos etcd snapshot -> restic.
+
+No Kubernetes credential is involved: the sealed-secrets private keys are read from Vault KV
+(copied there by the secrets-to-vault job), the Vault snapshot comes over Vault's HTTP API and
+the etcd snapshot over the Talos API with a client cert that has only the os:etcd:backup role.
+"""
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
-from typing import cast
 
-from homelab_backup import config, kubeconfig, restic
+from homelab_backup import config, restic
 from homelab_backup.session import Session
 from homelab_bootstrap.console import log
 from homelab_bootstrap.errors import BootstrapError
-from homelab_bootstrap.redact import REDACTOR
 from homelab_bootstrap.state import write_atomic
 
-KEY_LABEL = "sealedsecrets.bitnami.com/sealed-secrets-key"
-VOLATILE = (
-    "resourceVersion", "uid", "creationTimestamp", "managedFields", "ownerReferences", "generation",
-)  # fmt: skip
+CERT_MARK = "-----BEGIN CERTIFICATE-----"
+KEY_MARK = "PRIVATE KEY-----"
 
 
-def sanitise_keys(raw: str) -> str:
-    """Strip server-managed fields so the keys re-apply cleanly on a fresh cluster."""
-    document = cast(dict[str, object], json.loads(raw))
-    items = cast(list[dict[str, object]], document.get("items") or [])
-    if not items:
-        raise BootstrapError("no sealed-secrets key found in kube-system")
-    for item in items:
-        metadata = cast(dict[str, object], item.get("metadata") or {})
-        for name in VOLATILE:
-            metadata.pop(name, None)
-        REDACTOR.register(
-            *(str(v) for v in cast(dict[str, object], item.get("data") or {}).values())
+def _pem(value: str, marker: str, what: str, name: str) -> str:
+    """PEM text, whether KV holds it as is or base64-encoded (never echoes the value)."""
+    if marker in value:
+        return value
+    try:
+        decoded = base64.b64decode(value, validate=True).decode()
+    except (binascii.Error, UnicodeDecodeError):
+        decoded = ""
+    if marker not in decoded:
+        raise BootstrapError(f"{config.SEALED_KEYS_DIR}/{name}: {what} is not PEM")
+    return decoded
+
+
+def sealed_secrets_export(session: Session) -> str:
+    """Every sealed-secrets key as a Secret List, in the format the restore side applies."""
+    vault = session.vault
+    names = sorted(
+        name
+        for name in vault.list_kv(config.KV_MOUNT, config.SEALED_KEYS_DIR)
+        if name.startswith(config.SEALED_KEY_PREFIX) and not name.endswith("/")
+    )
+    if not names:
+        raise BootstrapError(f"no {config.SEALED_KEY_PREFIX}* in KV {config.SEALED_KEYS_DIR}")
+    items: list[dict[str, object]] = []
+    for name in names:
+        fields = vault.read_kv(config.KV_MOUNT, f"{config.SEALED_KEYS_DIR}/{name}")
+        if "tls.crt" not in fields or "tls.key" not in fields:
+            raise BootstrapError(f"{config.SEALED_KEYS_DIR}/{name} lacks tls.crt or tls.key")
+        crt = _pem(fields["tls.crt"], CERT_MARK, "tls.crt", name)
+        key = _pem(fields["tls.key"], KEY_MARK, "tls.key", name)
+        items.append(
+            {
+                "apiVersion": "v1",
+                "kind": "Secret",
+                "type": "kubernetes.io/tls",
+                "metadata": {
+                    "name": name,
+                    "namespace": "kube-system",
+                    "labels": {config.SEALED_KEY_LABEL: "active"},
+                },
+                "data": {
+                    "tls.crt": base64.b64encode(crt.encode()).decode(),
+                    "tls.key": base64.b64encode(key.encode()).decode(),
+                },
+            }
         )
+    log.info("exported %d sealed-secrets key(s) from Vault KV", len(items))
+    document = {"apiVersion": "v1", "kind": "List", "items": items}
     return json.dumps(document, indent=2) + "\n"  # JSON is YAML; kubectl apply reads either
 
 
@@ -38,16 +76,10 @@ def backup_cluster(session: Session) -> None:
     runner = session.runner
     env = restic.environment(session, config.REPO_CLUSTER)
     talosconfig = session.vault.read_kv(config.KV_MOUNT, "talos-backup")["talosconfig"]
-    kube = kubeconfig.mint(session, config.K8S_ROLE_CLUSTER, "kube-system")
     work = session.workdir / "dr"
     work.mkdir(mode=0o700)
 
-    log.info("exporting the sealed-secrets key")
-    listing = runner.run(
-        "kubectl", "get", "secret", "-n", "kube-system", "-l", KEY_LABEL, "-o", "json", env=kube
-    ).stdout
-    keys = work / "sealed-secrets-key.yaml"
-    write_atomic(keys, sanitise_keys(listing))
+    write_atomic(work / "sealed-secrets-key.yaml", sealed_secrets_export(session))
 
     log.info("taking the Vault raft snapshot")
     size = session.vault.raft_snapshot(work / "vault-raft.snap")

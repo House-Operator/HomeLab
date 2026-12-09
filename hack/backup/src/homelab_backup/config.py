@@ -20,27 +20,28 @@ REPO_CLUSTER = "restic-cluster"
 REPO_APPS = "restic-apps"
 
 ROLE_APPS = "house-operator-backup-apps"
-ROLE_CLUSTER = "house-operator-backup"
-K8S_ROLE_APPS = "backup-apps"
-K8S_ROLE_CLUSTER = "backup-cluster"
+ROLE_CLUSTER = "house-operator-backup-cluster"
 
-_ENDPOINT = re.compile(r'^\s*endpoint\s*=\s*"(https://[^"]+)"', re.MULTILINE)
+# The sealed-secrets controller's private keys, copied into KV by the secrets-to-vault job.
+SEALED_KEYS_DIR = "k8s-secrets/kube-system"
+SEALED_KEY_PREFIX = "sealed-secrets-key"
+SEALED_KEY_LABEL = "sealedsecrets.bitnami.com/sealed-secrets-key"
+
 _VIP = re.compile(r'^\s*vip\s*=\s*"([^"]+)"', re.MULTILINE)
 
 
 @dataclass(frozen=True)
 class Cluster:
-    endpoint: str  # https://<vip>:6443
-    vip: str
+    vip: str  # the control-plane VIP: Talos API endpoint for the etcd snapshot
 
 
 def read_cluster(repo: Path) -> Cluster:
-    """The API endpoint and VIP, from the same tfvars file that builds the cluster."""
+    """The control-plane VIP, from the same tfvars file that builds the cluster."""
     try:
         text = (repo / TFVARS).read_text()
     except OSError as error:
         raise ConfigurationError(f"cannot read {TFVARS}: {error.strerror}") from None
-    endpoint, vip = _ENDPOINT.search(text), _VIP.search(text)
-    if endpoint is None or vip is None:
-        raise ConfigurationError(f"{TFVARS} has no cluster endpoint/vip")
-    return Cluster(endpoint=endpoint.group(1), vip=vip.group(1))
+    vip = _VIP.search(text)
+    if vip is None:
+        raise ConfigurationError(f"{TFVARS} has no cluster vip")
+    return Cluster(vip=vip.group(1))

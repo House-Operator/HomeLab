@@ -62,12 +62,6 @@ def _json(status: int, body: bytes, what: str) -> dict[str, object]:
     return parsed
 
 
-@dataclass(frozen=True)
-class Lease:
-    token: str
-    lease_id: str
-
-
 @dataclass
 class VaultClient:
     addr: str
@@ -106,23 +100,12 @@ class VaultClient:
         REDACTOR.register(*fields.values())
         return fields
 
-    def kubernetes_credentials(self, role: str, namespace: str) -> Lease:
-        """A throw-away ServiceAccount token; Vault deletes the account when the lease ends."""
-        status, body = self._call(
-            "POST", f"kubernetes/creds/{role}", {"kubernetes_namespace": namespace}
-        )
-        parsed = _json(status, body, f"Vault kubernetes/creds/{role}")
-        data = parsed.get("data")
-        token = (
-            cast(dict[str, object], data).get("service_account_token")
-            if isinstance(data, dict)
-            else None
-        )
-        lease = parsed.get("lease_id")
-        if not isinstance(token, str) or not isinstance(lease, str):
-            raise BootstrapError(f"Vault kubernetes/creds/{role} returned no token")
-        REDACTOR.register(token)
-        return Lease(token=token, lease_id=lease)
+    def list_kv(self, mount: str, path: str) -> list[str]:
+        """Names directly below a KV v2 directory (sub-directories end in '/')."""
+        status, body = self._call("GET", f"{mount}/metadata/{path}?list=true")
+        data = _json(status, body, f"Vault list {mount}/{path}").get("data")
+        keys = cast(dict[str, object], data).get("keys") if isinstance(data, dict) else None
+        return [str(k) for k in cast(list[object], keys)] if isinstance(keys, list) else []
 
     def raft_snapshot(self, destination: Path) -> int:
         status, body = self._call("GET", "sys/storage/raft/snapshot")

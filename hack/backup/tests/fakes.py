@@ -1,11 +1,11 @@
 # pyright: basic
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
 from urllib.request import Request
 
 import pytest
@@ -25,7 +25,6 @@ SECRETS = {
     "talos_key": "TALOSFIXTUREKEYMATERIAL",
     "sealed_key_data": "c2VhbGVkLWZpeHR1cmUta2V5LWRhdGE=",
 }
-CA_PEM = "-----BEGIN CERTIFICATE-----\nZml4dHVyZS1jYQ==\n-----END CERTIFICATE-----"
 TFVARS = 'cluster = {\n  vip      = "10.10.4.16"\n  endpoint = "https://10.10.4.16:6443"\n}\n'
 KV = {
     "r2": {
@@ -35,29 +34,21 @@ KV = {
         "secret_access_key": SECRETS["r2_secret"],
     },
     "restic": {"password": SECRETS["restic_password"]},
-    "k8s-api": {"ca_pem": CA_PEM},
     "talos-backup": {
         "talosconfig": f"context: x\ncontexts:\n  x:\n    key: {SECRETS['talos_key']}\n"
     },
 }
-SEALED_LIST = {
-    "apiVersion": "v1",
-    "kind": "List",
-    "items": [
-        {
-            "metadata": {
-                "name": "sealed-secrets-keyabc",
-                "namespace": "kube-system",
-                "resourceVersion": "42",
-                "uid": "u-1",
-                "creationTimestamp": "2026-01-01T00:00:00Z",
-                "managedFields": [{"manager": "x"}],
-                "labels": {"sealedsecrets.bitnami.com/sealed-secrets-key": "active"},
-            },
-            "data": {"tls.crt": SECRETS["sealed_key_data"], "tls.key": SECRETS["sealed_key_data"]},
-            "type": "kubernetes.io/tls",
-        }
-    ],
+BEGIN, END = "-----BEGIN ", "-----END "  # PEMs are assembled at runtime (secret scanners)
+SEALED_CRT = f"{BEGIN}CERTIFICATE-----\nZml4dHVyZS1jZXJ0\n{END}CERTIFICATE-----"
+SEALED_KEY = f"{BEGIN}PRIVATE KEY-----\n{SECRETS['sealed_key_data']}\n{END}PRIVATE KEY-----"
+SEALED_KV = {
+    "sealed-secrets-keyabc": {"tls.crt": SEALED_CRT, "tls.key": SEALED_KEY},
+    # stored base64-encoded: must be accepted too
+    "sealed-secrets-keyxyz": {
+        "tls.crt": base64.b64encode(SEALED_CRT.encode()).decode(),
+        "tls.key": base64.b64encode(SEALED_KEY.encode()).decode(),
+    },
+    "grafana-admin": {"password": "must-never-be-read"},
 }
 
 
@@ -69,7 +60,7 @@ class FakeVault:
     revoked: bool = False
     login_status: int = 200
     revoke_status: int = 204
-    minted: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    no_sealed_keys: bool = False
     tokens_seen: list[str] = field(default_factory=list[str])
 
     def __call__(self, request: Request) -> tuple[int, bytes]:
@@ -84,18 +75,15 @@ class FakeVault:
             if self.login_status != 200:
                 return self.login_status, json.dumps({"errors": ["permission denied"]}).encode()
             return 200, json.dumps({"auth": {"client_token": SECRETS["vault_token"]}}).encode()
+        if path.startswith("v1/house-operator/metadata/k8s-secrets/kube-system"):
+            keys = [] if self.no_sealed_keys else list(SEALED_KV)
+            return 200, json.dumps({"data": {"keys": keys}}).encode()
+        if path.startswith("v1/house-operator/data/k8s-secrets/kube-system/"):
+            name = path.rsplit("/", 1)[1]
+            return 200, json.dumps({"data": {"data": SEALED_KV[name]}}).encode()
         if path.startswith("v1/house-operator/data/"):
             name = path.rsplit("/", 1)[1]
             return 200, json.dumps({"data": {"data": KV[name]}}).encode()
-        if path.startswith("v1/kubernetes/creds/"):
-            body = json.loads(cast(bytes, request.data) or b"{}")
-            self.minted.append((path.rsplit("/", 1)[1], body["kubernetes_namespace"]))
-            return 200, json.dumps(
-                {
-                    "lease_id": "kubernetes/creds/x/abc",
-                    "data": {"service_account_token": SECRETS["k8s_token"]},
-                }
-            ).encode()
         if path == "v1/sys/storage/raft/snapshot":
             return 200, b"\x1f\x8bFAKE-RAFT-SNAPSHOT"
         if path == "v1/auth/token/revoke-self":
@@ -162,8 +150,6 @@ class FakeRunner(Runner):
                 for ids in self.snapshots.values():
                     if args[1] in ids:
                         ids.remove(args[1])
-        elif tool == "kubectl" and "get" in args:
-            return Result(0, json.dumps(SEALED_LIST), "")
         elif tool == "talosctl":
             Path(args[-1]).write_bytes(b"FAKE-ETCD-SNAPSHOT")
         return Result(0, "", "")

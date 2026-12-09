@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from fakes import (  # noqa: F401 - fixtures are imported so pytest finds them
-    CA_PEM,
+    SEALED_KEY,
     SECRETS,
     FakeRunner,
     FakeSocket,
@@ -21,7 +21,7 @@ from fakes import (  # noqa: F401 - fixtures are imported so pytest finds them
     make_zip,
     repo,
 )
-from homelab_backup import apps, cli, cluster, config, kubeconfig
+from homelab_backup import apps, cli, cluster, config
 from homelab_backup.session import _terminate, open_session
 from homelab_backup.vault import VaultClient, github_oidc_token
 from homelab_bootstrap.console import configure_logging
@@ -56,9 +56,8 @@ def test_apps_needs_no_kubernetes_access(env, repo):
     vault, runner, socket = FakeVault(), FakeRunner(environ={}), FakeSocket()
     with session_for(config.ROLE_APPS, env, repo, vault, runner) as session:
         apps.backup_apps(session, open_socket=socket.opener())
-    assert vault.minted == []
     assert not any(c.tool == "kubectl" for c in runner.calls)
-    assert not [p for p in (vault.requests) if "kubernetes/creds" in p[1]]
+    assert not [p for p in vault.requests if "kubernetes/" in p[1]]
 
 
 def test_apps_credentials_reach_restic_only_through_env(env, repo):
@@ -94,19 +93,15 @@ def test_apps_never_writes_a_bad_backup(env, repo, socket, message):
     assert vault.revoked and not workdirs(env)
 
 
-def test_cluster_kubeconfig_is_scoped_0600_and_gone_afterwards(env, repo):
+def test_cluster_needs_no_kubernetes_credential(env, repo):
     vault, runner = FakeVault(), FakeRunner(environ={})
-    seen = {}
+    modes = {}
     with session_for(config.ROLE_CLUSTER, env, repo, vault, runner) as session:
         cluster.backup_cluster(session)
-        path = session.workdir / "kubeconfig"
-        seen["mode"] = stat.S_IMODE(path.stat().st_mode)
-        seen["body"] = json.loads(path.read_text())
-    assert seen["mode"] == 0o600
-    body = seen["body"]
-    assert body["clusters"][0]["cluster"]["server"] == "https://10.10.4.16:6443"
-    assert body["users"][0]["user"]["token"] == SECRETS["k8s_token"]
-    assert body["contexts"][0]["context"]["namespace"] == "kube-system"
+        modes["talosconfig"] = stat.S_IMODE((session.workdir / "talosconfig").stat().st_mode)
+    assert not any(c.tool == "kubectl" for c in runner.calls)
+    assert not [p for p in vault.requests if "kubernetes/" in p[1]]
+    assert modes["talosconfig"] == 0o600
     assert not workdirs(env)  # the whole session directory is shredded
 
 
@@ -115,7 +110,6 @@ def test_cluster_backs_up_three_artifacts_with_the_old_tags_and_names(env, repo)
     with session_for(config.ROLE_CLUSTER, env, repo, vault, runner) as session:
         cluster.backup_cluster(session)
 
-    assert vault.minted == [("backup-cluster", "kube-system")]
     backups = {Path(a[-1]).name: (a, data) for a, data in runner.backed_up}
     assert set(backups) == {"sealed-secrets-key.yaml", "vault-raft.snap", "talos-etcd.snap"}
     for name, tag in (
@@ -133,22 +127,45 @@ def test_cluster_backs_up_three_artifacts_with_the_old_tags_and_names(env, repo)
     assert_no_secret_in_argv(runner)
 
 
-def test_sealed_key_export_is_sanitised_but_keeps_the_key(env, repo):
+def test_sealed_key_export_holds_every_key_and_reads_nothing_else(env, repo):
+    import base64
+
     vault, runner = FakeVault(), FakeRunner(environ={})
     with session_for(config.ROLE_CLUSTER, env, repo, vault, runner) as session:
         cluster.backup_cluster(session)
-    exported = dict((Path(a[-1]).name, d) for a, d in runner.backed_up)[
-        "sealed-secrets-key.yaml"
-    ].decode()
-    for volatile in ("resourceVersion", "uid", "creationTimestamp", "managedFields"):
-        assert volatile not in exported
-    assert SECRETS["sealed_key_data"] in exported  # the point of the backup
-    assert "sealed-secrets-keyabc" in exported
+    exported = json.loads(
+        dict((Path(a[-1]).name, d) for a, d in runner.backed_up)["sealed-secrets-key.yaml"]
+    )
+    assert exported["kind"] == "List"
+    assert [i["metadata"]["name"] for i in exported["items"]] == [
+        "sealed-secrets-keyabc",
+        "sealed-secrets-keyxyz",
+    ]
+    for item in exported["items"]:  # plain and base64-encoded KV values both end up as PEM
+        assert base64.b64decode(item["data"]["tls.key"]).decode() == SEALED_KEY
+        assert item["metadata"]["namespace"] == "kube-system"
+        assert item["metadata"]["labels"] == {
+            "sealedsecrets.bitnami.com/sealed-secrets-key": "active"
+        }
+    assert not [p for p in vault.requests if "grafana-admin" in p[1]]  # policy-wise off limits
 
 
-def test_no_sealed_key_is_an_error(env, repo):
-    with pytest.raises(BootstrapError, match="no sealed-secrets key"):
-        cluster.sanitise_keys(json.dumps({"items": []}))
+def test_no_sealed_key_in_vault_is_an_error(env, repo):
+    vault, runner = FakeVault(no_sealed_keys=True), FakeRunner(environ={})
+    with (
+        pytest.raises(BootstrapError, match=r"no sealed-secrets-key\* in KV"),
+        session_for(config.ROLE_CLUSTER, env, repo, vault, runner) as session,
+    ):
+        cluster.backup_cluster(session)
+    assert runner.backed_up == []
+    assert vault.revoked and not workdirs(env)
+
+
+def test_non_pem_key_material_is_refused_without_echoing_it():
+    with pytest.raises(BootstrapError) as raised:
+        cluster._pem("do-not-print-this", cluster.KEY_MARK, "tls.key", "sealed-secrets-keyq")
+    assert "do-not-print-this" not in str(raised.value)
+    assert "sealed-secrets-keyq" in str(raised.value)
 
 
 def test_talosconfig_and_snapshots_exist_only_during_the_session(env, repo):
@@ -166,7 +183,7 @@ def test_token_is_revoked_and_files_shredded_on_error(env, repo):
         pytest.raises(RuntimeError),
         session_for(config.ROLE_APPS, env, repo, vault, runner) as session,
     ):
-        kubeconfig.mint(session, "backup-apps", "zigbee2mqtt")
+        (session.workdir / "talosconfig").write_text("secret material")
         raise RuntimeError("boom")
     assert vault.revoked
     assert not workdirs(env)
@@ -175,7 +192,7 @@ def test_token_is_revoked_and_files_shredded_on_error(env, repo):
 def test_revoke_failure_still_shreds(env, repo):
     vault, runner = FakeVault(revoke_status=500), FakeRunner(environ={})
     with session_for(config.ROLE_APPS, env, repo, vault, runner) as session:
-        kubeconfig.mint(session, "backup-apps", "zigbee2mqtt")
+        (session.workdir / "talosconfig").write_text("secret material")
     assert not vault.revoked
     assert not workdirs(env)
 
@@ -186,7 +203,7 @@ def test_sigterm_unwinds_through_cleanup(env, repo):
         pytest.raises(SystemExit) as raised,
         session_for(config.ROLE_APPS, env, repo, vault, runner) as session,
     ):
-        kubeconfig.mint(session, "backup-apps", "zigbee2mqtt")
+        (session.workdir / "talosconfig").write_text("secret material")
         os.kill(os.getpid(), signal.SIGTERM)
     assert raised.value.code == 128 + signal.SIGTERM
     assert vault.revoked and not workdirs(env)
@@ -226,21 +243,12 @@ def test_no_admin_kubeconfig_code_path():
         "talos_cluster.auto.tfvars", ""
     )
     assert "output -raw kubeconfig" not in sources
-
-
-def test_kubeconfig_render_embeds_ca_and_namespace():
-    rendered = json.loads(kubeconfig.render("https://h:6443", CA_PEM, "tok", "ns"))
-    import base64
-
-    assert (
-        base64.b64decode(rendered["clusters"][0]["cluster"]["certificate-authority-data"])
-        == CA_PEM.encode()
-    )
+    assert '"kubectl"' not in sources  # no Kubernetes credential anywhere in the tool
 
 
 def test_cluster_settings_come_from_the_tfvars(repo):
     cluster_cfg = config.read_cluster(repo)
-    assert (cluster_cfg.vip, cluster_cfg.endpoint) == ("10.10.4.16", "https://10.10.4.16:6443")
+    assert cluster_cfg.vip == "10.10.4.16"
     (repo / config.TFVARS).write_text("cluster = {}\n")
     with pytest.raises(ConfigurationError):
         config.read_cluster(repo)
