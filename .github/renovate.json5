@@ -141,6 +141,14 @@
   ],
 
   packageRules: [
+    // .python-version stays on 3.13: that is what ruff/pyright/requires-python target, and the
+    // pinned uv (required-version in pyproject.toml) can only download stable CPython up to
+    // 3.14, so a newer minor would not resolve on a clean runner. Raise this with the tooling.
+    {
+      matchManagers: ["pyenv"],
+      matchPackageNames: ["python"],
+      allowedVersions: "/^3\\.13\\./",
+    },
     // ONE PR PER UNIT: a unit's chart bump and all of its image bumps (application*.yaml,
     // values*.yaml, manifests*/) share one branch/PR, e.g. renovate/lpr-management.
     // The unit is the 4th path segment of k8s/<tier>/<category>/<unit>/… (fixed depth,
