@@ -11,18 +11,26 @@ module "talos" {
   oidc_ca_pem = ""
 }
 
-# Write the kubeconfig + talosconfig to local files for bootstrap/debugging.
-# Both are gitignored. In CI these are consumed from the module outputs directly.
-resource "local_sensitive_file" "kubeconfig" {
-  content         = module.talos.kubeconfig
-  filename        = "${path.module}/kubeconfig"
-  file_permission = "0600"
+# kubeconfig and talosconfig used to be written next to this file as local_sensitive_file
+# resources. Anything that runs from a clean checkout (CI, the bootstrap tool's private copy)
+# never has those files, so every plan said "2 to add" and every run looked like it had changes
+# to apply, while leaving credentials on the runner. They are read from the outputs instead:
+#   tofu output -raw kubeconfig   /   tofu output -raw talosconfig
+# `removed` makes tofu forget the two resources without touching any file an operator still has.
+removed {
+  from = local_sensitive_file.kubeconfig
+
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "local_sensitive_file" "talosconfig" {
-  content         = module.talos.talos_client_configuration
-  filename        = "${path.module}/talosconfig"
-  file_permission = "0600"
+removed {
+  from = local_sensitive_file.talosconfig
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 output "cluster_endpoint" {

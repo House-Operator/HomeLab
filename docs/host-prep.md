@@ -10,7 +10,7 @@ Verified complete: 2026-12-02. Host: `hp`, PVE 9.3.1, 64c / 62 GiB, ZFS `rpool`,
 ```sh
 pveum role add TofuProvisioner --privs "VM.Allocate,VM.Clone,VM.Config.CDROM,VM.Config.CPU,\
 VM.Config.Cloudinit,VM.Config.Disk,VM.Config.HWType,VM.Config.Memory,VM.Config.Network,\
-VM.Config.Options,VM.Audit,VM.Console,VM.Migrate,VM.PowerMgmt,Datastore.Allocate,\
+VM.Config.Options,VM.Audit,VM.GuestAgent.Audit,VM.Console,VM.Migrate,VM.PowerMgmt,Datastore.Allocate,\
 Datastore.AllocateSpace,Datastore.AllocateTemplate,Datastore.Audit,Pool.Allocate,Pool.Audit,\
 Sys.Audit,Sys.Console,Sys.Modify,SDN.Use,Mapping.Audit,Mapping.Use"
 pveum user add tofu@pve

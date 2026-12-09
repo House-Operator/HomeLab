@@ -29,11 +29,13 @@ the runner). Its id, installation id and private key live in the tool's encrypte
 The manual steps below are the reference the tool automates (and a fallback).
 
 ## Prerequisites
-- `tofu apply` completed; kubeconfig + talosconfig written under `tofu/clusters/prod/`.
+- `tofu apply` completed (the kubeconfig and talosconfig are tofu outputs, not files).
 - `helm`, `kubectl`, `kubeseal` on PATH (see `.mise.toml`).
 
 ```sh
-export KUBECONFIG="$PWD/tofu/clusters/prod/kubeconfig"
+# from tofu/clusters/prod (state: see docs/ci.md → State), write the kubeconfig outside the repo
+(cd tofu/clusters/prod && tofu output -raw kubeconfig) > ~/.kube/homelab-prod && chmod 600 ~/.kube/homelab-prod
+export KUBECONFIG=~/.kube/homelab-prod
 kubectl get nodes   # expect 4 nodes, all NotReady (no CNI yet)
 ```
 
