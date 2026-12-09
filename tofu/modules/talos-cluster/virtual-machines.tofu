@@ -33,7 +33,7 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   disk {
     datastore_id = var.proxmox.datastore_id
-    file_id      = proxmox_virtual_environment_download_file.talos["${each.value.host_node}_${each.value.gpu ? "nvidia" : "base"}"].id
+    file_id      = proxmox_download_file.talos["${each.value.host_node}_${each.value.gpu ? "nvidia" : "base"}"].id
     interface    = "scsi0"
     file_format  = "raw"
     size         = each.value.disk

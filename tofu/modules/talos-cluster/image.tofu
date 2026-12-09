@@ -57,7 +57,14 @@ locals {
   }
 }
 
-resource "proxmox_virtual_environment_download_file" "talos" {
+# bpg/proxmox renamed this resource type (the old name is removed in provider v1.0). The state is
+# moved to the new type by the provider; the arguments are identical.
+moved {
+  from = proxmox_virtual_environment_download_file.talos
+  to   = proxmox_download_file.talos
+}
+
+resource "proxmox_download_file" "talos" {
   for_each = local.image_downloads
 
   node_name    = each.value[0].host_node
