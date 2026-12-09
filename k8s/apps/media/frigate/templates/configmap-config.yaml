@@ -106,14 +106,14 @@ data:
       garage:
         detect:
           enabled: true
-          # The source (NVR main stream) is 1920x1080 @ ~15 fps. 10 fps gives LPR twice the
-          # attempts per pass; the stationary threshold is in FRAMES, so 30 keeps the old 3 s.
+          # 10 fps overloaded the single detector (frames skipped), so back to 5 fps. The
+          # stationary threshold is in FRAMES: 15 frames = 3 s at 5 fps.
           width: 1920
           height: 1080
-          fps: 10
+          fps: 5
           min_initialized: 2  # Frigate rejects < 2 (config validation, ge=2)
           stationary:
-            threshold: 30
+            threshold: 15
         ffmpeg:
           inputs:
             - path: rtsp://127.0.0.1:8554/garage?video=all&audio=all
@@ -177,14 +177,14 @@ data:
       garage_ramp:
         detect:
           enabled: true
-          # The source (NVR main stream) is 1920x1080 @ ~15 fps. 10 fps gives LPR twice the
-          # attempts per pass; the stationary threshold is in FRAMES, so 30 keeps the old 3 s.
+          # 10 fps overloaded the single detector (frames skipped), so back to 5 fps. The
+          # stationary threshold is in FRAMES: 15 frames = 3 s at 5 fps.
           width: 1920
           height: 1080
-          fps: 10
+          fps: 5
           min_initialized: 2  # Frigate rejects < 2 (config validation, ge=2)
           stationary:
-            threshold: 30
+            threshold: 15
         ffmpeg:
           inputs:
             - path: rtsp://127.0.0.1:8554/garage_ramp?video=all&audio=all
