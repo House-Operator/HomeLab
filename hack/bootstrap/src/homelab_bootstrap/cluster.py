@@ -112,6 +112,34 @@ def require_kubeconfig(ctx: Context) -> None:
         raise ConfigurationError("no kubeconfig in the tofu state: has the cluster been created?")
 
 
+DIFF_MARKERS = ("~ ", "+ ", "- ", "-/+ ")
+DETAILED_ACTIONS = ("will be updated", "will be replaced", "must be replaced")
+
+
+def shorten(line: str, limit: int = 140) -> str:
+    """Certificates and hashes would flood the listing; the head is enough to tell them apart."""
+    return line if len(line) <= limit else f"{line[: limit - 1]}… ({len(line)} chars)"
+
+
+def plan_changes(plan_output: str) -> list[str]:
+    """Each resource the plan touches; for updates/replacements also the attributes that change.
+
+    Values come from tofu's own rendering, so sensitive ones are already `(sensitive value)`.
+    """
+    lines: list[str] = []
+    detailed = False
+    for raw in plan_output.splitlines():
+        line = raw.strip()
+        if line.startswith("# ") and (" will be " in line or " must be " in line):
+            lines.append(line)
+            detailed = any(action in line for action in DETAILED_ACTIONS)
+        elif line.startswith("Plan:"):
+            detailed = False
+        elif detailed and line.startswith(DIFF_MARKERS) and 'resource "' not in line:
+            lines.append(shorten(f"    {line}"))
+    return lines
+
+
 def apply_infrastructure(ctx: Context) -> None:
     run = ctx.runner
     session = open_tofu(ctx)
@@ -124,6 +152,8 @@ def apply_infrastructure(ctx: Context) -> None:
     elif plan.returncode == 2:  # noqa: PLR2004 - tofu: 2 = changes pending
         summary = [ln for ln in plan.stdout.splitlines() if ln.startswith("Plan:")]
         log.info("infrastructure changes pending: %s", summary[0] if summary else "see plan")
+        for line in plan_changes(plan.stdout):
+            log.info("  %s", line)
         run.run(
             "tofu", "apply", "-input=false", "-no-color", "-auto-approve", "-lock-timeout=60s",
             cwd=session.workdir, env=session.env, mutating=True,

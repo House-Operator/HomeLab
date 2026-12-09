@@ -490,3 +490,57 @@ def test_app_data_skips_apps_without_a_snapshot(ctx_factory) -> None:
     ctx, runner, _ = ctx_factory(appdata_handler(present=False, snapshots=False))
     appdata.restore_app_data(ctx)
     assert runner.piped == []
+
+
+APPLY_REPLACED = (
+    '# module.talos.talos_machine_configuration_apply.this["a"] will be replaced '
+    "due to changes in replace_triggered_by"
+)
+
+
+def test_plan_changes_lists_resources_and_the_attributes_that_change() -> None:
+    from homelab_bootstrap.cluster import plan_changes
+
+    output = """
+  # local_sensitive_file.kubeconfig will be created
+  + resource "local_sensitive_file" "kubeconfig" {
+      + content = (sensitive value)
+    }
+
+  # module.talos.proxmox_virtual_environment_vm.this["a"] will be updated in-place
+  ~ resource "proxmox_virtual_environment_vm" "this" {
+        id   = "100"
+      ~ cpu {
+          ~ type = "host" -> "x86-64-v2"
+        }
+      ~ tags = [
+          - "old",
+          + "new",
+        ]
+        # (30 unchanged attributes hidden)
+    }
+
+  # module.talos.talos_machine_configuration_apply.this["a"] will be replaced due to changes in replace_triggered_by
+-/+ resource "talos_machine_configuration_apply" "this" {
+      ~ id = "x" -> (known after apply)
+    }
+
+  # module.talos.data.talos_cluster_health.this will be read during apply
+ <= data "talos_cluster_health" "this" {
+      + id = (known after apply)
+    }
+
+Plan: 2 to add, 1 to change, 1 to destroy.
+"""
+    assert plan_changes(output) == [
+        "# local_sensitive_file.kubeconfig will be created",
+        '# module.talos.proxmox_virtual_environment_vm.this["a"] will be updated in-place',
+        "    ~ cpu {",
+        '    ~ type = "host" -> "x86-64-v2"',
+        "    ~ tags = [",
+        '    - "old",',
+        '    + "new",',
+        APPLY_REPLACED,
+        '    ~ id = "x" -> (known after apply)',
+        "# module.talos.data.talos_cluster_health.this will be read during apply",
+    ]
