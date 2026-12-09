@@ -204,12 +204,14 @@ def test_talosconfig_and_snapshots_exist_only_during_the_session(env, repo):
 
 def test_token_is_revoked_and_files_shredded_on_error(env, repo):
     vault, runner = FakeVault(), FakeRunner(environ={})
-    with (
-        pytest.raises(RuntimeError),
-        session_for(config.ROLE_APPS, env, repo, vault, runner) as session,
-    ):
-        (session.workdir / "talosconfig").write_text("secret material")
-        raise RuntimeError("boom")
+
+    def failing_job() -> None:
+        with session_for(config.ROLE_APPS, env, repo, vault, runner) as session:
+            (session.workdir / "talosconfig").write_text("secret material")
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        failing_job()
     assert vault.revoked
     assert not workdirs(env)
 
