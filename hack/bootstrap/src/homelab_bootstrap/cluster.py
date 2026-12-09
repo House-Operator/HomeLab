@@ -331,12 +331,31 @@ def _helm_current(ctx: Context, release: str, namespace: str) -> str | None:
     return None
 
 
+def _managed_by_argocd(ctx: Context, release: str) -> bool:
+    """True once Argo CD has an Application named like the release: it owns the objects then."""
+    found = kubectl(
+        ctx, "-n", "argocd", "get", "applications.argoproj.io", release, "-o", "name", check=False
+    )
+    return found.ok and bool(found.stdout.strip())
+
+
 def _helm_install(
     ctx: Context, release: str, namespace: str, *, app: str, values: str, extra: list[str]
 ) -> bool:
+    """Install the chart with helm only for the cold start; afterwards Argo CD owns it.
+
+    Argo CD syncs these same charts (and Renovate bumps their versions there), so its objects
+    carry Argo's tracking, not Helm's ownership annotations, and `helm upgrade` fails on them
+    ("exists and cannot be imported into the current release") or would fight Argo.
+    """
     chart = chart_of(ctx.repo / app)
     if _helm_current(ctx, release, namespace) == f"{chart.name}-{chart.version}":
         log.info("ok: %s %s", release, chart.version)
+        return False
+    if _managed_by_argocd(ctx, release):
+        log.info(
+            "ok: %s is managed by Argo CD (its Application exists); helm leaves it alone", release
+        )
         return False
     env = kube_env(ctx)
     ctx.runner.run("helm", "repo", "add", chart.name, chart.repo_url, "--force-update", env=env)
