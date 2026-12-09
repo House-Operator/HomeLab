@@ -153,9 +153,10 @@ SEALING_CONTROLLER = RepoChart(
     repo_url="https://bitnami.github.io/sealed-secrets",
     namespace="kube-system",
     values_file="values.yaml",
-    # The repo values enable a ServiceMonitor (+ dashboard); the Prometheus Operator CRDs
-    # do not exist yet at this point of the bootstrap, so `helm --wait` fails on it.
-    set_values=("metrics.serviceMonitor.enabled=false",),
+    # The repo values enable a ServiceMonitor and a dashboard ConfigMap in `monitoring`; the
+    # Prometheus Operator CRDs and that namespace do not exist yet at this point of the
+    # bootstrap, so `helm --wait` fails on them.
+    set_values=("metrics.serviceMonitor.enabled=false", "metrics.dashboards.create=false"),
     create_namespace=False,
 )
 SEALING_CONTROLLER_NAME = "sealed-secrets-controller"  # kubeseal --controller-name
