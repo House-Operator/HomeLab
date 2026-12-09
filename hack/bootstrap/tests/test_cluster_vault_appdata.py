@@ -116,6 +116,31 @@ def test_platform_second_run_makes_no_changes(ctx_factory, make_context) -> None
     assert_no_secret_in_argv(runner, shell)
 
 
+APPLICATIONS = "applications.argoproj.io"  # a kubectl resource name, compared for equality
+
+
+def test_charts_argocd_already_manages_are_not_touched_by_helm(ctx_factory, make_context) -> None:
+    """Argo CD self-manages (and Renovate bumps) its own chart: helm must not upgrade it."""
+    repo = make_context(FakeShell(lambda *_: OK)).repo
+    base = platform_handler(repo, in_sync=True)
+
+    def handler(tool, args, stdin, env) -> Result:
+        if tool == "helm" and args[0] == "list":
+            return Result(0, "[]", "")  # no helm release at the repo's chart version
+        if (
+            tool == "kubectl"
+            and tuple(args[:3]) == ("-n", "argocd", "get")
+            and args[3] == APPLICATIONS
+        ):
+            return Result(0, f"application/{args[4]}\n", "")  # `-o name` of the Application
+        return base(tool, args, stdin, env)
+
+    ctx, runner, _ = ctx_factory(handler)
+    cluster.bootstrap_platform(ctx)
+    assert ("helm", "upgrade") not in [(c.tool, c.args[0]) for c in runner.calls]
+    assert runner.mutating_calls() == []
+
+
 def test_platform_fresh_cluster_applies_everything_once_with_secrets_on_stdin(
     ctx_factory, make_context
 ) -> None:
