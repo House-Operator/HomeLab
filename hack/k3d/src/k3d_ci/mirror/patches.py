@@ -237,6 +237,16 @@ def default_patches(ci_ref: CiRef) -> tuple[MirrorPatch, ...]:
         ),
         # Prod runs 2 replicas with a hostname anti-affinity a single k3d node can't satisfy.
         SetValues("k8s/apps/auth/dex/values.yaml", ((("replicaCount",), 1),), "dex -> 1 replica"),
+        # The ServiceMonitor CRD and the `monitoring` namespace (the dashboard ConfigMap's
+        # target) only appear with kube-prometheus-stack, a later sync wave than sealed-secrets.
+        SetValues(
+            "k8s/infra/controllers/sealed-secrets/values.yaml",
+            (
+                (("metrics", "serviceMonitor", "enabled"), False),
+                (("metrics", "dashboards", "create"), False),
+            ),
+            "sealed-secrets: ServiceMonitor + dashboard off (their CRD/namespace come later)",
+        ),
         # The `nvidia` RuntimeClass is deliberately not patched: k3s ships an identical one and
         # its `handler` is immutable. Frigate is expect: degraded (Helm-templated, needs cameras).
         DeleteKeys(
