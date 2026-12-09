@@ -499,7 +499,9 @@ data:
         frigate.data_processing.real_time.license_plate: debug
 
     lpr:
-      debug_save_plates: false
+      # TEMPORARY: saves the plate crops OCR sees to /media/frigate/clips/lpr (never auto-deleted)
+      # while we investigate missed plates on garage_ramp. Turn off and clean the folder afterwards.
+      debug_save_plates: true
       detection_threshold: 0.2
       device: GPU
       enabled: true
