@@ -16,7 +16,7 @@ REQUIRED_TOOLS = (
     "gpg", "ssh", "ssh-keyscan", "ssh-keygen", "ssh-agent", "ssh-add", "openssl",
     "tofu", "kubectl", "helm", "restic", "rclone",
 )  # fmt: skip
-HINT = "install the tools pinned in .mise.toml (`mise install`) plus gpg, openssh, openssl, rclone"
+HINT = "install the tools pinned in .mise.toml (`mise install`) plus gpg, openssh, openssl"
 PROXMOX_PORTS = (22, 8006)
 
 

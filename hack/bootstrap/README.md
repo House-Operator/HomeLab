@@ -10,8 +10,8 @@ difference, so a second run on a finished lab changes nothing (`--plan` shows ex
 ## Setup
 
 ```sh
-mise install                          # tofu, kubectl, helm, restic, … (pinned in .mise.toml)
-brew install gnupg rclone openssh     # or your distro's equivalents; also openssl
+mise install                          # tofu, kubectl, helm, restic, rclone, … (pinned in .mise.toml)
+brew install gnupg openssh openssl      # macOS; use your distro's equivalents on Linux
 uv sync --locked --all-packages
 ```
 
