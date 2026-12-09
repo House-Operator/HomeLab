@@ -64,7 +64,7 @@ livenessprobe:
 # -- Prometheus metrics
 metrics:
   # -- Enable Prometheus metrics.
-  enabled: false
+  enabled: true
   # -- Prometheus metrics port.
   port: 8080
 
