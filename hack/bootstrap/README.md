@@ -10,9 +10,11 @@ difference, so a second run on a finished lab changes nothing (`--plan` shows ex
 ## Setup
 
 ```sh
-mise install                          # tofu, kubectl, helm, restic, … (pinned in .mise.toml)
-brew install gnupg rclone openssh     # or your distro's equivalents; also openssl
+mise install                          # tofu, kubectl, helm, restic, rclone, … (pinned in .mise.toml)
+brew install gnupg openssh openssl      # macOS (apt on Linux) — or let the tool offer to run it for you (asks y/N first)
 uv sync --locked --all-packages
+# mise-pinned tools only reach PATH if mise is activated in your shell (`eval "$(mise activate zsh)"` in ~/.zshrc);
+# otherwise prefix commands with `mise exec --`, e.g. `mise exec -- uv run --package homelab-bootstrap homelab-bootstrap run …`
 ```
 
 ## The input file

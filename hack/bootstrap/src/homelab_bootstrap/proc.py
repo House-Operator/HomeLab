@@ -127,6 +127,18 @@ class Runner:
             raise CommandError(failure(display, result))
         return result
 
+    def run_attached(self, tool: str, *args: str) -> Result:
+        """Run with the terminal attached (sudo/brew prompts, live output). No data is captured.
+
+        Only for operator-approved local prerequisites (package installs): never given secrets.
+        """
+        self.calls.append(Call(tool, args, False))
+        log.info("$ %s", " ".join([tool, *args]))
+        completed = subprocess.run(
+            [self.executable(tool), *args], env=dict(self.environ), check=False
+        )
+        return Result(completed.returncode, "", "")
+
     def pipe(
         self,
         producer: Sequence[str],
