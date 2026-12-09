@@ -16,5 +16,8 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: vault-ui
+        # vault-active selects only the active pod, so vault.lan never answers with the
+        # standby's redirect to an (unroutable) pod IP — needed for the raft snapshot API
+        # (GET /v1/sys/storage/raft/snapshot) used by backup-cluster from the runner.
+        - name: vault-active
           port: 8200
