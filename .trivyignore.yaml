@@ -100,26 +100,14 @@ misconfigurations:
       {FRIGATE_*} placeholders resolved at runtime from the frigate-credentials
       SealedSecret via envFrom — no literal secret material in this ConfigMap.
 
-  - id: AVD-KSV-0053
-    paths:
-      - k8s/apps/home/zigbee2mqtt/manifests/backup-apps.rbac.yaml
-    statement: >-
-      Intentional: the nightly backup-apps job streams zigbee2mqtt/mosquitto data with
-      `kubectl exec ... tar`. The Role is namespaced to zigbee2mqtt, has no Secrets access,
-      and is only ever bound to a throw-away ServiceAccount that Vault's Kubernetes secrets
-      engine creates for one job and deletes when the job's Vault token is revoked (10m max
-      TTL); the Vault role is pinned to backup-apps.yaml@main.
-
   - id: AVD-KSV-0050
     paths:
-      - k8s/apps/home/zigbee2mqtt/manifests/backup-apps.rbac.yaml
       - k8s/apps/security/vault/manifests/backup-cluster.rbac.yaml
     statement: >-
       Intentional and as narrow as RBAC allows: Vault's own ServiceAccount may create/delete
       ServiceAccounts and RoleBindings in this one namespace and `bind` to exactly one named Role
       (resourceNames), with no `escalate`, no wildcard and no `impersonate`. It can therefore never
-      grant more than that Role (get/list pods + pods/exec in zigbee2mqtt, resp. get/list secrets
-      in kube-system), which is what lets Vault mint revocable job credentials instead of the
+      grant more than that Role (get/list secrets in kube-system), which is what lets Vault mint revocable job credentials instead of the
       CI runner holding an admin kubeconfig.
 
   - id: AVD-KSV-0113

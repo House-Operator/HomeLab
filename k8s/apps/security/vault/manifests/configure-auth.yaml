@@ -104,7 +104,7 @@ spec:
               # git) per lease and deletes both on revoke, so a job's Kubernetes
               # credential dies the moment its Vault token is revoked (or expires:
               # 10m is the TokenRequest minimum). vault/vault's RBAC for this lives
-              # next to the Roles (zigbee2mqtt/manifests, vault/manifests).
+              # next to the Role (vault/manifests/backup-cluster.rbac.yaml).
               # Config is empty = in-cluster (the vault pod's own ServiceAccount).
               if ! vault secrets list -address="$ADDR" 2>/dev/null | grep -q "^kubernetes/"; then
                 echo "Enabling the Kubernetes secrets engine..."
@@ -112,10 +112,6 @@ spec:
               fi
               vault write -address="$ADDR" -f kubernetes/config
 
-              vault write -address="$ADDR" kubernetes/roles/backup-apps \
-                allowed_kubernetes_namespaces="zigbee2mqtt" \
-                kubernetes_role_name="backup-apps" kubernetes_role_type="Role" \
-                token_default_ttl="10m" token_max_ttl="30m"
               vault write -address="$ADDR" kubernetes/roles/backup-cluster \
                 allowed_kubernetes_namespaces="kube-system" \
                 kubernetes_role_name="backup-cluster" kubernetes_role_type="Role" \
@@ -130,8 +126,9 @@ spec:
                 echo "Published the cluster CA to house-operator/k8s-api."
               fi
 
-              # backup-apps: only what it needs (restic + R2 + the CA) and its own lease.
-              printf 'path "house-operator/data/restic" {\n  capabilities = ["read"]\n}\npath "house-operator/data/r2" {\n  capabilities = ["read"]\n}\npath "house-operator/data/k8s-api" {\n  capabilities = ["read"]\n}\npath "kubernetes/creds/backup-apps" {\n  capabilities = ["update"]\n}\n' \
+              # backup-apps needs no Kubernetes access at all: it asks Zigbee2MQTT's own
+              # API for a backup, then writes it to restic. Only restic + R2 are readable.
+              printf 'path "house-operator/data/restic" {\n  capabilities = ["read"]\n}\npath "house-operator/data/r2" {\n  capabilities = ["read"]\n}\n' \
                 | vault policy write -address="$ADDR" backup-apps -
               printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/backup-apps.yaml@refs/heads/main"},"token_policies":["backup-apps"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator-backup-apps -
