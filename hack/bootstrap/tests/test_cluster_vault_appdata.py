@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from homelab_bootstrap.context import Context
 from homelab_bootstrap.errors import BootstrapError, GuidedStepError
 from homelab_bootstrap.proc import Result
 from homelab_bootstrap.repo import chart_of, gateway_crds, gateway_version
+from homelab_bootstrap.state_store import StateConflictError, StateLockedError
 
 OK = Result(0, "", "")
 
@@ -157,19 +159,22 @@ def test_missing_sealed_secrets_key_needs_explicit_confirmation(ctx_factory, mak
 # ── tofu ──────────────────────────────────────────────────────────────────────────────
 
 
-def tofu_handler(plan_exit: int, state_bytes: bytes, remote_sha: str | None):
+def tofu_handler(plan_exit: int, *, apply_writes: bytes | None = None, apply_fails: bool = False):
+    """Fake tofu: `init` learns where the state file is, `apply` may write a new state to it."""
+    seen: dict[str, Path] = {}
+
     def handler(tool, args, stdin, env) -> Result:
-        if tool == "rclone" and args[0] == "lsf":
-            return Result(0, "prod.tfstate\n", "")
-        if (
-            tool == "rclone"
-            and args[0] == "copyto"
-            and args[-1].endswith("prod.tfstate")
-            and "r2:" in args[-2]
-        ):
-            Path(args[-1]).write_bytes(state_bytes)
+        if tool == "tofu" and args[0] == "init":
+            seen["state"] = Path(
+                next(a for a in args if a.startswith("-backend-config=path="))[21:]
+            )
         if tool == "tofu" and args[0] == "plan":
             return Result(plan_exit, "Plan: 1 to add, 0 to change, 0 to destroy.\n", "")
+        if tool == "tofu" and args[0] == "apply":
+            if apply_writes is not None:  # tofu writes state as it goes, even if it then fails
+                seen["state"].write_bytes(apply_writes)
+            if apply_fails:
+                return Result(1, "", "boom")
         if tool == "tofu" and args[0] == "output":
             return Result(0, "apiVersion: v1\nkind: Config\n", "")
         return OK
@@ -177,9 +182,7 @@ def tofu_handler(plan_exit: int, state_bytes: bytes, remote_sha: str | None):
     return handler
 
 
-def test_tofu_noop_when_plan_is_clean_and_state_unchanged(ctx_factory) -> None:
-    state = b"encrypted-state"
-    ctx, runner, shell = ctx_factory(tofu_handler(0, state, None))
+def with_runner_copy(ctx, state: bytes) -> None:
     ctx.shell = FakeShell(
         lambda cmd, _stdin: (
             Result(0, f"{hashlib.sha256(state).hexdigest()}  /opt/homelab/state/prod.tfstate\n", "")
@@ -187,9 +190,18 @@ def test_tofu_noop_when_plan_is_clean_and_state_unchanged(ctx_factory) -> None:
             else OK
         )
     )
+
+
+def test_tofu_noop_when_plan_is_clean_and_state_unchanged(ctx_factory, r2_bucket) -> None:
+    state = b"encrypted-state"
+    r2_bucket.objects["prod.tfstate"] = state
+    r2_bucket.etags["prod.tfstate"] = '"v0"'
+    ctx, runner, shell = ctx_factory(tofu_handler(0))
+    with_runner_copy(ctx, state)
     cluster.apply_infrastructure(ctx)
     assert runner.mutating_calls() == []
     assert ctx.shell.mutating() == []  # type: ignore[attr-defined]
+    assert r2_bucket.objects == {"prod.tfstate": state}  # unchanged, and the lock is gone
     assert ctx.kubeconfig is not None
     assert ctx.kubeconfig.stat().st_mode & 0o777 == 0o600
     # credentials reach tofu only through the per-call environment
@@ -199,16 +211,77 @@ def test_tofu_noop_when_plan_is_clean_and_state_unchanged(ctx_factory) -> None:
     del shell
 
 
-def test_tofu_applies_only_when_the_plan_has_changes(ctx_factory) -> None:
-    ctx, runner, _ = ctx_factory(tofu_handler(2, b"s", None))
+def test_tofu_applies_only_when_the_plan_has_changes_and_backs_the_state_up(
+    ctx_factory, r2_bucket
+) -> None:
+    r2_bucket.objects["prod.tfstate"] = b"old"
+    r2_bucket.etags["prod.tfstate"] = '"v0"'
+    ctx, runner, _ = ctx_factory(tofu_handler(2, apply_writes=b"new"))
     cluster.apply_infrastructure(ctx)
     assert [c.args[0] for c in runner.mutating_calls() if c.tool == "tofu"] == ["apply"]
+    assert r2_bucket.objects["prod.tfstate"] == b"new"
+    assert r2_bucket.keys("state-backups/") != []  # the replaced version is kept
+    assert "prod.tfstate.lock" not in r2_bucket.objects
 
 
-def test_tofu_plan_failure_is_an_error(ctx_factory) -> None:
-    ctx, _, _ = ctx_factory(tofu_handler(1, b"s", None))
+def test_first_install_creates_the_state_in_r2(ctx_factory, r2_bucket) -> None:
+    ctx, _, _ = ctx_factory(tofu_handler(2, apply_writes=b"first"))
+    cluster.apply_infrastructure(ctx)
+    assert r2_bucket.objects == {"prod.tfstate": b"first"}
+
+
+def test_tofu_plan_failure_is_an_error_and_releases_the_lock(ctx_factory, r2_bucket) -> None:
+    ctx, _, _ = ctx_factory(tofu_handler(1))
     with pytest.raises(BootstrapError, match="tofu plan failed"):
         cluster.apply_infrastructure(ctx)
+    assert "prod.tfstate.lock" not in r2_bucket.objects
+
+
+def test_state_is_pushed_and_the_lock_released_when_the_apply_fails(ctx_factory, r2_bucket) -> None:
+    ctx, _, _ = ctx_factory(tofu_handler(2, apply_writes=b"partial", apply_fails=True))
+    with pytest.raises(AssertionError, match="boom"):  # the fake runner's "command failed"
+        cluster.apply_infrastructure(ctx)
+    assert r2_bucket.objects == {"prod.tfstate": b"partial"}
+
+
+def test_nothing_runs_when_the_lock_is_held_elsewhere(ctx_factory, r2_bucket) -> None:
+    r2_bucket.objects["prod.tfstate.lock"] = json.dumps(
+        {"owner": "github-run-1-1", "created": time.time()}
+    ).encode()
+    r2_bucket.etags["prod.tfstate.lock"] = '"v0"'
+    ctx, runner, _ = ctx_factory(tofu_handler(2, apply_writes=b"new"))
+    with pytest.raises(StateLockedError, match="github-run-1-1"):
+        cluster.apply_infrastructure(ctx)
+    assert not [c for c in runner.calls if c.tool == "tofu"]
+    assert "github-run-1-1" in r2_bucket.objects["prod.tfstate.lock"].decode()  # not released
+
+
+def test_a_concurrent_writer_is_not_overwritten(ctx_factory, r2_bucket) -> None:
+    r2_bucket.objects["prod.tfstate"] = b"old"
+    r2_bucket.etags["prod.tfstate"] = '"v0"'
+    handler = tofu_handler(2, apply_writes=b"ours")
+
+    def someone_else(key: str) -> None:
+        if key == "prod.tfstate" and r2_bucket.objects["prod.tfstate"] == b"old":
+            r2_bucket.objects["prod.tfstate"] = b"theirs"
+            r2_bucket.etags["prod.tfstate"] = '"v-other"'
+
+    ctx, _, _ = ctx_factory(handler)
+    r2_bucket.on_write.append(someone_else)
+    with pytest.raises(StateConflictError):
+        cluster.apply_infrastructure(ctx)
+    assert r2_bucket.objects["prod.tfstate"] == b"theirs"
+    saved = [k for k in r2_bucket.objects if k.startswith("prod.tfstate.conflict-")]
+    assert [r2_bucket.objects[k] for k in saved] == [b"ours"]
+    assert "prod.tfstate.lock" not in r2_bucket.objects
+
+
+def test_plan_mode_takes_no_lock_and_writes_nothing(ctx_factory, r2_bucket) -> None:
+    r2_bucket.objects["prod.tfstate"] = b"old"
+    r2_bucket.etags["prod.tfstate"] = '"v0"'
+    ctx, _, _ = ctx_factory(tofu_handler(2, apply_writes=b"new"), plan=True)
+    cluster.apply_infrastructure(ctx)
+    assert r2_bucket.objects == {"prod.tfstate": b"old"}
 
 
 # ── Vault ─────────────────────────────────────────────────────────────────────────────
@@ -538,7 +611,7 @@ def test_live_diff_reports_identical_and_differing_nodes(ctx_factory, tmp_path, 
     )
     outputs = {"10.0.0.1": Result(0, diff, ""), "10.0.0.2": Result(0, "no changes\n", "")}
     ctx, runner, _ = ctx_factory(live_diff_handler(outputs))
-    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s")
     session.workdir.mkdir()
     plan = machine_config_plan(("10.0.0.1", "cfg-1"), ("10.0.0.2", "cfg-2"))
     with caplog.at_level(logging.INFO, logger="homelab_bootstrap"):
@@ -558,7 +631,7 @@ def test_live_diff_reports_identical_and_differing_nodes(ctx_factory, tmp_path, 
 
 def test_live_diff_is_skipped_without_talosconfig_or_talosctl(ctx_factory, tmp_path) -> None:
     ctx, runner, _ = ctx_factory(live_diff_handler({}, talosconfig=Result(1, "", "no such output")))
-    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s")
     session.workdir.mkdir()
     cluster.diff_live_machine_configs(ctx, session, machine_config_plan(("10.0.0.1", "c")))
     assert not any(call.tool == "talosctl" for call in runner.calls)
@@ -575,7 +648,7 @@ def test_live_diff_failure_is_not_fatal(ctx_factory, tmp_path, caplog) -> None:
         "10.0.0.1": Result(1, "", "rpc error:\n\t* UnattendedInstallConfig conflicts " + "x" * 300)
     }
     ctx, _, _ = ctx_factory(live_diff_handler(outputs))
-    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s")
     session.workdir.mkdir()
     with caplog.at_level(logging.INFO, logger="homelab_bootstrap"):
         cluster.diff_live_machine_configs(ctx, session, machine_config_plan(("10.0.0.1", "c")))
@@ -589,7 +662,7 @@ def test_live_diff_says_when_the_config_is_only_known_after_apply(
     import logging
 
     ctx, runner, _ = ctx_factory(live_diff_handler({}))
-    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s")
     session.workdir.mkdir()
     plan = machine_config_plan(("10.0.0.1", None), ("10.0.0.2", None))
     with caplog.at_level(logging.INFO, logger="homelab_bootstrap"):

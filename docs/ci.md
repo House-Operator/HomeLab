@@ -69,7 +69,7 @@ uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phas
 
 The `runner` phase creates the unprivileged Debian LXC (nesting; one or more interfaces — each DHCP
 or static, optional VLAN tag/firewall — as listed under `runner.nics` in the input file), installs
-`git`, `curl`, `jq`, `rclone`, **Docker** (`renovatebot/github-action` and the image builds need it;
+`git`, `curl`, `jq`, **Docker** (`renovatebot/github-action` and the image builds need it;
 the `runner` user joins the `docker` group) and the actions runner (the release digest is verified), creates `/opt/homelab/state` (a leftover from earlier setups: CI no longer reads it, R2 is the source of state), registers the runner with the labels `self-hosted,homelab` through the
 GitHub App (or a typed one-time token), installs it as a systemd service, and installs the
 **root-owned job-started hook** (`scripts/runner-job-started-hook.sh` — required, the repo is
@@ -89,12 +89,26 @@ State is a **local** backend, **encrypted** with OpenTofu native state encryptio
 (`pbkdf2` + AES-GCM, passphrase from `TF_STATE_PASSPHRASE`). **R2 (`prod.tfstate`) is the single
 source of truth.** `tofu-plan` and `tofu-apply` always download it into a fresh per-job directory
 (`$RUNNER_TEMP/tfstate`) and never reuse a copy left on the runner; the directory is removed at the
-end of the job. `tofu-apply` uploads the state back to R2 afterwards, also after a failed or partial
-apply (tofu writes state as it goes; dropping it would orphan what was already created). If R2 cannot
-be read the job fails instead of continuing with an empty state; only a genuinely absent object (first
-run) starts empty. The bootstrap tool follows the same rule. The plaintext never hits disk or Git.
-There is no locking on R2: the `tofu-prod` concurrency group serialises the two workflows, but a
-manual `homelab-bootstrap` run during a CI apply is not protected.
+end of the job. The plaintext never hits disk or Git.
+
+R2 has no locking for tofu, so [`state_store.py`](../hack/bootstrap/src/homelab_bootstrap/state_store.py)
+adds it with S3 **conditional writes**, which R2 evaluates atomically (boto3, no shell). It is the only
+implementation: `tofu-plan` and `tofu-apply` call `homelab-bootstrap state pull|lock|push|unlock`
+(uv-synced from `uv.lock`, like the backup workflows) and the bootstrap tool's `infrastructure` phase
+uses the same class, so a manual run and a CI apply lock each other out.
+
+| Step | What it guarantees |
+| --- | --- |
+| `pull` | fresh copy of `prod.tfstate` plus its ETag as the baseline. If R2 cannot be read the job fails instead of continuing with an empty state; only a genuinely absent object (first run) starts empty |
+| `lock` | exclusive lock object `prod.tfstate.lock` (`owner`, `created`), created with `If-None-Match: *` (exactly one creator wins) and read back. A second writer waits up to 15 min, then fails naming the holder. A lock older than 2 h is abandoned and replaced with `If-Match: <its etag>` (exactly one taker wins). `tofu-plan` only reads and takes no lock |
+| `push` | requires the lock; uploads with `If-Match: <baseline etag>`, so R2 itself refuses (412) if anyone wrote in between. The job's state is then saved as `prod.tfstate.conflict-<time>` (nothing is lost, the other writer is not overwritten) and the job fails. The previous version is first copied to `state-backups/` (newest 20, only if it is still the version we pulled) and the upload is verified by downloading it again |
+| `unlock` | releases the lock only if this job holds it; always runs |
+
+`tofu-apply` runs `lock` → `pull` → apply → `push` → `unlock`. The push also runs after a failed or
+partial apply (tofu writes state as it goes; dropping it would orphan what was already created), and
+if the push itself fails the local copy is kept on the runner, since it is then the only one. If a
+run dies hard and leaves the lock behind, delete `prod.tfstate.lock` in the bucket (or wait for the 2 h
+expiry).
 
 > **Follow-up:** when a cluster is up, consider migrating to a proper locking remote backend
 > (e.g. an S3-compatible store / MinIO in-cluster) for multi-runner safety. Single runner +

@@ -5,6 +5,7 @@ description = "Operator-run cold start of the HomeLab: Proxmox host, gh-runner, 
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "boto3>=1.40",
     "pydantic>=2.14.4",
     "ruamel-yaml>=0.19.1",
 ]

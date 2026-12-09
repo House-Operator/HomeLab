@@ -26,7 +26,7 @@ HOOK_PATH = f"{HOOK_DIR}/job-started.sh"
 STATE_DIR = "/opt/homelab/state"
 LABELS = "self-hosted,homelab"
 PACKAGES = [
-    "git", "curl", "ca-certificates", "jq", "unzip", "rclone", "sudo", "gnupg", "xz-utils",
+    "git", "curl", "ca-certificates", "jq", "unzip", "sudo", "gnupg", "xz-utils",
     "libicu-dev", "openssl",
     # Docker: renovatebot/github-action and the app repos' image builds run on this runner
     "docker.io", "docker-buildx", "containerd",

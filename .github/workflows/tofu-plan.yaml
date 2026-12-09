@@ -17,6 +17,8 @@ on:
     paths:
       - "tofu/**"
       - ".mise.toml"
+      - "hack/bootstrap/src/homelab_bootstrap/state_store.py"
+      - "uv.lock"
       - ".github/workflows/tofu-plan.yaml"
   workflow_dispatch: {}
 
@@ -63,6 +65,15 @@ jobs:
         with:
           cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # like mise: no cross-run cache to poison
+
+      - name: Sync the state tool (uv.lock, hash-verified)
+        working-directory: .
+        run: uv sync --locked --no-dev --package homelab-bootstrap
+
       - name: Fetch secrets from Vault
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
@@ -105,34 +116,17 @@ jobs:
         id: state
         working-directory: .
         env:
+          R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
+          R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
-          # R2 is the only source of truth: the runner never keeps state between jobs. Start
-          # from a fresh per-job directory and ignore whatever a previous job left anywhere.
+          # R2 is the only source of truth: the runner never keeps state between jobs. pull wipes
+          # and recreates a fresh per-job directory. A plan only reads, so it takes no lock.
           state_dir="${RUNNER_TEMP}/tfstate"
-          rm -rf "${state_dir}"
-          mkdir -m 0700 "${state_dir}"
           echo "TF_STATE_DIR=${state_dir}" >> "${GITHUB_ENV}"
-          rc=0
-          listing="$(rclone lsf --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate")" || rc=$?
-          if [ "${rc}" -eq 0 ] && [ -n "${listing}" ]; then
-            rclone copyto --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate" "${state_dir}/prod.tfstate"
-            [ -s "${state_dir}/prod.tfstate" ] || { echo "::error::state downloaded from R2 is empty"; exit 1; }
-            echo "Pulled state from R2."
-          elif [ "${rc}" -eq 0 ] || [ "${rc}" -eq 3 ] || [ "${rc}" -eq 4 ]; then
-            # rclone: 3 = directory not found, 4 = file not found (object absent)
-            echo "::warning::No prod.tfstate in R2: starting from an empty state (first run?)."
-          else
-            echo "::error::cannot read R2 (rclone exit ${rc}); refusing to continue without the real state"
-            exit "${rc}"
-          fi
+          uv run --no-sync --package homelab-bootstrap homelab-bootstrap state pull "${state_dir}"
 
       - name: Init
         env:

@@ -3,6 +3,9 @@
 homelab-bootstrap secrets init OUT.gpg     build + encrypt the input file interactively
 homelab-bootstrap secrets validate IN.gpg  decrypt, validate (no network), exit
 homelab-bootstrap run IN.gpg [--plan] [--phase NAME ...] [--allow-destructive NAME ...]
+homelab-bootstrap state pull DIR | lock | push DIR | unlock
+    the OpenTofu state in R2 with locking (used by the tofu-plan / tofu-apply workflows; the
+    credentials come from R2_S3_API, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from homelab_bootstrap.state import (
     locked,
     shred_dir,
 )
+from homelab_bootstrap.state_store import S3Bucket, StateStore, make_client
 
 # Environment variables handed to children; everything else (cloud creds, SSH_AUTH_SOCK,
 # KUBECONFIG, VAULT_*, AWS_*, GITHUB_TOKEN …) is dropped so nothing leaks by inheritance.
@@ -121,6 +125,48 @@ def cmd_run(args: argparse.Namespace) -> int:
         for name in phases.select(args.phase or []):
             progress.mark(name, "plan" if args.plan else "done")
     log.info("\nnothing was changed (plan mode)" if args.plan else "\ndone")
+    return 0
+
+
+def state_owner_from_env() -> str:
+    owner = os.environ.get("STATE_OWNER")
+    if owner:
+        return owner
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if run_id:
+        return f"github-run-{run_id}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}"
+    raise ConfigurationError(
+        "set STATE_OWNER (or run inside GitHub Actions) to name the lock holder"
+    )
+
+
+def cmd_state(args: argparse.Namespace) -> int:
+    """Pull / lock / push / unlock the R2 state; credentials come from the environment."""
+    values: dict[str, str] = {}
+    for name in ("R2_S3_API", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"):
+        value = os.environ.get(name, "")
+        if not value:
+            raise ConfigurationError(f"{name} is not set")
+        values[name] = value
+    REDACTOR.register(values["R2_ACCESS_KEY_ID"], values["R2_SECRET_ACCESS_KEY"])
+    store = StateStore(
+        S3Bucket(
+            make_client(
+                values["R2_S3_API"], values["R2_ACCESS_KEY_ID"], values["R2_SECRET_ACCESS_KEY"]
+            ),
+            values["R2_BUCKET"],
+        ),
+        state_owner_from_env(),
+    )
+    match args.action:
+        case "pull":
+            store.pull(Path(args.directory))
+        case "push":
+            store.push(Path(args.directory))
+        case "lock":
+            store.lock()
+        case _:
+            store.unlock()
     return 0
 
 
@@ -243,6 +289,15 @@ def parser() -> argparse.ArgumentParser:
     validate = secrets_sub.add_parser("validate", help="decrypt and validate (no network)")
     validate.add_argument("input")
     validate.set_defaults(func=cmd_validate)
+
+    state = commands.add_parser("state", help="the OpenTofu state in R2, with locking (CI)")
+    state_sub = state.add_subparsers(dest="action", required=True)
+    for name, text in (("pull", "download a fresh copy"), ("push", "upload if R2 is unchanged")):
+        sub = state_sub.add_parser(name, help=text)
+        sub.add_argument("directory")
+        sub.set_defaults(func=cmd_state)
+    for name, text in (("lock", "take the exclusive lock"), ("unlock", "release our lock")):
+        state_sub.add_parser(name, help=text).set_defaults(func=cmd_state)
 
     run = commands.add_parser("run", help="bring the lab up (idempotent)")
     run.add_argument("input", help="the GPG-encrypted input file")

@@ -9,11 +9,18 @@ from pathlib import Path
 
 import pytest
 
+from homelab_bootstrap import r2
 from homelab_bootstrap.context import Context
 from homelab_bootstrap.guided import Guide
 from homelab_bootstrap.inputs import Inputs, parse
 from homelab_bootstrap.proc import Call, Result, Runner
 from homelab_bootstrap.redact import REDACTOR
+from homelab_bootstrap.state_store import (
+    PreconditionFailedError,
+    StateError,
+    StateStore,
+    StoredObject,
+)
 
 
 def pem(kind: str, body: str) -> str:
@@ -165,6 +172,73 @@ class FakeShell:
 
     def mutating(self) -> list[Call]:
         return [c for c in self.calls if c.mutating]
+
+
+class MemoryStore:
+    """An S3 bucket in memory with the conditional-write rules R2 documents (412 on mismatch)."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.versions = 0
+        self.etags: dict[str, str] = {}
+        self.unreachable = False
+        self.on_write: list[Callable[[str], None]] = []  # hooks: run just before a write lands
+
+    def _check(self) -> None:
+        if self.unreachable:
+            raise StateError("R2 read failed: unreachable")
+
+    def _etag(self, key: str) -> str | None:
+        return self.etags.get(key)
+
+    def _store(self, key: str, body: bytes) -> str:
+        self.versions += 1
+        self.objects[key] = body
+        self.etags[key] = f'"v{self.versions}"'
+        return self.etags[key]
+
+    def get(self, key: str) -> StoredObject | None:
+        self._check()
+        return StoredObject(self.objects[key], self.etags[key]) if key in self.objects else None
+
+    def put(
+        self, key: str, body: bytes, *, if_match: str | None = None, if_none_match: bool = False
+    ) -> str:
+        self._check()
+        for hook in self.on_write:
+            hook(key)
+        if if_none_match and key in self.objects:
+            raise PreconditionFailedError(key)
+        if if_match is not None and self._etag(key) != if_match:
+            raise PreconditionFailedError(key)
+        return self._store(key, body)
+
+    def copy(self, source: str, target: str, *, source_if_match: str | None = None) -> None:
+        self._check()
+        if source not in self.objects:
+            raise StateError(f"R2 copy {source} failed: NoSuchKey")
+        if source_if_match is not None and self._etag(source) != source_if_match:
+            raise PreconditionFailedError(source)
+        self._store(target, self.objects[source])
+
+    def delete(self, key: str) -> None:
+        self._check()
+        self.objects.pop(key, None)
+        self.etags.pop(key, None)
+
+    def keys(self, prefix: str) -> list[str]:
+        self._check()
+        return sorted(k for k in self.objects if k.startswith(prefix))
+
+
+@pytest.fixture(autouse=True)
+def r2_bucket(monkeypatch: pytest.MonkeyPatch) -> MemoryStore:
+    """Every `r2.state_store` of the test talks to this bucket instead of the network."""
+    bucket = MemoryStore()
+    monkeypatch.setattr(
+        r2, "state_store", lambda _inputs, owner: StateStore(bucket, owner, poll=0, lock_wait=0)
+    )
+    return bucket
 
 
 @pytest.fixture(autouse=True)

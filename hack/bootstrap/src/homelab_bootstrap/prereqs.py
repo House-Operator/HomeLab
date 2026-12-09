@@ -1,7 +1,7 @@
 """Required local tools: find what is missing and, with the operator's consent, install it.
 
 Two kinds of tool:
-  - mise-managed (tofu, kubectl, helm, restic, rclone): pinned in .mise.toml, identical on macOS
+  - mise-managed (tofu, kubectl, helm, restic): pinned in .mise.toml, identical on macOS
     and Linux. We never install these ourselves, only say how.
   - system packages (gpg, openssh, openssl): not distributable through mise. Detected per OS
     (macOS -> Homebrew, Linux -> apt) and installed only after an explicit y/N.
@@ -19,7 +19,7 @@ from homelab_bootstrap.errors import ConfigurationError
 from homelab_bootstrap.guided import Guide
 from homelab_bootstrap.proc import Runner
 
-MISE_TOOLS = ("tofu", "kubectl", "helm", "restic", "rclone")
+MISE_TOOLS = ("tofu", "kubectl", "helm", "restic")
 SSH_TOOLS = ("ssh", "ssh-keyscan", "ssh-keygen", "ssh-agent", "ssh-add")
 SYSTEM_TOOLS = ("gpg", *SSH_TOOLS, "openssl")
 REQUIRED_TOOLS = (*SYSTEM_TOOLS, *MISE_TOOLS)
