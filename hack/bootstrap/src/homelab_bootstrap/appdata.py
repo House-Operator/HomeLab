@@ -82,7 +82,7 @@ def _latest_archive(ctx: Context, app: AppData) -> str:
     if len(app.archives) == 1:
         return app.archives[0]
     listing = ctx.runner.run(
-        "restic", "ls", "latest", "--tag", app.tags,
+        "restic", "ls", "--retry-lock", r2.LOCK_WAIT, "latest", "--tag", app.tags,
         env=r2.restic_env(ctx.inputs, r2.REPO_APPS),
     ).stdout.splitlines()  # fmt: skip
     for name in app.archives:
@@ -140,13 +140,13 @@ def restore_app_data(ctx: Context) -> None:
         ]  # fmt: skip
         if archive.endswith(".zip"):
             dumped = ctx.runner.run(
-                "restic", "dump", "latest", archive, "--tag", app.tags,
-                env=r2.restic_env(ctx.inputs, r2.REPO_APPS),
+                "restic", "dump", "--retry-lock", r2.LOCK_WAIT, "latest", archive,
+                "--tag", app.tags, env=r2.restic_env(ctx.inputs, r2.REPO_APPS),
             )  # fmt: skip
             kubectl(ctx, *extract[1:], input_bytes=zip_to_tar(dumped.stdout_bytes), mutating=True)
             continue
         ctx.runner.pipe(
-            ["restic", "dump", "latest", archive, "--tag", app.tags],
+            ["restic", "dump", "--retry-lock", r2.LOCK_WAIT, "latest", archive, "--tag", app.tags],
             extract,
             producer_env=r2.restic_env(ctx.inputs, r2.REPO_APPS),
             consumer_env=kube_env(ctx),

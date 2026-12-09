@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from homelab_bootstrap.console import log
 from homelab_bootstrap.errors import BootstrapError
 from homelab_bootstrap.inputs import Inputs
 from homelab_bootstrap.proc import Runner
@@ -11,6 +12,8 @@ from homelab_bootstrap.proc import Runner
 REPO_CLUSTER = "restic-cluster"
 REPO_APPS = "restic-apps"
 STATE_OBJECT = "prod.tfstate"
+# Wait this long for a restic lock held by someone else (e.g. a running backup) before failing.
+LOCK_WAIT = "2m"
 
 
 def restic_env(inputs: Inputs, repo: str) -> dict[str, str]:
@@ -55,9 +58,39 @@ def check_repo(runner: Runner, inputs: Inputs, repo: str) -> str:
     return "error"
 
 
+def clear_stale_locks(runner: Runner, inputs: Inputs, repo: str) -> None:
+    """Remove restic locks left behind by an interrupted run (e.g. a killed `forget --prune`).
+
+    `restic unlock` without `--remove-all` only deletes locks that are no longer refreshed
+    (30+ minutes), never a live one, so a running backup is left alone. In plan mode nothing is
+    changed: the locks are only reported.
+    """
+    env = restic_env(inputs, repo)
+    found = runner.run("restic", "list", "locks", env=env, check=False)
+    count = len([line for line in found.stdout.splitlines() if line.strip()]) if found.ok else 0
+    if not count:
+        return
+    if runner.plan_only:
+        log.warning(
+            "restic %s holds %d lock(s); a real run removes the stale ones (restic unlock)",
+            repo, count,
+        )  # fmt: skip
+        return
+    runner.run("restic", "unlock", env=env, check=False, mutating=True)
+    left = runner.run("restic", "list", "locks", env=env, check=False)
+    remaining = len([line for line in left.stdout.splitlines() if line.strip()]) if left.ok else 0
+    if remaining:
+        log.warning(
+            "restic %s still has %d live lock(s) (another run is using it); commands will wait "
+            "up to %s", repo, remaining, LOCK_WAIT,
+        )  # fmt: skip
+    else:
+        log.info("restic %s: removed %d stale lock(s)", repo, count)
+
+
 def has_snapshot(runner: Runner, inputs: Inputs, repo: str, tag: str) -> bool:
     result = runner.run(
-        "restic", "snapshots", "--tag", tag, "--json", "--latest", "1",
+        "restic", "snapshots", "--retry-lock", LOCK_WAIT, "--tag", tag, "--json", "--latest", "1",
         env=restic_env(inputs, repo), check=False,
     )  # fmt: skip
     return result.ok and result.stdout.strip() not in {"", "null", "[]"}
@@ -69,7 +102,8 @@ def restore_latest(
     """Restore the newest snapshot with `tag` into `target` and return the file `include`."""
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     runner.run(
-        "restic", "restore", "latest", "--tag", tag, "--target", str(target),
+        "restic", "restore", "--retry-lock", LOCK_WAIT, "latest", "--tag", tag,
+        "--target", str(target),
         "--include", f"**/{include}", env=restic_env(inputs, repo),
     )  # fmt: skip
     found = next(iter(sorted(target.rglob(include))), None)

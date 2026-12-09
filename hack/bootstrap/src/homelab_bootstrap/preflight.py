@@ -59,6 +59,8 @@ def preflight(runner: Runner, inputs: Inputs, repo: Path, github: GitHubClient) 
                 "check the r2.* and restic.password values"
             )
         log.info("restic %s: %s", repository, "ok" if state == "ok" else "not created yet")
+        if state == "ok":
+            r2.clear_stale_locks(runner, inputs, repository)
     try:
         github.installation_token()
     except BootstrapError as error:
