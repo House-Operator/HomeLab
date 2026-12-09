@@ -47,8 +47,10 @@ tracebacks; core dumps off; umask 077.
 ## One-time setup
 
 ```sh
-# the etcd role cert (needs your admin talosconfig); rotate yearly
-talosctl config new --roles os:etcd:backup --crt-ttl 8760h talos-backup.yaml
+# the etcd role cert (needs your admin talosconfig); rotate yearly.
+# `config new` accepts exactly one node, so pass the control-plane VIP (tofu/clusters/prod/talos_cluster.auto.tfvars) explicitly.
+VIP=10.10.4.16
+talosctl config new --roles os:etcd:backup --crt-ttl 8760h -n "$VIP" -e "$VIP" talos-backup.yaml
 vault kv put house-operator/talos-backup talosconfig=@talos-backup.yaml
 shred -u talos-backup.yaml
 ```
