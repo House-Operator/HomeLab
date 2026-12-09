@@ -178,7 +178,7 @@ jobs:
         with:
           enable-cache: false
       - name: Sync (uv.lock, hash-verified)
-        run: uv sync --locked
+        run: uv sync --locked --all-packages
       - name: Lint + format (ruff)
         run: |
           uv run --no-sync ruff check hack/k3d hack/bootstrap hack/backup
