@@ -534,6 +534,7 @@ def test_live_diff_reports_identical_and_differing_nodes(ctx_factory, tmp_path, 
     diff = (
         "--- a\n+++ b\n@@ -1,3 +1,4 @@\n+    kind: KubeAuthenticationConfig\n"
         "+    token: SECRETTOKEN\n-    old: line\n"
+        "Dry run summary:\nNode x: Applied configuration without a reboot (dry-run)\n"
     )
     outputs = {"10.0.0.1": Result(0, diff, ""), "10.0.0.2": Result(0, "no changes\n", "")}
     ctx, runner, _ = ctx_factory(live_diff_handler(outputs))
@@ -548,6 +549,7 @@ def test_live_diff_reports_identical_and_differing_nodes(ctx_factory, tmp_path, 
     assert "SECRETTOKEN" not in text
     assert "token: (hidden)" in text
     assert "apply.this[node-2]: identical to the live config" in text
+    assert "talosctl: Node x: Applied configuration without a reboot (dry-run)" in text
     assert runner.mutating_calls() == []
     config_file = session.workdir / "live-config" / "10.0.0.1.yaml"
     assert config_file.read_text() == "cfg-1"

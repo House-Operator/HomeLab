@@ -30,6 +30,7 @@ CILIUM_APP = "k8s/infra/network/cilium/application.yaml"
 ARGOCD_APP = "k8s/infra/controllers/argocd/application.yaml"
 API_WAIT_SECONDS = 300
 MAX_DIFF_LINES = 60
+OUTCOME_WORDS = ("reboot", "applied configuration", "dry run")
 MAX_ERROR_CHARS = 800
 PLAN_FILE = "tfplan"  # inside the private tofu copy, which is shredded when the session ends
 
@@ -182,12 +183,16 @@ def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str
         ]
         if not diff:
             log.info("  %s: identical to the live config", target.address)
-            continue
-        log.info("  %s: differs from the live config:", target.address)
-        for ln in diff[:MAX_DIFF_LINES]:
-            log.info("      %s", tofu_plan.shorten(tofu_plan.hide_secrets(ln)))
-        if len(diff) > MAX_DIFF_LINES:
-            log.info("      … %d more lines", len(diff) - MAX_DIFF_LINES)
+        else:
+            log.info("  %s: differs from the live config:", target.address)
+            for ln in diff[:MAX_DIFF_LINES]:
+                log.info("      %s", tofu_plan.shorten(tofu_plan.hide_secrets(ln)))
+            if len(diff) > MAX_DIFF_LINES:
+                log.info("      … %d more lines", len(diff) - MAX_DIFF_LINES)
+        # What Talos says it would do (e.g. "Applied configuration without a reboot"): the
+        # line that matters before an apply, and not part of the diff itself.
+        for ln in [ln.strip() for ln in lines if any(w in ln.lower() for w in OUTCOME_WORDS)][:3]:
+            log.info("      talosctl: %s", tofu_plan.shorten(ln))
 
 
 def apply_infrastructure(ctx: Context) -> None:
