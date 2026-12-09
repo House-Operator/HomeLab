@@ -396,9 +396,39 @@ def test_vault_regenerated_proxmox_token_is_synced_by_value_compare(ctx_factory)
 # ── app data ──────────────────────────────────────────────────────────────────────────
 
 
-def appdata_handler(present: bool, snapshots: bool = True):
+def backup_zip(members: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in members.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+Z2M_ZIP = backup_zip(
+    {
+        "database.db": b"{}",
+        "coordinator_backup.json": b"{}",
+        "state.json": b"{}",
+        "configuration.yaml": b"mounted-from-git",
+        "secret.yaml": b"mounted-from-sealed-secret",
+        "automations.yaml": b"",
+        "sub/": b"",
+    }
+)
+
+
+def appdata_handler(
+    present: bool, snapshots: bool = True, listing: str = "/zigbee2mqtt-backup.zip\n"
+):
     def handler(tool, args, stdin, env) -> Result:
         if tool == "restic":
+            if args[0] == "ls":
+                return Result(0, listing, "")
+            if args[0] == "dump":
+                return Result(0, "", "", stdout_bytes=Z2M_ZIP)
             return Result(0, '[{"id":"s"}]' if snapshots else "[]", "")
         if tool == "kubectl" and "exec" in args:
             tail = " ".join(args[args.index("--") + 1 :])
@@ -409,17 +439,51 @@ def appdata_handler(present: bool, snapshots: bool = True):
     return handler
 
 
-def test_app_data_is_restored_only_into_empty_volumes(ctx_factory) -> None:
+def test_zigbee2mqtt_zip_is_restored_into_the_init_container_without_git_owned_files(
+    ctx_factory,
+) -> None:
+    import io
+    import tarfile
+
     ctx, runner, _ = ctx_factory(appdata_handler(present=False))
     appdata.restore_app_data(ctx)
-    restored = [consumer for _, consumer in runner.piped]
-    assert len(restored) == 2
-    assert any(
-        "wait-for-data" in c for c in restored
-    )  # z2m: into the init container, before z2m starts
+
+    restores = [
+        (args, data)
+        for tool, args, data in runner.byte_calls
+        if tool == "kubectl" and "-i" in args and data
+    ]
+    assert len(restores) == 1
+    args, data = restores[0]
+    assert "wait-for-data" in args  # z2m: into the init container, before z2m starts
+    assert args[args.index("--") + 1 :] == ("tar", "xf", "-", "-C", "/app/data")
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        names = tar.getnames()
+    assert {"database.db", "coordinator_backup.json", "state.json", "sub"} <= set(names)
+    assert not {"configuration.yaml", "secret.yaml", "automations.yaml"} & set(names)
+    assert [c for _, c in runner.piped if "mosquitto" in " ".join(c)]  # legacy tar path
+
+
+def test_old_tar_snapshots_still_restore(ctx_factory) -> None:
+    ctx, runner, _ = ctx_factory(appdata_handler(present=False, listing="/zigbee2mqtt-data.tar\n"))
+    appdata.restore_app_data(ctx)
+    assert any("wait-for-data" in " ".join(c) for _, c in runner.piped)
+
+
+def test_unsafe_or_corrupt_zip_is_refused() -> None:
+    with pytest.raises(BootstrapError, match="unsafe"):
+        appdata.zip_to_tar(backup_zip({"../etc/passwd": b"x"}))
+    with pytest.raises(BootstrapError, match="not a valid zip"):
+        appdata.zip_to_tar(b"nope")
+
+
+def test_app_data_is_restored_only_into_empty_volumes(ctx_factory) -> None:
+    ctx, _, _ = ctx_factory(appdata_handler(present=False))
+    appdata.restore_app_data(ctx)
     again, runner2, _ = ctx_factory(appdata_handler(present=True))
     appdata.restore_app_data(again)
     assert runner2.piped == []
+    assert not [d for _, _, d in runner2.byte_calls if d]
 
 
 def test_app_data_skips_apps_without_a_snapshot(ctx_factory) -> None:
