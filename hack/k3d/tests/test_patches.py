@@ -38,6 +38,12 @@ def test_default_patches_make_the_tree_syncable(tmp_path: Path) -> None:
     write(tree, "k8s/apps/security/vault/manifests/configure-auth.yaml", "kind: Job\n")
     write(
         tree,
+        "k8s/apps/security/vault/manifests/httproute.yaml",
+        "kind: HTTPRoute\nspec:\n  rules:\n    - backendRefs:\n        - name: vault-active\n"
+        "    - backendRefs:\n        - name: vault-ui\n",
+    )
+    write(
+        tree,
         "k8s/infra/network/gateway/manifests/gateway.yaml",
         "kind: Gateway\nspec:\n  gatewayClassName: cilium\n",
     )
@@ -49,6 +55,11 @@ def test_default_patches_make_the_tree_syncable(tmp_path: Path) -> None:
     assert get_in(vault, "server", "ha", "enabled") is False
     assert get_in(vault, "server", "standalone", "enabled") is False
     assert not (tree / "k8s/apps/security/vault/manifests/configure-auth.yaml").exists()
+    route = load_documents(tree / "k8s/apps/security/vault/manifests/httproute.yaml")[0]
+    assert [r["backendRefs"][0]["name"] for r in get_in(route, "spec", "rules")] == [
+        "vault-ui",
+        "vault-ui",
+    ]
     assert load_documents(tree / "k8s/apps/auth/dex/values.yaml")[0] == {"replicaCount": 1}
     gateway = load_documents(tree / "k8s/infra/network/gateway/manifests/gateway.yaml")[0]
     assert get_in(gateway, "spec", "gatewayClassName") == "nginx"

@@ -11,6 +11,18 @@ spec:
   hostnames:
     - vault.lan
   rules:
+    # The raft snapshot API must be answered by the ACTIVE node: a standby replies with a
+    # redirect to its (unroutable) pod IP. vault-active selects only the active pod, so
+    # backup-cluster can GET the snapshot from the runner. Everything else — UI, login,
+    # KV — stays on vault-ui, which keeps serving the sealed/unseal page and has no
+    # failover gap.
+    - matches:
+        - path:
+            type: Exact
+            value: /v1/sys/storage/raft/snapshot
+      backendRefs:
+        - name: vault-active
+          port: 8200
     - matches:
         - path:
             type: PathPrefix
