@@ -149,7 +149,7 @@ def parse(show_json: str) -> dict[str, Json]:
 
 
 APPLY_TYPE = "talos_machine_configuration_apply"
-SECRET_KEY_MARKERS = ("key", "token", "secret", "password", "crt", "certificate")
+MASKED_KEY_MARKERS = ("key", "token", "secret", "password", "crt", "certificate")
 LONG_VALUE = 60
 
 
@@ -175,12 +175,12 @@ def machine_config_targets(plan: dict[str, Json]) -> list[MachineConfigTarget]:
     return targets
 
 
-def hide_secrets(line: str) -> str:
+def mask_diff_line(line: str) -> str:
     """Keep a machine-config diff line readable but drop key/token/certificate material."""
     body = (line[1:] if line[:1] in "+-" else line).lstrip()
     key, separator, _ = body.partition(":")
     name = key.strip().lower()
-    if separator and (name == "ca" or any(marker in name for marker in SECRET_KEY_MARKERS)):
+    if separator and (name == "ca" or any(marker in name for marker in MASKED_KEY_MARKERS)):
         return f"{line[: len(line) - len(body)]}{key}: (hidden)"
     if (" " not in body and len(body) > LONG_VALUE) or "PRIVATE KEY" in body:
         return f"{line[: len(line) - len(body)]}(hidden)"

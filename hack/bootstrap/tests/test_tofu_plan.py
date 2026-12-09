@@ -157,11 +157,11 @@ def test_machine_config_targets_are_the_reapplied_nodes_with_known_config() -> N
     ]
 
 
-def test_hide_secrets_keeps_structure_and_drops_material() -> None:
-    assert tofu_plan.hide_secrets("+    issuer: https://dex") == "+    issuer: https://dex"
-    assert tofu_plan.hide_secrets("-    token: abcdef") == "-    token: (hidden)"
-    assert tofu_plan.hide_secrets("+      crt: LS0tLS1C") == "+      crt: (hidden)"
-    assert tofu_plan.hide_secrets("+    ca: MIIB") == "+    ca: (hidden)"
-    assert tofu_plan.hide_secrets("+      " + "A" * 80) == "+      (hidden)"
-    assert tofu_plan.hide_secrets("+ -----BEGIN RSA PRIVATE KEY-----") == "+ (hidden)"
-    assert tofu_plan.hide_secrets("+      claim: email") == "+      claim: email"
+def test_mask_diff_line_keeps_structure_and_drops_material() -> None:
+    assert tofu_plan.mask_diff_line("+    issuer: https://dex") == "+    issuer: https://dex"
+    assert tofu_plan.mask_diff_line("-    token: abcdef") == "-    token: (hidden)"
+    assert tofu_plan.mask_diff_line("+      crt: LS0tLS1C") == "+      crt: (hidden)"
+    assert tofu_plan.mask_diff_line("+    ca: MIIB") == "+    ca: (hidden)"
+    assert tofu_plan.mask_diff_line("+      " + "A" * 80) == "+      (hidden)"
+    assert tofu_plan.mask_diff_line("+ -----BEGIN RSA PRIVATE KEY-----") == "+ (hidden)"
+    assert tofu_plan.mask_diff_line("+      claim: email") == "+      claim: email"
