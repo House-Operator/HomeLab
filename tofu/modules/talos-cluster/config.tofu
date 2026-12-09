@@ -53,11 +53,24 @@ data "talos_machine_configuration" "this" {
       # UnattendedInstallConfig document (machine.install is incompatible with it).
       # Derived from talos_version, so it moves with the single Renovate "talos" PR
       # (talosctl + talos_version).
+      #
+      # The document also REQUIRES provisioning.diskSelector.match (Talos rejects the config
+      # otherwise: "provisioning.diskSelector.match is required"). It must select the OS
+      # disk only — scsi0 here, i.e. the first disk. The Proxmox CSI driver hot-plugs the
+      # PVC disks as further scsi disks, and the OS disk is resized out-of-band, so neither
+      # size nor "any scsi disk" is safe. `wipe = false` so a (re)install can never wipe a
+      # node that already holds etcd / ephemeral / PVC state (the Talos default is to wipe).
       yamlencode({
         apiVersion = "v1alpha1"
         kind       = "UnattendedInstallConfig"
         installer = {
           image = "${local.factory_url}/metal-installer/${local.schematic_id[each.value.gpu ? "nvidia" : "base"]}:${var.cluster.talos_version}"
+        }
+        provisioning = {
+          diskSelector = {
+            match = "disk.transport == 'scsi' && disk.dev_path == '/dev/sda'"
+          }
+          wipe = false
         }
       }),
     ],
