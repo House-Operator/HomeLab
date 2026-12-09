@@ -8,7 +8,7 @@ from pathlib import Path
 from homelab_backup import config
 from homelab_backup.session import Session
 from homelab_bootstrap.console import log
-from homelab_bootstrap.errors import BootstrapError, CommandError
+from homelab_bootstrap.errors import BootstrapError
 from homelab_bootstrap.proc import Runner
 
 
@@ -34,37 +34,18 @@ def _tag_args(tags: Sequence[str]) -> list[str]:
     return [arg for tag in tags for arg in ("--tag", tag)]
 
 
-def snapshot_ids(runner: Runner, env: dict[str, str], tag: str) -> set[str]:
-    out = runner.run("restic", "snapshots", "--tag", tag, "--json", env=env).stdout
-    return {part.split('"', 1)[0] for part in out.split('"id":"')[1:]}
+def backup_bytes(
+    runner: Runner, env: dict[str, str], data: bytes, filename: str, tags: Sequence[str]
+) -> None:
+    """restic backup --stdin: nothing touches the disk."""
+    runner.run(
+        "restic", "backup", "--stdin", "--stdin-filename", filename, *_tag_args(tags),
+        input_bytes=data, env=env, mutating=True,
+    )  # fmt: skip
 
 
 def backup_file(runner: Runner, env: dict[str, str], path: Path, tags: Sequence[str]) -> None:
     runner.run("restic", "backup", *_tag_args(tags), str(path), env=env, mutating=True)
-
-
-def backup_stream(
-    runner: Runner,
-    env: dict[str, str],
-    producer: Sequence[str],
-    producer_env: dict[str, str],
-    *,
-    filename: str,
-    tags: Sequence[str],
-) -> None:
-    """producer | restic backup --stdin. A failed producer must not leave a truncated snapshot."""
-    before = snapshot_ids(runner, env, tags[-1])
-    try:
-        runner.pipe(
-            producer,
-            ["restic", "backup", "--stdin", "--stdin-filename", filename, *_tag_args(tags)],
-            producer_env=producer_env,
-            consumer_env=env,
-        )
-    except CommandError:
-        for stale in snapshot_ids(runner, env, tags[-1]) - before:
-            runner.run("restic", "forget", stale, env=env, check=False, mutating=True)
-        raise
 
 
 def prune(runner: Runner, env: dict[str, str], tag: str) -> None:

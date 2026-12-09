@@ -13,17 +13,19 @@ from fakes import (  # noqa: F401 - fixtures are imported so pytest finds them
     CA_PEM,
     SECRETS,
     FakeRunner,
+    FakeSocket,
     FakeVault,
     _redactor,
     assert_no_secret_in_argv,
     env,
+    make_zip,
     repo,
 )
 from homelab_backup import apps, cli, cluster, config, kubeconfig
 from homelab_backup.session import _terminate, open_session
 from homelab_backup.vault import VaultClient, github_oidc_token
 from homelab_bootstrap.console import configure_logging
-from homelab_bootstrap.errors import BootstrapError, CommandError, ConfigurationError
+from homelab_bootstrap.errors import BootstrapError, ConfigurationError
 
 
 def session_for(role, env, repo, vault, runner):
@@ -34,63 +36,78 @@ def workdirs(env: dict[str, str]) -> list[Path]:
     return list(Path(env["RUNNER_TEMP"]).iterdir())
 
 
-def test_apps_streams_both_targets_with_unchanged_tags_and_filenames(env, repo):
-    vault, runner = FakeVault(), FakeRunner(environ={})
+def test_apps_backs_up_the_zigbee2mqtt_zip_with_unchanged_tags(env, repo):
+    vault, runner, socket = FakeVault(), FakeRunner(environ={}), FakeSocket()
     with session_for(config.ROLE_APPS, env, repo, vault, runner) as session:
-        apps.backup_apps(session)
+        apps.backup_apps(session, open_socket=socket.opener())
 
-    assert vault.minted == [("backup-apps", "zigbee2mqtt")]
-    producers = [" ".join(p[0]) for p in runner.piped]
-    assert "exec deploy/zigbee2mqtt -c zigbee2mqtt -- tar cf - -C /app/data ." in producers[0]
-    assert "exec deploy/mosquitto -c mosquitto -- tar cf - -C /mosquitto/data ." in producers[1]
-    consumers = [" ".join(p[1]) for p in runner.piped]
-    assert (
-        "--stdin --stdin-filename zigbee2mqtt-data.tar --tag app --tag zigbee2mqtt" in consumers[0]
-    )
-    assert "--stdin --stdin-filename mosquitto-data.tar --tag app --tag mosquitto" in consumers[1]
+    request = json.loads(socket.sent[0])
+    assert request["topic"] == "bridge/request/backup"
+    ((args, data),) = runner.backed_up
+    assert args[:4] == ("backup", "--stdin", "--stdin-filename", "zigbee2mqtt-backup.zip")
+    assert "--tag" in args and "app" in args and "zigbee2mqtt" in args
+    assert data == socket.zip_bytes
     prunes = [c for c in runner.calls if c.tool == "restic" and c.args[0] == "forget"]
     assert prunes and "app" in prunes[-1].args and "--prune" in prunes[-1].args
     assert_no_secret_in_argv(runner)
 
 
-def test_apps_credentials_reach_children_only_through_env(env, repo):
-    vault, runner = FakeVault(), FakeRunner(environ={})
+def test_apps_needs_no_kubernetes_access(env, repo):
+    vault, runner, socket = FakeVault(), FakeRunner(environ={}), FakeSocket()
     with session_for(config.ROLE_APPS, env, repo, vault, runner) as session:
-        apps.backup_apps(session)
-    _, consumer, producer_env, consumer_env = runner.piped[0]
-    assert consumer_env["RESTIC_PASSWORD"] == SECRETS["restic_password"]
-    assert consumer_env["AWS_SECRET_ACCESS_KEY"] == SECRETS["r2_secret"]
-    assert consumer_env["RESTIC_REPOSITORY"].endswith("/homelab-bkt/restic-apps")
-    assert set(producer_env) == {"KUBECONFIG"}  # the kubectl side never sees R2/restic
-    assert "RESTIC_PASSWORD" not in producer_env
+        apps.backup_apps(session, open_socket=socket.opener())
+    assert vault.minted == []
+    assert not any(c.tool == "kubectl" for c in runner.calls)
+    assert not [p for p in (vault.requests) if "kubernetes/creds" in p[1]]
 
 
-def test_apps_kubeconfig_is_scoped_0600_and_gone_afterwards(env, repo):
+def test_apps_credentials_reach_restic_only_through_env(env, repo):
+    vault, runner, socket = FakeVault(), FakeRunner(environ={}), FakeSocket()
+    with session_for(config.ROLE_APPS, env, repo, vault, runner) as session:
+        apps.backup_apps(session, open_socket=socket.opener())
+    backup_env = next(
+        e for e, c in zip(runner.seen_env, runner.calls, strict=True) if c.args[:1] == ("backup",)
+    )
+    assert backup_env["RESTIC_PASSWORD"] == SECRETS["restic_password"]
+    assert backup_env["AWS_SECRET_ACCESS_KEY"] == SECRETS["r2_secret"]
+    assert backup_env["RESTIC_REPOSITORY"].endswith("/homelab-bkt/restic-apps")
+
+
+@pytest.mark.parametrize(
+    ("socket", "message"),
+    [
+        (FakeSocket(status="error"), "refused the backup"),
+        (FakeSocket(zip_bytes=b"not a zip"), "not a valid zip"),
+        (FakeSocket(zip_bytes=make_zip({"state.json": b"{}"})), "no database.db"),
+        (FakeSocket(answer=False), "failed"),
+        (FakeSocket(wrong_transaction=True), "failed"),
+    ],
+)
+def test_apps_never_writes_a_bad_backup(env, repo, socket, message):
+    vault, runner = FakeVault(), FakeRunner(environ={})
+    with (
+        pytest.raises(BootstrapError, match=message),
+        session_for(config.ROLE_APPS, env, repo, vault, runner) as session,
+    ):
+        apps.backup_apps(session, open_socket=socket.opener())
+    assert runner.backed_up == []
+    assert vault.revoked and not workdirs(env)
+
+
+def test_cluster_kubeconfig_is_scoped_0600_and_gone_afterwards(env, repo):
     vault, runner = FakeVault(), FakeRunner(environ={})
     seen = {}
-    with session_for(config.ROLE_APPS, env, repo, vault, runner) as session:
-        apps.backup_apps(session)
-        path = Path(runner.piped[0][2]["KUBECONFIG"])
+    with session_for(config.ROLE_CLUSTER, env, repo, vault, runner) as session:
+        cluster.backup_cluster(session)
+        path = session.workdir / "kubeconfig"
         seen["mode"] = stat.S_IMODE(path.stat().st_mode)
         seen["body"] = json.loads(path.read_text())
     assert seen["mode"] == 0o600
     body = seen["body"]
     assert body["clusters"][0]["cluster"]["server"] == "https://10.10.4.16:6443"
     assert body["users"][0]["user"]["token"] == SECRETS["k8s_token"]
-    assert body["contexts"][0]["context"]["namespace"] == "zigbee2mqtt"
+    assert body["contexts"][0]["context"]["namespace"] == "kube-system"
     assert not workdirs(env)  # the whole session directory is shredded
-
-
-def test_failed_stream_removes_the_truncated_snapshot(env, repo):
-    vault, runner = FakeVault(), FakeRunner(environ={}, fail_pipe=True)
-    with (
-        pytest.raises(CommandError),
-        session_for(config.ROLE_APPS, env, repo, vault, runner) as session,
-    ):
-        apps.backup_apps(session)
-    assert runner.forgotten == ["snap0001"]
-    assert runner.snapshots["zigbee2mqtt"] == []
-    assert vault.revoked and not workdirs(env)
 
 
 def test_cluster_backs_up_three_artifacts_with_the_old_tags_and_names(env, repo):

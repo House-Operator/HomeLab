@@ -4,14 +4,13 @@ name: backup-apps
 # to Cloudflare R2 via restic. Separate from backup-cluster.yaml (DR artifacts).
 # Primary target: zigbee2mqtt data (database.db, coordinator_backup.json,
 # configuration.yaml network_key) so a rebuild does NOT require re-pairing every
-# Zigbee device. Also mosquitto persistence. Streamed pod->restic (no plaintext
-# on the runner disk). See docs/disaster-recovery.md.
+# Zigbee device. See docs/disaster-recovery.md.
 #
-# The logic lives in hack/backup (Python, `homelab-backup apps`). It logs in to Vault
-# with this job's OIDC token, reads only restic + R2 + the cluster CA, and asks Vault's
-# Kubernetes secrets engine for a throw-away ServiceAccount allowed to `exec` in the
-# zigbee2mqtt namespace only. The Vault token is revoked at the end (Vault deletes the
-# ServiceAccount) and every file is shredded — no admin kubeconfig, no tofu state.
+# The logic lives in hack/backup (Python, `homelab-backup apps`). It logs in to Vault with
+# this job's OIDC token, reads only restic + R2, and asks Zigbee2MQTT for its own backup over
+# the frontend websocket (bridge/request/backup) — no Kubernetes access, no admin kubeconfig,
+# no tofu state. The Vault token is revoked at the end and every file is shredded.
+# (Mosquitto has no backup API and holds only retained messages, so it is not backed up.)
 
 on:
   schedule:

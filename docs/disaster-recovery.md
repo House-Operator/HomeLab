@@ -18,9 +18,9 @@ both encrypting to the Cloudflare R2 bucket `house-operator` with **restic**
 | Workflow | restic repo | Artifacts |
 |---|---|---|
 | `.github/workflows/backup-cluster.yaml` | `restic-cluster` | Sealed Secrets controller **private key**; **Vault raft snapshot**; **Talos etcd snapshot** |
-| `.github/workflows/backup-apps.yaml` | `restic-apps` | **zigbee2mqtt** `/app/data` (no-re-pair state); **mosquitto** `/mosquitto/data` |
+| `.github/workflows/backup-apps.yaml` | `restic-apps` | **zigbee2mqtt** data folder as Zigbee2MQTT's own backup zip, fetched through its API (no-re-pair state); Mosquitto is no longer backed up (retained messages only, republished by its clients) |
 
-Both workflows are thin wrappers around the Python tool `hack/backup` (`homelab-backup apps|cluster`, see its README): no admin kubeconfig or tofu state is involved — Vault mints a job-scoped, revocable ServiceAccount, the Vault snapshot goes over Vault's HTTP API and the etcd snapshot uses a Talos client cert limited to `os:etcd:backup`. After a Vault restore the `configure-auth` hook re-creates the engine and roles.
+Both workflows are thin wrappers around the Python tool `hack/backup` (`homelab-backup apps|cluster`, see its README): no admin kubeconfig or tofu state is involved. `apps` asks Zigbee2MQTT for its own backup over its websocket API (no Kubernetes access at all); `cluster` fetches the Vault snapshot over Vault's HTTP API, reads the sealed-secrets key with a job-scoped, revocable ServiceAccount minted by Vault, and takes the etcd snapshot with a Talos client cert limited to `os:etcd:backup`. After a Vault restore the `configure-auth` hook re-creates the engine and roles.
 
 No large/regenerable data is backed up (see the loss table).
 
@@ -34,7 +34,7 @@ No large/regenerable data is backed up (see the loss table).
 | Vault KV (Proxmox, tofu passphrase, R2, GitHub App, restic pw) | Vault PVC + `restic-cluster` (raft snapshot) | 🟢 restored; unseal keys in git `vault-init` |
 | Full k8s object store | etcd + `restic-cluster` | 🟢 etcd snapshot (fast path) or GitOps re-sync |
 | zigbee2mqtt data (`database.db`, `coordinator_backup.json`, `configuration.yaml` network_key) | PVC only (not git) + `restic-apps` | 🟢 restored → **no re-pair** |
-| mosquitto persistence | PVC + `restic-apps` | 🟢 restored (low value) |
+| mosquitto persistence (retained messages) | PVC only; **not backed up** since the API-based `backup-apps` | ➖ repopulated by Zigbee2MQTT / Home Assistant / Frigate (older `restic-apps` snapshots are still restored if present) |
 | Frigate recordings / event DB / model_cache | PVC | ❌ lost/regenerates (config.yaml is a git SealedSecret → ✅) |
 | Prometheus TSDB | PVC | ❌ lost (accepted) |
 | Grafana local DB (users/ad-hoc dashboards) | PVC | ❌ lost; provisioned dashboards return from git |
@@ -114,8 +114,8 @@ Once Vault is back, the normal `tofu-apply` workflow works again; re-running the
 vault read auth/github-actions/role/house-operator-backup   # policies: house-operator-ci, vault-snapshot
 # backups present
 restic -r s3:$R2_S3_API/$R2_BUCKET/restic-cluster snapshots --tag dr   # 3 artifacts
-restic -r s3:$R2_S3_API/$R2_BUCKET/restic-apps    snapshots --tag app  # zigbee2mqtt + mosquitto
-restic -r …/restic-apps dump latest --tag zigbee2mqtt zigbee2mqtt-data.tar | tar tf - | grep -E 'database.db|coordinator_backup.json|configuration.yaml'
+restic -r s3:$R2_S3_API/$R2_BUCKET/restic-apps    snapshots --tag app  # zigbee2mqtt
+restic -r …/restic-apps dump latest --tag zigbee2mqtt zigbee2mqtt-backup.zip | bsdtar tf - | grep -E 'database.db|coordinator_backup.json'   # (older snapshots: zigbee2mqtt-data.tar)
 # post-recovery
 kubectl -n vault get secret vault-init         # decrypts => sealed-secrets key correct
 kubectl -n argocd get applications             # Synced/Healthy

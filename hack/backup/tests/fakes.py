@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
@@ -10,7 +10,6 @@ from urllib.request import Request
 
 import pytest
 
-from homelab_bootstrap.errors import CommandError
 from homelab_bootstrap.proc import Call, Result, Runner
 from homelab_bootstrap.redact import REDACTOR
 
@@ -111,12 +110,8 @@ class FakeRunner(Runner):
     backed_up: list[tuple[tuple[str, ...], bytes]] = field(
         default_factory=list[tuple[tuple[str, ...], bytes]]
     )
-    piped: list[tuple[Sequence[str], Sequence[str], Mapping[str, str], Mapping[str, str]]] = field(
-        default_factory=list
-    )
     seen_env: list[Mapping[str, str]] = field(default_factory=list[Mapping[str, str]])
     repo_exists: bool = True
-    fail_pipe: bool = False
     forgotten: list[str] = field(default_factory=list[str])
     counter: int = 0
 
@@ -128,16 +123,6 @@ class FakeRunner(Runner):
         snapshot = f"snap{self.counter:04d}"
         self.snapshots.setdefault(tag, []).append(snapshot)
         return snapshot
-
-    def pipe(  # type: ignore[override]
-        self, producer, consumer, *, producer_env=None, consumer_env=None, timeout=0, mutating=True
-    ) -> None:
-        self.calls.append(Call(consumer[0], tuple(consumer[1:]), mutating))
-        self.piped.append((producer, consumer, dict(producer_env or {}), dict(consumer_env or {})))
-        tags = [consumer[i + 1] for i, a in enumerate(consumer) if a == "--tag"]
-        self._new_snapshot(tags[-1])  # restic creates the snapshot even from a truncated stream
-        if self.fail_pipe:
-            raise CommandError("producer failed")
 
     def run(  # type: ignore[override]
         self,
@@ -168,8 +153,8 @@ class FakeRunner(Runner):
                     )
                 return Result(0, f"ID Time\n{len(ids)} snapshots", "")
             elif args[0] == "backup":
-                path = Path(args[-1])
-                self.backed_up.append((args, path.read_bytes()))
+                data = input_bytes if "--stdin" in args else Path(args[-1]).read_bytes()
+                self.backed_up.append((args, data or b""))
                 tags = [args[i + 1] for i, a in enumerate(args) if a == "--tag"]
                 self._new_snapshot(tags[-1])
             elif args[0] == "forget" and not args[1].startswith("--"):
@@ -213,7 +198,66 @@ def assert_no_secret_in_argv(runner: FakeRunner) -> None:
         line = " ".join((call.tool, *call.args))
         for name, value in SECRETS.items():
             assert value not in line, f"{name} leaked into argv: {line[:80]}"
-    for producer, consumer, _, _ in runner.piped:
-        line = " ".join([*producer, *consumer])
-        for name, value in SECRETS.items():
-            assert value not in line, f"{name} leaked into a pipe argv"
+
+
+def make_zip(members: dict[str, bytes] | None = None) -> bytes:
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in (
+            members or {"database.db": b"{}", "coordinator_backup.json": b"{}"}
+        ).items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+@dataclass
+class FakeSocket:
+    """A Zigbee2MQTT frontend websocket: noise first, then the answer to our request."""
+
+    zip_bytes: bytes = field(default_factory=make_zip)
+    status: str = "ok"
+    answer: bool = True
+    wrong_transaction: bool = False
+    inbox: list[str] = field(default_factory=list[str])
+    sent: list[str] = field(default_factory=list[str])
+
+    def __enter__(self) -> FakeSocket:
+        self.inbox = [
+            json.dumps({"topic": "bridge/state", "payload": {"state": "online"}}),
+            json.dumps(
+                {"topic": "bridge/response/backup", "payload": {"transaction": "someone-else"}}
+            ),
+            json.dumps(["not", "a", "frame"]),
+        ]
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def send(self, message: str) -> None:
+        import base64
+
+        self.sent.append(message)
+        transaction = json.loads(message)["payload"]["transaction"]
+        if not self.answer:
+            return
+        payload: dict[str, object] = {
+            "transaction": "wrong" if self.wrong_transaction else transaction,
+            "status": self.status,
+        }
+        if self.status == "ok":
+            payload["data"] = {"zip": base64.b64encode(self.zip_bytes).decode()}
+        else:
+            payload["error"] = "coordinator unavailable"
+        self.inbox.append(json.dumps({"topic": "bridge/response/backup", "payload": payload}))
+
+    def recv(self, timeout: float | None = None) -> str:
+        if not self.inbox:
+            raise TimeoutError("no frame")
+        return self.inbox.pop(0)
+
+    def opener(self):
+        return lambda _url: self

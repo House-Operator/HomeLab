@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "homelab-bootstrap",
+    "websockets>=15.0",
 ]
 
 [project.scripts]

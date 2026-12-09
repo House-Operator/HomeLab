@@ -12,6 +12,8 @@ VAULT_ADDR = "http://vault.lan"
 JWT_MOUNT = "github-actions"
 AUDIENCE = "https://github.com/House-Operator"
 KV_MOUNT = "house-operator"
+# Zigbee2MQTT frontend websocket (same LAN gateway route the UI uses; base_url is "/").
+ZIGBEE2MQTT_WS = "ws://zigbee2mqtt.lan/api"
 TFVARS = Path("tofu/clusters/prod/talos_cluster.auto.tfvars")
 
 REPO_CLUSTER = "restic-cluster"
