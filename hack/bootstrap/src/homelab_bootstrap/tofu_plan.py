@@ -8,6 +8,7 @@ Uses the machine-readable plan (`resource_changes`), never the human text. Sensi
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any, cast
 
 Json = Any
@@ -145,3 +146,42 @@ def summarize(plan: dict[str, Json]) -> list[str]:
 def parse(show_json: str) -> dict[str, Json]:
     parsed = json.loads(show_json)
     return cast(dict[str, Json], parsed) if isinstance(parsed, dict) else {}
+
+
+APPLY_TYPE = "talos_machine_configuration_apply"
+SECRET_KEY_MARKERS = ("key", "token", "secret", "password", "crt", "certificate")
+LONG_VALUE = 60
+
+
+@dataclass(frozen=True)
+class MachineConfigTarget:
+    address: str
+    node: str
+    config: str
+
+
+def machine_config_targets(plan: dict[str, Json]) -> list[MachineConfigTarget]:
+    """Nodes whose machine config the plan will (re)apply, with the config it will send."""
+    targets: list[MachineConfigTarget] = []
+    for resource in cast(list[dict[str, Json]], plan.get("resource_changes") or []):
+        change = cast(dict[str, Json], resource["change"])
+        actions = cast(list[str], change["actions"])
+        if resource.get("type") != APPLY_TYPE or not {"update", "create"} & set(actions):
+            continue
+        after = cast(dict[str, Json], change.get("after") or {})
+        node, config = after.get("node"), after.get("machine_configuration_input")
+        if isinstance(node, str) and isinstance(config, str) and config:
+            targets.append(MachineConfigTarget(str(resource["address"]), node, config))
+    return targets
+
+
+def hide_secrets(line: str) -> str:
+    """Keep a machine-config diff line readable but drop key/token/certificate material."""
+    body = (line[1:] if line[:1] in "+-" else line).lstrip()
+    key, separator, _ = body.partition(":")
+    name = key.strip().lower()
+    if separator and (name == "ca" or any(marker in name for marker in SECRET_KEY_MARKERS)):
+        return f"{line[: len(line) - len(body)]}{key}: (hidden)"
+    if (" " not in body and len(body) > LONG_VALUE) or "PRIVATE KEY" in body:
+        return f"{line[: len(line) - len(body)]}(hidden)"
+    return line

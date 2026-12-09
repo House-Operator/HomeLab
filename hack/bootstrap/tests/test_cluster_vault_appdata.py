@@ -490,3 +490,89 @@ def test_app_data_skips_apps_without_a_snapshot(ctx_factory) -> None:
     ctx, runner, _ = ctx_factory(appdata_handler(present=False, snapshots=False))
     appdata.restore_app_data(ctx)
     assert runner.piped == []
+
+
+# ── live machine-config comparison ────────────────────────────────────────────────────
+
+
+def machine_config_plan(*nodes: tuple[str, str]) -> dict:
+    return {
+        "resource_changes": [
+            {
+                "address": f"apply.this[node-{ip[-1]}]",
+                "type": "talos_machine_configuration_apply",
+                "change": {
+                    "actions": ["update"],
+                    "before": {},
+                    "after": {"node": ip, "machine_configuration_input": config},
+                },
+            }
+            for ip, config in nodes
+        ]
+    }
+
+
+def live_diff_handler(outputs: dict[str, Result], *, talosconfig: Result | None = None):
+    talosconfig = talosconfig or Result(0, "tc", "")
+
+    def handler(tool, args, stdin, env) -> Result:
+        if tool == "tofu" and args[0] == "output":
+            return talosconfig
+        if tool == "talosctl":
+            node = args[args.index("--nodes") + 1]
+            assert "apply-config" in args
+            assert "--dry-run" in args  # never a real apply
+            return outputs[node]
+        return OK
+
+    return handler
+
+
+def test_live_diff_reports_identical_and_differing_nodes(ctx_factory, tmp_path, caplog) -> None:
+    import logging
+
+    diff = (
+        "--- a\n+++ b\n@@ -1,3 +1,4 @@\n+    kind: KubeAuthenticationConfig\n"
+        "+    token: SECRETTOKEN\n-    old: line\n"
+    )
+    outputs = {"10.0.0.1": Result(0, diff, ""), "10.0.0.2": Result(0, "no changes\n", "")}
+    ctx, runner, _ = ctx_factory(live_diff_handler(outputs))
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session.workdir.mkdir()
+    plan = machine_config_plan(("10.0.0.1", "cfg-1"), ("10.0.0.2", "cfg-2"))
+    with caplog.at_level(logging.INFO, logger="homelab_bootstrap"):
+        cluster.diff_live_machine_configs(ctx, session, plan)
+    text = caplog.text
+    assert "apply.this[node-1]: differs from the live config" in text
+    assert "KubeAuthenticationConfig" in text
+    assert "SECRETTOKEN" not in text
+    assert "token: (hidden)" in text
+    assert "apply.this[node-2]: identical to the live config" in text
+    assert runner.mutating_calls() == []
+    config_file = session.workdir / "live-config" / "10.0.0.1.yaml"
+    assert config_file.read_text() == "cfg-1"
+    assert oct(config_file.stat().st_mode & 0o777) == "0o600"
+
+
+def test_live_diff_is_skipped_without_talosconfig_or_talosctl(ctx_factory, tmp_path) -> None:
+    ctx, runner, _ = ctx_factory(live_diff_handler({}, talosconfig=Result(1, "", "no such output")))
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session.workdir.mkdir()
+    cluster.diff_live_machine_configs(ctx, session, machine_config_plan(("10.0.0.1", "c")))
+    assert not any(call.tool == "talosctl" for call in runner.calls)
+
+    runner.which = lambda tool: None if tool == "talosctl" else f"/fake/{tool}"
+    cluster.diff_live_machine_configs(ctx, session, machine_config_plan(("10.0.0.1", "c")))
+    assert not any(call.tool == "talosctl" for call in runner.calls)
+
+
+def test_live_diff_failure_is_not_fatal(ctx_factory, tmp_path, caplog) -> None:
+    import logging
+
+    outputs = {"10.0.0.1": Result(1, "", "connection refused")}
+    ctx, _, _ = ctx_factory(live_diff_handler(outputs))
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session.workdir.mkdir()
+    with caplog.at_level(logging.INFO, logger="homelab_bootstrap"):
+        cluster.diff_live_machine_configs(ctx, session, machine_config_plan(("10.0.0.1", "c")))
+    assert "could not compare (connection refused)" in caplog.text
