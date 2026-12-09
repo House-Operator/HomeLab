@@ -127,3 +127,41 @@ def test_values_derived_from_secrets_are_not_leaked_when_unknown_or_nested() -> 
     assert "output: (changes) -> (known after apply)" in text
     assert "cfg.k: (sensitive value) -> (sensitive value)" in text
     assert "cfg.n: 1 -> 2" in text
+
+
+def apply_resource(address: str, actions: list[str], node: str, config: object) -> dict:
+    return {
+        "address": address,
+        "type": "talos_machine_configuration_apply",
+        "change": {
+            "actions": actions,
+            "before": {},
+            "after": {"node": node, "machine_configuration_input": config},
+        },
+    }
+
+
+def test_machine_config_targets_are_the_reapplied_nodes_with_known_config() -> None:
+    plan = {
+        "resource_changes": [
+            apply_resource("a.cp", ["update"], "10.0.0.1", "cfg-cp"),
+            apply_resource("a.w0", ["delete", "create"], "10.0.0.2", "cfg-w0"),
+            apply_resource("a.noop", ["no-op"], "10.0.0.3", "cfg"),
+            apply_resource("a.unknown", ["update"], "10.0.0.4", None),
+            {"address": "other.thing", "type": "proxmox_vm", "change": {"actions": ["update"]}},
+        ]
+    }
+    assert [(t.address, t.node, t.config) for t in tofu_plan.machine_config_targets(plan)] == [
+        ("a.cp", "10.0.0.1", "cfg-cp"),
+        ("a.w0", "10.0.0.2", "cfg-w0"),
+    ]
+
+
+def test_hide_secrets_keeps_structure_and_drops_material() -> None:
+    assert tofu_plan.hide_secrets("+    issuer: https://dex") == "+    issuer: https://dex"
+    assert tofu_plan.hide_secrets("-    token: abcdef") == "-    token: (hidden)"
+    assert tofu_plan.hide_secrets("+      crt: LS0tLS1C") == "+      crt: (hidden)"
+    assert tofu_plan.hide_secrets("+    ca: MIIB") == "+    ca: (hidden)"
+    assert tofu_plan.hide_secrets("+      " + "A" * 80) == "+      (hidden)"
+    assert tofu_plan.hide_secrets("+ -----BEGIN RSA PRIVATE KEY-----") == "+ (hidden)"
+    assert tofu_plan.hide_secrets("+      claim: email") == "+      claim: email"

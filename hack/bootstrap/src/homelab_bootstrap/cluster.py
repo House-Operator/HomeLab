@@ -13,7 +13,7 @@ import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from homelab_bootstrap import r2, tofu_plan
 from homelab_bootstrap.console import log
@@ -29,6 +29,7 @@ RUNNER_STATE = "/opt/homelab/state/prod.tfstate"
 CILIUM_APP = "k8s/infra/network/cilium/application.yaml"
 ARGOCD_APP = "k8s/infra/controllers/argocd/application.yaml"
 API_WAIT_SECONDS = 300
+MAX_DIFF_LINES = 60
 PLAN_FILE = "tfplan"  # inside the private tofu copy, which is shredded when the session ends
 
 
@@ -113,20 +114,78 @@ def require_kubeconfig(ctx: Context) -> None:
         raise ConfigurationError("no kubeconfig in the tofu state: has the cluster been created?")
 
 
-def log_plan_changes(ctx: Context, session: TofuSession) -> None:
-    """Show what the saved plan will do, from `tofu show -json` (informational, never fatal)."""
+def read_plan(ctx: Context, session: TofuSession) -> dict[str, Any] | None:
     shown = ctx.runner.run(
         "tofu", "show", "-json", "-no-color", PLAN_FILE,
         cwd=session.workdir, env=session.env, check=False,
     )  # fmt: skip
     try:
-        lines = tofu_plan.summarize(tofu_plan.parse(shown.stdout)) if shown.ok else []
-    except (ValueError, KeyError, TypeError):
+        return tofu_plan.parse(shown.stdout) if shown.ok else None
+    except ValueError:
+        return None
+
+
+def log_plan_changes(plan: dict[str, Any] | None) -> None:
+    """Show what the saved plan will do (informational, never fatal)."""
+    try:
+        lines = tofu_plan.summarize(plan) if plan is not None else []
+    except (KeyError, TypeError):
         lines = []
     if not lines:
         log.info("  (could not read the plan details; run `tofu plan` in the workdir)")
     for line in lines:
         log.info("  %s", line)
+
+
+def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str, Any]) -> None:
+    """For each node the plan re-applies, show how its new machine config differs from the
+    live one (`talosctl apply-config --dry-run`). Read-only; skipped when it can't be done."""
+    run = ctx.runner
+    try:
+        targets = tofu_plan.machine_config_targets(plan)
+    except (KeyError, TypeError):
+        targets = []
+    if not targets:
+        return
+    if run.which("talosctl") is None:
+        log.info("  (talosctl not found: skipping the live machine-config comparison)")
+        return
+    talosconfig = run.run(
+        "tofu", "output", "-raw", "talosconfig", cwd=session.workdir, env=session.env, check=False
+    )
+    if not talosconfig.ok or not talosconfig.stdout.strip():
+        log.info("  (no talosconfig in the tofu state yet: nothing live to compare with)")
+        return
+    private = session.workdir / "live-config"
+    private.mkdir(mode=0o700, exist_ok=True)
+    client = private / "talosconfig"
+    write_atomic(client, talosconfig.stdout, 0o600)
+    log.info("live machine-config comparison (talosctl apply-config --dry-run):")
+    for target in targets:
+        candidate = private / f"{target.node}.yaml"
+        write_atomic(candidate, target.config, 0o600)
+        result = run.run(
+            "talosctl", "--talosconfig", str(client), "--nodes", target.node,
+            "--endpoints", target.node, "apply-config", "--dry-run", "--mode", "auto",
+            "--file", str(candidate), check=False, timeout=60,
+        )  # fmt: skip
+        if not result.ok:
+            log.info("  %s: could not compare (%s)", target.address, result.stderr.strip()[:120])
+            continue
+        lines = [ln for ln in (result.stdout + result.stderr).splitlines() if ln.strip()]
+        diff = [
+            ln
+            for ln in lines
+            if ln.startswith(("+", "-", "@@")) and not ln.startswith(("+++", "---"))
+        ]
+        if not diff:
+            log.info("  %s: identical to the live config", target.address)
+            continue
+        log.info("  %s: differs from the live config:", target.address)
+        for ln in diff[:MAX_DIFF_LINES]:
+            log.info("      %s", tofu_plan.shorten(tofu_plan.hide_secrets(ln)))
+        if len(diff) > MAX_DIFF_LINES:
+            log.info("      … %d more lines", len(diff) - MAX_DIFF_LINES)
 
 
 def apply_infrastructure(ctx: Context) -> None:
@@ -141,7 +200,10 @@ def apply_infrastructure(ctx: Context) -> None:
     elif plan.returncode == 2:  # noqa: PLR2004 - tofu: 2 = changes pending
         summary = [ln for ln in plan.stdout.splitlines() if ln.startswith("Plan:")]
         log.info("infrastructure changes pending: %s", summary[0] if summary else "see plan")
-        log_plan_changes(ctx, session)
+        plan_json = read_plan(ctx, session)
+        log_plan_changes(plan_json)
+        if plan_json is not None:
+            diff_live_machine_configs(ctx, session, plan_json)
         run.run(
             "tofu", "apply", "-input=false", "-no-color", "-auto-approve", "-lock-timeout=60s",
             cwd=session.workdir, env=session.env, mutating=True,
