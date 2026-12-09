@@ -81,7 +81,7 @@ spec:
               # environment approval cannot assume it. (house-operator above
               # stays for the non-deploy main workflows: backup-apps, renovate,
               # tofu-plan dispatch.)
-              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","environment":"homelab","job_workflow_ref":["House-Operator/HomeLab/.github/workflows/tofu-apply.yaml@refs/heads/main","House-Operator/HomeLab/.github/workflows/bootstrap.yaml@refs/heads/main"]},"token_policies":["house-operator-ci"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","environment":"homelab","job_workflow_ref":["House-Operator/HomeLab/.github/workflows/tofu-apply.yaml@refs/heads/main"]},"token_policies":["house-operator-ci"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator-deploy -
 
               echo "GitHub Actions JWT auth configured."

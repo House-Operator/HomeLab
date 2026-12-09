@@ -1,0 +1,81 @@
+# homelab-bootstrap
+
+Operator-run cold start of the HomeLab: **empty Proxmox → gh-runner → cluster → Argo CD → Vault**.
+It replaces the former `bootstrap` workflow and `scripts/dr-cold-start.sh`.
+
+It runs on **your machine** (needs network access to Proxmox, and to VLAN 4 for the cluster
+phases) and is **idempotent**: every step observes the real system first and only acts on a
+difference, so a second run on a finished lab changes nothing (`--plan` shows exactly that).
+
+## Setup
+
+```sh
+mise install                          # tofu, kubectl, helm, restic, … (pinned in .mise.toml)
+brew install gnupg rclone openssh     # or your distro's equivalents; also openssl
+uv sync --locked --all-packages
+```
+
+## The input file
+
+One GPG-encrypted YAML (symmetric, AES256) holding only what **cannot** come from the R2 backups:
+R2 + restic credentials, the tofu state passphrase, Proxmox SSH access (key + **pinned host-key
+fingerprint**), the GitHub App, and the gh-runner's container settings (`runner.*`: VMID, one entry per NIC — `dhcp` or static, optional VLAN tag/firewall — template, sizes). Everything else is pulled
+from R2: the sealed-secrets key, the Vault raft snapshot (which carries the whole KV), the tofu
+state and the zigbee2mqtt/mosquitto data.
+
+```sh
+uv run --package homelab-bootstrap homelab-bootstrap secrets init secrets.yaml.gpg   # ask + encrypt
+uv run --package homelab-bootstrap homelab-bootstrap secrets validate secrets.yaml.gpg
+```
+
+No plaintext copy is ever written. Keep an offline backup of the `.gpg` file; the passphrase is the
+only thing you must remember. The schema is `src/homelab_bootstrap/inputs.py` (unknown fields are
+rejected). Optional: `proxmox.api_token` (an existing `tofu@pve!provider=…`; on an empty host the
+tool creates it), `proxmox.gpu` (defaults from `docs/host-prep.md`), `vault.kv_fallback` (only used
+if R2 has no raft snapshot).
+
+## Running
+
+```sh
+uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --plan   # observe only
+uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg          # everything
+uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phase platform --phase vault
+```
+
+| Phase | What it does |
+|---|---|
+| `preflight` | tools, Proxmox reachable, both restic repos open with the given password, GitHub App can mint a token |
+| `proxmox` | `TofuProvisioner` role/user/ACL/token, PCI mapping, LXC template. **Guided** (exact commands, waits, re-checks): VLAN-aware bridge, IOMMU/vfio + reboot, ZFS ARC |
+| `runner` | gh-runner LXC (create / converge by VMID), packages incl. Docker, runner binary (digest-verified), root-owned job-started hook, org registration, systemd service |
+| `infrastructure` | tofu state from R2 → `plan -detailed-exitcode` → `apply` only if needed → mirror state to R2 and the runner |
+| `platform` | Gateway CRDs, Cilium, Argo CD (versions read from their Applications), repo credentials, **sealed-secrets key from restic before the root app**, project + root |
+| `vault` | fresh Vault → init → restore latest `vault-raft` snapshot (asks first) → unseal with the snapshot's keys; no snapshot → guided fresh start from `vault.kv_fallback` |
+| `appdata` | zigbee2mqtt / mosquitto data from `restic-apps`, only into empty volumes, before z2m starts |
+| `verify` | nodes Ready, Vault unsealed, runner online at GitHub |
+
+Destructive actions are never part of a plain run: recreating the Proxmox API token needs
+`--allow-destructive proxmox-token` **and** an interactive yes. A token that exists without its
+secret in the input file stops the run instead of being silently rotated.
+
+## How credentials are kept out of everything
+
+- Secrets are `SecretStr`; they reach child processes only via **stdin, inherited pipes or the
+  per-call environment — never argv** (`proc.py`; tests assert it for the cluster, Vault, runner-registration and Proxmox-token paths). Children get an
+  allow-listed environment, so `AWS_*`, `VAULT_*`, `KUBECONFIG`, `SSH_AUTH_SOCK` are not inherited.
+- The GPG passphrase and the SSH key travel over a pipe (`--passphrase-fd`, `ssh-add -`); the key
+  lives only in a private, throw-away `ssh-agent`.
+- The Proxmox host key is **pinned** to `ssh_host_fingerprint` (no trust-on-first-use).
+- Every log line, error message and exception passes through the redactor (`redact.py`), which
+  also masks IPv4/MAC addresses; no tracebacks are printed. Operator instructions keep addresses
+  (they must be copy-pasteable) but still mask secrets.
+- The work dir (`~/.homelab-bootstrap`, 0700, refused inside OneDrive/iCloud/Dropbox) holds only
+  the tofu copy and the 0600 kubeconfig, shredded at exit; core dumps are disabled.
+
+## Known limits
+
+- The GitHub App needs the organisation permission *Self-hosted runners: Read and write* for
+  automatic registration; otherwise the tool asks for a one-time registration token (hidden).
+- If a run dies between `vault operator init` and the snapshot restore, the new keys exist only in
+  memory and are lost; the tool then explains how to reset Vault's PVCs.
+- The Talos etcd snapshot is deliberately not restored (Argo CD rebuilds the workloads).
+- `TF_STATE_DIR=/opt/homelab/state` must still be set as a repository variable.

@@ -68,41 +68,40 @@ vault kv put house-operator/restic password="$(openssl rand -base64 32)"
 
 ## Full recovery runbook (empty Proxmox → cluster)
 
-Vault is down during full DR, so the normal Vault-backed workflows can't run — use
-the **break-glass** path that sources every secret from the decrypted bundle.
+Vault is down during full DR, so the Vault-backed workflows cannot run. The **operator-run
+bootstrap tool** (`hack/bootstrap`, see its README) replaces the old break-glass script: it needs
+only one GPG-encrypted input file (R2 + restic credentials, the tofu state passphrase, Proxmox SSH,
+the GitHub App, the runner's network settings) and pulls everything else from the R2 backups.
 
-1. Proxmox host up; runner reachable (VLAN4/6, vault.lan later). Decrypt the bundle
-   to a local, **non-OneDrive** dir: `age -d dr-bundle-*.age | tar xzf - -C ~/dr/bundle`.
-2. Run `TF_STATE_DIR=~/dr/tfstate scripts/dr-cold-start.sh ~/dr/bundle`. This:
-   restores tofu state from R2 → `tofu apply` (re-provisions Talos; PKI from state) →
-   installs Cilium + Argo CD → repo access via the bundle's GitHub App →
-   **applies the Sealed Secrets key from the bundle** → applies `project.yaml`/`root.yaml`.
-3. Argo CD syncs. The controller (holding the restored key) decrypts `vault-init`;
-   Vault starts; `unseal.yaml` unseals it with the restored keys; `configure-auth.yaml`
-   re-wires OIDC/policies.
-4. **If Vault KV was lost** (fresh PVC): restore the raft snapshot —
-   ```sh
-   restic -r s3:$R2_S3_API/$R2_BUCKET/restic-cluster restore latest --tag vault-raft --target ~/dr/r
-   VAULT_ADDR=http://vault.lan vault operator raft snapshot restore ~/dr/r/**/vault-raft.snap
-   ```
-   then unseal with the bundle's keys.
-5. **Zigbee no-re-pair** — after the zigbee2mqtt app syncs (fresh empty PVC), seed the
-   data **before** z2m starts. The existing `wait-for-data` initContainer blocks on
-   `/app/data/database.db`, which enforces the ordering:
-   ```sh
-   restic -r s3:$R2_S3_API/$R2_BUCKET/restic-apps dump latest --tag zigbee2mqtt zigbee2mqtt-data.tar \
-     | kubectl -n zigbee2mqtt exec -i deploy/zigbee2mqtt -c zigbee2mqtt -- tar xf - -C /app/data
-   ```
-   (Same for mosquitto `/mosquitto/data`.) The coordinator reconnects with the original
-   network key → devices stay paired.
+1. Install Proxmox; have the offline copy of `secrets.yaml.gpg` on the operator machine
+   (a local, **non-OneDrive** disk; no plaintext copy is ever written). No file yet?
+   `uv run --package homelab-bootstrap homelab-bootstrap secrets init secrets.yaml.gpg` builds and encrypts one.
+2. `uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --plan` — observes only and prints what would
+   change. Then `uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg`. It:
+   - configures the Proxmox host (API token, GPU mapping, template; shows exact commands and waits
+     for the edits that can lock you out: VLAN-aware bridge, IOMMU/vfio + reboot, ARC);
+   - creates and registers the **gh-runner** LXC;
+   - restores the tofu state from R2 → `tofu apply` (Talos PKI comes from the state);
+   - installs Cilium + Argo CD (versions read from the Applications), gives Argo CD repo access via
+     the GitHub App, **restores the Sealed Secrets key from `restic-cluster`**, applies the root app;
+   - initialises Vault, **restores the latest `vault-raft` snapshot** (asks first), unseals with the
+     snapshot's keys (from the decrypted `vault-init` Secret);
+   - restores zigbee2mqtt / mosquitto data from `restic-apps` into the PVCs **before** z2m starts
+     (the `wait-for-data` init container blocks until `database.db` exists) — no re-pair.
+3. Re-running is always safe: every step observes first, a second run changes nothing. Destructive
+   actions need `--allow-destructive <name>` plus an interactive confirmation.
+4. **No `vault-raft` snapshot in R2?** The tool initialises a new Vault, applies a live `vault-init`
+   Secret, tells you to seal it with `kubeseal` and commit it, and writes `vault.kv_fallback` from the
+   input file into KV.
+
 6. (Optional fast path) full etcd restore instead of pure GitOps re-sync:
    `restic -r …/restic-cluster restore latest --tag talos-etcd` →
    `talosctl bootstrap --recover-from=<snap>` on the control-plane.
 
-Once Vault is back, revert to the normal `bootstrap` / `tofu-apply` workflows.
+Once Vault is back, the normal `tofu-apply` workflow works again; re-running the tool is always safe.
 
 > **Cluster-only rebuild** (Vault KV intact, e.g. you re-ran `tofu apply` on a wiped
-> cluster): the normal `bootstrap` workflow now restores the sealed-secrets key
+> cluster): `homelab-bootstrap run … --phase platform` restores the sealed-secrets key
 > automatically from `restic-cluster` before the controller starts — no bundle needed.
 
 ---

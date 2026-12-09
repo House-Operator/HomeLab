@@ -21,6 +21,9 @@ build-backend = "uv_build"
 [tool.uv]
 required-version = ">=0.11.16,<0.12"  # also selects the uv that setup-uv installs in CI
 
+[tool.uv.workspace]
+members = ["hack/bootstrap"]
+
 [tool.uv.build-backend]
 module-name = "k3d_ci"
 module-root = "hack/k3d/src"
@@ -28,7 +31,7 @@ module-root = "hack/k3d/src"
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-src = ["hack/k3d/src", "hack/k3d/tests"]
+src = ["hack/k3d/src", "hack/k3d/tests", "hack/bootstrap/src", "hack/bootstrap/tests"]
 
 [tool.ruff.lint]
 select = [
@@ -46,15 +49,23 @@ ignore = [
 "hack/k3d/src/k3d_ci/process.py" = ["S603"]
 # Tests run git in throwaway repos and build fake HTTP requests.
 "hack/k3d/tests/**" = ["S101", "S105", "S106", "S310", "S603", "S607", "PLR2004", "ARG002"]
+# The bootstrap tool starts processes only through its Runner (argv lists, no shell).
+"hack/bootstrap/src/homelab_bootstrap/proc.py" = ["S603"]
+"hack/bootstrap/tests/**" = [
+    "S101", "S105", "S106", "S108", "S603", "S607", "PLR2004", "ARG001", "ARG002", "ANN",
+    "PLC0415", "PLR0911", "PLR0912", "PLR0915", "E501", "C901", "RUF012", "PT", "SIM117",
+    "BLE001", "TRY002", "TRY004", "N802",
+]
 
 [tool.pyright]
-include = ["hack/k3d"]
-extraPaths = ["hack/k3d/src"]
+include = ["hack/k3d", "hack/bootstrap"]
+extraPaths = ["hack/k3d/src", "hack/bootstrap/src"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 
 [tool.pytest.ini_options]
-testpaths = ["hack/k3d/tests"]
+testpaths = ["hack/k3d/tests", "hack/bootstrap/tests"]
+pythonpath = ["hack/bootstrap/src"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 
 [dependency-groups]

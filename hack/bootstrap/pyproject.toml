@@ -1,0 +1,21 @@
+[project]
+name = "homelab-bootstrap"
+version = "0.1.0"
+description = "Operator-run cold start of the HomeLab: Proxmox host, gh-runner, cluster, Vault."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "pydantic>=2.14.4",
+    "ruamel-yaml>=0.19.1",
+]
+
+[project.scripts]
+homelab-bootstrap = "homelab_bootstrap.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "homelab_bootstrap"
+module-root = "src"

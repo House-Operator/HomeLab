@@ -166,6 +166,7 @@ jobs:
 
   python:
     # The k3d-validate tooling (hack/k3d/src/k3d_ci) runs inside a required check — gate it here.
+    # The operator cold-start tool (hack/bootstrap) shares the same toolchain and gates.
     name: python (k3d tooling)
     runs-on: ubuntu-latest
     steps:
@@ -180,8 +181,8 @@ jobs:
         run: uv sync --locked
       - name: Lint + format (ruff)
         run: |
-          uv run --no-sync ruff check hack/k3d
-          uv run --no-sync ruff format --check hack/k3d
+          uv run --no-sync ruff check hack/k3d hack/bootstrap
+          uv run --no-sync ruff format --check hack/k3d hack/bootstrap
       - name: Type-check (pyright, strict)
         run: uv run --no-sync pyright
       - name: Unit tests (pytest)
