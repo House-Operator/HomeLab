@@ -46,6 +46,20 @@ data "talos_machine_configuration" "this" {
       templatefile("${path.module}/machine-config/hostname.yaml.tftpl", {
         hostname = each.key
       }),
+      # Pin the installer to the Image Factory image of THIS node's schematic at the
+      # cluster's talos_version. The generated default points at the vanilla
+      # schematic, so an upgrade would silently drop the system extensions
+      # (qemu-guest-agent, NVIDIA driver). Talos 1.14 holds this in the
+      # UnattendedInstallConfig document (machine.install is incompatible with it).
+      # Derived from talos_version, so it moves with the single Renovate "talos" PR
+      # (talosctl + talos_version).
+      yamlencode({
+        apiVersion = "v1alpha1"
+        kind       = "UnattendedInstallConfig"
+        installer = {
+          image = "${local.factory_url}/metal-installer/${local.schematic_id[each.value.gpu ? "nvidia" : "base"]}:${var.cluster.talos_version}"
+        }
+      }),
     ],
     each.value.gpu ? [
       templatefile("${path.module}/machine-config/nvidia.yaml.tftpl", {})
