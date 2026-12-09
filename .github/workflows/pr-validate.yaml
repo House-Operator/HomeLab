@@ -142,7 +142,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate renovate.json5
-        run: npx -y -p renovate renovate-config-validator .github/renovate.json5
+        # Resolve npm packages as they were 24 h ago (npm `before`): a just-published release
+        # can reference a dependency whose tarball has not propagated yet and 404 (seen with
+        # @aws-sdk/credential-provider-http), failing CI for reasons unrelated to the PR.
+        run: |
+          npm_config_before="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)" \
+            npx -y -p renovate renovate-config-validator .github/renovate.json5
 
   scripts:
     name: shellcheck (scripts)
