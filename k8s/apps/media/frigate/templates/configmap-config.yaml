@@ -194,7 +194,7 @@ data:
         lpr:
           enabled: true
           enhancement: 5
-          min_area: 1000
+          min_area: 200
         motion:
           mask:
             motion_mask_1:
