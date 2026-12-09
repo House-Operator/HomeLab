@@ -569,10 +569,13 @@ def test_live_diff_is_skipped_without_talosconfig_or_talosctl(ctx_factory, tmp_p
 def test_live_diff_failure_is_not_fatal(ctx_factory, tmp_path, caplog) -> None:
     import logging
 
-    outputs = {"10.0.0.1": Result(1, "", "connection refused")}
+    outputs = {
+        "10.0.0.1": Result(1, "", "rpc error:\n\t* UnattendedInstallConfig conflicts " + "x" * 300)
+    }
     ctx, _, _ = ctx_factory(live_diff_handler(outputs))
     session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
     session.workdir.mkdir()
     with caplog.at_level(logging.INFO, logger="homelab_bootstrap"):
         cluster.diff_live_machine_configs(ctx, session, machine_config_plan(("10.0.0.1", "c")))
-    assert "could not compare (connection refused)" in caplog.text
+    assert "could not compare: rpc error: * UnattendedInstallConfig conflicts" in caplog.text
+    assert "x" * 300 in caplog.text  # not cut short: the reason is the point

@@ -30,6 +30,7 @@ CILIUM_APP = "k8s/infra/network/cilium/application.yaml"
 ARGOCD_APP = "k8s/infra/controllers/argocd/application.yaml"
 API_WAIT_SECONDS = 300
 MAX_DIFF_LINES = 60
+MAX_ERROR_CHARS = 800
 PLAN_FILE = "tfplan"  # inside the private tofu copy, which is shredded when the session ends
 
 
@@ -170,7 +171,8 @@ def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str
             "--file", str(candidate), check=False, timeout=60,
         )  # fmt: skip
         if not result.ok:
-            log.info("  %s: could not compare (%s)", target.address, result.stderr.strip()[:120])
+            reason = " ".join((result.stderr or result.stdout).split())  # one line, full text
+            log.info("  %s: could not compare: %s", target.address, reason[:MAX_ERROR_CHARS])
             continue
         lines = [ln for ln in (result.stdout + result.stderr).splitlines() if ln.strip()]
         diff = [
