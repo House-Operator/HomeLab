@@ -56,9 +56,10 @@ data "talos_machine_configuration" "this" {
       #
       # The document also REQUIRES provisioning.diskSelector.match (Talos rejects the config
       # otherwise: "provisioning.diskSelector.match is required"). It must select the OS
-      # disk only — scsi0 here, i.e. the first disk. The Proxmox CSI driver hot-plugs the
-      # PVC disks as further scsi disks, and the OS disk is resized out-of-band, so neither
-      # size nor "any scsi disk" is safe. `wipe = false` so a (re)install can never wipe a
+      # disk only: Proxmox's scsi0, whose stable by-id link ends in drive-scsi0. Not
+      # `transport` (the guest reports virtio, not scsi), not /dev/sdX (order-dependent),
+      # not size (the OS disk is resized out-of-band); the Proxmox CSI driver hot-plugs the
+      # PVC disks as further drives (drive-scsi1, ...). `wipe = false` so a (re)install can never wipe a
       # node that already holds etcd / ephemeral / PVC state (the Talos default is to wipe).
       yamlencode({
         apiVersion = "v1alpha1"
@@ -68,7 +69,7 @@ data "talos_machine_configuration" "this" {
         }
         provisioning = {
           diskSelector = {
-            match = "disk.transport == 'scsi' && disk.dev_path == '/dev/sda'"
+            match = "'/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0' in disk.symlinks"
           }
           wipe = false
         }
