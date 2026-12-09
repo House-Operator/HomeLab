@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from homelab_bootstrap import r2
+from homelab_bootstrap import r2, tofu_plan
 from homelab_bootstrap.console import log
 from homelab_bootstrap.context import Context
 from homelab_bootstrap.errors import BootstrapError, ConfigurationError
@@ -29,6 +29,7 @@ RUNNER_STATE = "/opt/homelab/state/prod.tfstate"
 CILIUM_APP = "k8s/infra/network/cilium/application.yaml"
 ARGOCD_APP = "k8s/infra/controllers/argocd/application.yaml"
 API_WAIT_SECONDS = 300
+PLAN_FILE = "tfplan"  # inside the private tofu copy, which is shredded when the session ends
 
 
 def _sha(path: Path) -> str | None:
@@ -112,32 +113,20 @@ def require_kubeconfig(ctx: Context) -> None:
         raise ConfigurationError("no kubeconfig in the tofu state: has the cluster been created?")
 
 
-DIFF_MARKERS = ("~ ", "+ ", "- ", "-/+ ")
-DETAILED_ACTIONS = ("will be updated", "will be replaced", "must be replaced")
-
-
-def shorten(line: str, limit: int = 140) -> str:
-    """Certificates and hashes would flood the listing; the head is enough to tell them apart."""
-    return line if len(line) <= limit else f"{line[: limit - 1]}… ({len(line)} chars)"
-
-
-def plan_changes(plan_output: str) -> list[str]:
-    """Each resource the plan touches; for updates/replacements also the attributes that change.
-
-    Values come from tofu's own rendering, so sensitive ones are already `(sensitive value)`.
-    """
-    lines: list[str] = []
-    detailed = False
-    for raw in plan_output.splitlines():
-        line = raw.strip()
-        if line.startswith("# ") and (" will be " in line or " must be " in line):
-            lines.append(line)
-            detailed = any(action in line for action in DETAILED_ACTIONS)
-        elif line.startswith("Plan:"):
-            detailed = False
-        elif detailed and line.startswith(DIFF_MARKERS) and 'resource "' not in line:
-            lines.append(shorten(f"    {line}"))
-    return lines
+def log_plan_changes(ctx: Context, session: TofuSession) -> None:
+    """Show what the saved plan will do, from `tofu show -json` (informational, never fatal)."""
+    shown = ctx.runner.run(
+        "tofu", "show", "-json", "-no-color", PLAN_FILE,
+        cwd=session.workdir, env=session.env, check=False,
+    )  # fmt: skip
+    try:
+        lines = tofu_plan.summarize(tofu_plan.parse(shown.stdout)) if shown.ok else []
+    except (ValueError, KeyError, TypeError):
+        lines = []
+    if not lines:
+        log.info("  (could not read the plan details; run `tofu plan` in the workdir)")
+    for line in lines:
+        log.info("  %s", line)
 
 
 def apply_infrastructure(ctx: Context) -> None:
@@ -145,15 +134,14 @@ def apply_infrastructure(ctx: Context) -> None:
     session = open_tofu(ctx)
     plan = run.run(
         "tofu", "plan", "-input=false", "-no-color", "-detailed-exitcode", "-lock-timeout=60s",
-        cwd=session.workdir, env=session.env, check=False,
+        f"-out={PLAN_FILE}", cwd=session.workdir, env=session.env, check=False,
     )  # fmt: skip
     if plan.returncode == 0:
         log.info("ok: infrastructure matches the configuration")
     elif plan.returncode == 2:  # noqa: PLR2004 - tofu: 2 = changes pending
         summary = [ln for ln in plan.stdout.splitlines() if ln.startswith("Plan:")]
         log.info("infrastructure changes pending: %s", summary[0] if summary else "see plan")
-        for line in plan_changes(plan.stdout):
-            log.info("  %s", line)
+        log_plan_changes(ctx, session)
         run.run(
             "tofu", "apply", "-input=false", "-no-color", "-auto-approve", "-lock-timeout=60s",
             cwd=session.workdir, env=session.env, mutating=True,
