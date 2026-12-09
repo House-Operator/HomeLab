@@ -72,19 +72,32 @@ class StoredObject:
 
 
 class ObjectStore(Protocol):
-    """The few S3 operations the state needs."""
+    """The few S3 operations the state needs; `S3Bucket` is the real one."""
 
-    def get(self, key: str) -> StoredObject | None: ...
+    def get(self, key: str) -> StoredObject | None:
+        """The object, or None if the key does not exist; any other failure raises."""
+        raise NotImplementedError
 
     def put(
         self, key: str, body: bytes, *, if_match: str | None = None, if_none_match: bool = False
-    ) -> str: ...
+    ) -> str:
+        """Write and return the new ETag; raises PreconditionFailedError if a condition fails.
 
-    def copy(self, source: str, target: str, *, source_if_match: str | None = None) -> None: ...
+        `if_match`: only if the current ETag equals it. `if_none_match`: only if the key is absent.
+        """
+        raise NotImplementedError
 
-    def delete(self, key: str) -> None: ...
+    def copy(self, source: str, target: str, *, source_if_match: str | None = None) -> None:
+        """Server-side copy, only if the source still has ETag `source_if_match` (when given)."""
+        raise NotImplementedError
 
-    def keys(self, prefix: str) -> list[str]: ...
+    def delete(self, key: str) -> None:
+        """Remove the key (absent is fine)."""
+        raise NotImplementedError
+
+    def keys(self, prefix: str) -> list[str]:
+        """Every key starting with `prefix`."""
+        raise NotImplementedError
 
 
 def _error_info(error: Exception) -> tuple[int, str]:
