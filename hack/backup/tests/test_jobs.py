@@ -44,11 +44,18 @@ def test_apps_backs_up_the_zigbee2mqtt_zip_with_unchanged_tags(env, repo):
     request = json.loads(socket.sent[0])
     assert request["topic"] == "bridge/request/backup"
     ((args, data),) = runner.backed_up
-    assert args[:4] == ("backup", "--stdin", "--stdin-filename", "zigbee2mqtt-backup.zip")
+    assert args[0] == "backup" and "--stdin" in args
+    assert args[args.index("--stdin-filename") + 1] == "zigbee2mqtt-backup.zip"
     assert "--tag" in args and "app" in args and "zigbee2mqtt" in args
     assert data == socket.zip_bytes
     prunes = [c for c in runner.calls if c.tool == "restic" and c.args[0] == "forget"]
     assert prunes and "app" in prunes[-1].args and "--prune" in prunes[-1].args
+    # a stale lock must neither fail the retention step nor be broken forcibly
+    restic_calls = [c.args for c in runner.calls if c.tool == "restic"]
+    names = [a[0] for a in restic_calls]
+    assert names.index("unlock") < names.index("forget")
+    assert all("--remove-all" not in a for a in restic_calls)
+    assert all("--retry-lock" in a for a in restic_calls if a[0] in ("backup", "forget"))
     assert_no_secret_in_argv(runner)
 
 
