@@ -165,3 +165,16 @@ def test_mask_diff_line_keeps_structure_and_drops_material() -> None:
     assert tofu_plan.mask_diff_line("+      " + "A" * 80) == "+      (hidden)"
     assert tofu_plan.mask_diff_line("+ -----BEGIN RSA PRIVATE KEY-----") == "+ (hidden)"
     assert tofu_plan.mask_diff_line("+      claim: email") == "+      claim: email"
+
+
+def test_unresolved_configs_are_reported_not_silently_dropped() -> None:
+    plan = {
+        "resource_changes": [
+            apply_resource("a.known", ["update"], "10.0.0.1", "cfg"),
+            apply_resource("a.unknown", ["update"], "10.0.0.2", None),
+            apply_resource("a.empty", ["update"], "10.0.0.3", ""),
+            apply_resource("a.noop", ["no-op"], "10.0.0.4", None),
+        ]
+    }
+    assert [t.address for t in tofu_plan.machine_config_targets(plan)] == ["a.known"]
+    assert tofu_plan.unresolved_machine_configs(plan) == ["a.unknown", "a.empty"]
