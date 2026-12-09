@@ -35,7 +35,10 @@ curlImage:
 # Add entries to fetch different/additional models; point config.yaml's
 # `model.path` at the one Frigate should load.
 models:
-  - name: yolov8n
-    url: https://github.com/ultralytics/assets/releases/latest/download/yolov8n.onnx
-    path: /config/model_cache/custom/yolov8n.onnx
-    # sha256: "<64-hex digest>"
+  # YOLOv8-large (~175 MB, 640x640 input, same output format as the nano model it replaces).
+  # Pinned to a versioned release + sha256 (fail closed). Bump both together; an old
+  # yolov8n.onnx left on the PVC is harmless and can be deleted.
+  - name: yolov8l
+    url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8l.onnx
+    path: /config/model_cache/custom/yolov8l.onnx
+    sha256: "717d57246757ab2e8cdf9770d31987a1ce7fad4165b2820b3d99bc4798c0a75c"
