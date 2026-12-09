@@ -106,10 +106,14 @@ data:
       garage:
         detect:
           enabled: true
-          fps: 5
-          min_initialized: 2
+          # The source (NVR main stream) is 1920x1080 @ ~15 fps. 10 fps gives LPR twice the
+          # attempts per pass; the stationary threshold is in FRAMES, so 30 keeps the old 3 s.
+          width: 1920
+          height: 1080
+          fps: 10
+          min_initialized: 1
           stationary:
-            threshold: 15
+            threshold: 30
         ffmpeg:
           inputs:
             - path: rtsp://127.0.0.1:8554/garage?video=all&audio=all
@@ -142,9 +146,26 @@ data:
               enabled: true
               coordinates: >-
                 0.378,0.329,0.553,0.406,0.618,0.379,0.811,0.226,0.992,0.204,0.997,0.004,0.779,0.004,0.526,0.04,0.367,0.099,0.223,0.174,0.112,0.252,0.045,0.542,0.332,0.359
+          # Do NOT add license_plate: with this generic COCO model it switches LPR to
+          # attribute mode and LPR would never run.
           track:
-            - car
             - person
+            - car
+            - motorcycle
+            - bus
+            - truck
+        zones:
+          garage_aisle:
+            # Only the centre driving lane, excluding the parked cars in the bays.
+            coordinates: 0.05,0.45,0.45,0.28,0.88,0.55,0.85,0.98,0.05,0.98
+            objects:
+              - car
+              - motorcycle
+              - truck
+        review:
+          alerts:
+            required_zones:
+              - garage_aisle
         record:
           enabled: true
         snapshots:
@@ -156,10 +177,14 @@ data:
       garage_ramp:
         detect:
           enabled: true
-          fps: 5
-          min_initialized: 2
+          # The source (NVR main stream) is 1920x1080 @ ~15 fps. 10 fps gives LPR twice the
+          # attempts per pass; the stationary threshold is in FRAMES, so 30 keeps the old 3 s.
+          width: 1920
+          height: 1080
+          fps: 10
+          min_initialized: 1
           stationary:
-            threshold: 15
+            threshold: 30
         ffmpeg:
           inputs:
             - path: rtsp://127.0.0.1:8554/garage_ramp?video=all&audio=all
@@ -191,9 +216,26 @@ data:
               friendly_name: Object Mask 1
               enabled: true
               coordinates: 0.008,0.357,0.075,0.478,0.175,0.277,0.095,0.148
+          # Do NOT add license_plate: with this generic COCO model it switches LPR to
+          # attribute mode and LPR would never run.
           track:
-            - car
             - person
+            - car
+            - motorcycle
+            - bus
+            - truck
+        zones:
+          garage_ramp_capture:
+            # Cars on the ramp near the grate, where plates are largest.
+            coordinates: 0.25,0.45,0.85,0.15,0.95,0.95,0.35,0.95
+            objects:
+              - car
+              - motorcycle
+              - truck
+        review:
+          alerts:
+            required_zones:
+              - garage_ramp_capture
         record:
           enabled: true
         snapshots:
@@ -457,7 +499,9 @@ data:
         frigate.data_processing.real_time.license_plate: debug
 
     lpr:
-      debug_save_plates: false
+      # TEMPORARY: saves the plate crops OCR sees to /media/frigate/clips/lpr (never auto-deleted)
+      # while we investigate missed plates on garage_ramp. Turn off and clean the folder afterwards.
+      debug_save_plates: true
       detection_threshold: 0.2
       device: GPU
       enabled: true
