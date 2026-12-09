@@ -65,7 +65,8 @@ data "talos_machine_configuration" "this" {
         apiVersion = "v1alpha1"
         kind       = "UnattendedInstallConfig"
         installer = {
-          image = "${local.factory_url}/metal-installer/${local.schematic_id[each.value.gpu ? "nvidia" : "base"]}:${var.cluster.talos_version}"
+          # An image reference has no URL scheme (factory_url is the https:// base for the HTTP API).
+          image = "${trimprefix(local.factory_url, "https://")}/metal-installer/${local.schematic_id[each.value.gpu ? "nvidia" : "base"]}:${var.cluster.talos_version}"
         }
         provisioning = {
           diskSelector = {
