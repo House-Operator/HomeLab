@@ -47,11 +47,11 @@ apiVersion: v1alpha1
 kind: KubeSchedulerConfig
 extraArgs:
   bind-address: 0.0.0.0
-%{ if oidc_ca_pem != "" ~}
+%{ if oidc_issuer != "" ~}
 ---
-# OIDC via Dex (Talos 1.14 structured auth). Rendered only when oidc_ca_pem is
-# set; on a fresh build it is empty and OIDC is applied post-bootstrap once the
-# in-cluster CA exists. groups claim carries House-Operator:<team-slug>.
+# OIDC via Dex (Talos 1.14 structured auth). Rendered whenever an issuer is configured;
+# certificateAuthority is added only when oidc_ca_pem is set (a private CA). A publicly
+# trusted issuer (Dex via Cloudflare) needs none. groups claim carries House-Operator:<team-slug>.
 apiVersion: v1alpha1
 kind: KubeAuthenticationConfig
 configuration:
@@ -66,10 +66,12 @@ configuration:
         url: ${oidc_issuer}
         audiences:
           - ${oidc_client_id}
+%{ if oidc_ca_pem != "" ~}
         certificateAuthority: |-
 %{ for line in split("\n", trimspace(oidc_ca_pem)) ~}
           ${line}
 %{ endfor ~}
+%{ endif ~}
       claimMappings:
         username:
           claim: email
