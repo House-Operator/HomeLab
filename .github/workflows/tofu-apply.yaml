@@ -4,7 +4,7 @@ name: tofu-apply
 # via OIDC and are consumed as step OUTPUTS scoped per-step (exportEnv: false) so
 # no secret sits in the ambient job environment. State uses the local backend on
 # the runner and is mirrored to Cloudflare R2: pulled under a lock, pushed back after the apply
-# (scripts/r2-state.sh).
+# (`homelab-bootstrap state`, hack/bootstrap/src/homelab_bootstrap/state_store.py).
 
 on:
   # Manual-only: apply never runs automatically on push. The GitHub `prod`

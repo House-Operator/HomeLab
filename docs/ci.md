@@ -9,6 +9,7 @@ PR (any change)      ──▶  pr-validate (hosted)     offline validation, req
 PR (any change)      ──▶  security   (hosted)      Trivy/TruffleHog/dep-review + CodeQL default setup, required gate
 PR / any branch       ──▶  tofu-plan  (self-hosted) real plan via house-operator-pr (owner-initiated, plan secrets only), advisory
 manual dispatch      ──▶  tofu-apply (self-hosted) apply, gated by the `homelab` environment + house-operator-deploy role
+merge (version bump) ──▶  cluster-upgrade (self-hosted) roll Talos + Kubernetes to the repo's versions, same environment gate
 ```
 
 ## Workflows
@@ -20,11 +21,13 @@ manual dispatch      ──▶  tofu-apply (self-hosted) apply, gated by the `ho
 | [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
 | [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual (any branch) | self-hosted | real `tofu plan` vs. Proxmox via the **`house-operator-pr`** Vault role (owner `actor_id`, self-hosted runner, any branch, plan secrets only; signed-commit gated); **advisory** (not a required check — lab-dependent). |
 | [tofu-apply](../.github/workflows/tofu-apply.yaml) | manual (`workflow_dispatch`) | self-hosted | `tofu apply -auto-approve`, behind the `homelab` environment (required reviewers); Vault role **`house-operator-deploy`** |
+| [cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) | push to `main` that changes `talos_version` / `kubernetes_version`, or manual (optionally read-only) | self-hosted | rolls the **live** cluster to the versions in the tfvars: Talos node by node, then Kubernetes (`homelab-bootstrap cluster-upgrade`, see [Talos + Kubernetes upgrades](#talos--kubernetes-upgrades)); behind the `homelab` environment, role `house-operator-deploy` |
 
 **CodeQL** runs via GitHub **default setup** (`languages: actions`, extended) — there is deliberately no CodeQL workflow in-repo (advanced + default setup conflict). `kubeconform` runs strict with **no** `-ignore-missing-schemas`; unresolved custom kinds fail — vendor their schema under `hack/crd-schemas/` (see `scripts/gen-crd-schemas.sh`).
 
 `tofu-plan` and `tofu-apply` share the `tofu-prod` concurrency group, so state operations
-never run in parallel.
+never run in parallel. `cluster-upgrade` has its own group (a queued plan must not cancel a pending
+upgrade) and refuses to start while a `tofu-apply` is running.
 
 ## Required GitHub configuration
 
@@ -171,24 +174,48 @@ Dependency bumps (providers, GitHub Actions pinned by SHA, mise tools) come via
 **Mend Renovate GitHub App** on this repo (simplest), or run Renovate self-hosted on the
 runner.
 
-**Talos is bumped in lockstep.** `talosctl` (`.mise.toml`) and `talos_version`
-(`tofu/clusters/*/talos_cluster.auto.tfvars`, found via a `# renovate:` comment) are one
-Renovate group, so a patch bump arrives as a single `talos` PR touching both. Minor/major
-bumps are not proposed — do those by hand, in both places.
+**Talos and Kubernetes versions** live in `tofu/clusters/prod/talos_cluster.auto.tfvars`
+(`talos_version`, `kubernetes_version`, each found via a `# renovate:` comment). `talosctl` in
+`.mise.toml` and `talos_version` are one Renovate group, so they can never drift apart:
 
-The per-node installer image is pinned in the machine config too (`UnattendedInstallConfig` in
-`tofu/modules/talos-cluster/config.tofu`): `factory.talos.dev/metal-installer/<schematic-id>:<talos_version>`
-with that node's schematic (NVIDIA for the GPU worker, base for the rest). It is derived from
-`talos_version`, so it moves with the same `talos` PR, and an upgrade keeps the system extensions.
+| PR | Contains | Notes |
+|---|---|---|
+| `talos` | patch of `talos_version` + `talosctl` | label `cluster-upgrade` |
+| `talos-minor` | minor of both | own PR, label `cluster-upgrade` |
+| `kubernetes` / `kubernetes-minor` | patch / minor of `kubernetes_version` | label `cluster-upgrade`; capped at `<1.38.0` (what Talos 1.14 supports), raise the cap with the Talos minor |
 
-Merging that PR does **not** upgrade the running nodes: `tofu apply` only rewrites the machine
-config (and the image downloaded for *new* VMs). Roll the nodes yourself after the apply, one at a
-time (control plane first, then workers, wait for Ready in between), using the node's pinned image:
+Majors are never proposed. Renovate PRs only merge after your approval (see Auto-merge), so reading
+the PR and approving it is the decision to upgrade.
 
-```sh
-talosctl -n <node-ip> get machineconfig -o yaml | grep -A1 'installer:'   # the image to use
-talosctl upgrade -n <node-ip> --image <that image>
-```
+### Talos + Kubernetes upgrades
+
+Merging a bump does not touch the nodes by itself; it starts
+[cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) (only when a version *line* changed: a
+comment edit is ignored), which waits for approval of the `homelab` environment like `tofu-apply`.
+Then `homelab-bootstrap cluster-upgrade` (hack/bootstrap/src/homelab_bootstrap/cluster_upgrade.py):
+
+1. reads the wanted versions from the tfvars and the **live** cluster from Talos itself
+   (`talosctl get members`): every node, its role and the Talos version it runs. There is no node
+   list to maintain: a worker you add later is discovered and, if it is behind, upgraded;
+2. refuses to start if the cluster is not healthy (`talosctl health`), never downgrades, and never
+   skips a minor version (one minor at a time, set the intermediate version first);
+3. upgrades every node that is behind, **control plane first, one node at a time**:
+   `talosctl upgrade --image <that node's own installer image at the new version> --drain`, then
+   waits until the node is back on the new version and the cluster is healthy again. The image is
+   taken from the node's live `UnattendedInstallConfig`, so each node keeps its schematic (the NVIDIA
+   image for the GPU worker, the base image for the rest) and its system extensions;
+4. then, if Kubernetes is behind (API server or any kubelet), `talosctl upgrade-k8s --to <version>`.
+
+It is idempotent: with nothing to do it changes nothing, and re-running after a failure continues
+where it stopped. With a single control plane the Kubernetes API is down while that node reboots.
+Run it read-only first with *Run workflow → plan* (shows the node list, versions, and the
+`upgrade-k8s --dry-run` plan). It needs the Vault role `house-operator-deploy` to include this
+workflow (`configure-auth.yaml`), the cluster's talosconfig/kubeconfig come from the tofu state in R2
+and are deleted at the end of the job.
+
+Afterwards run **tofu-apply**: it only aligns the stored machine configs (installer image, component
+versions) with what is now running, no node is touched. A node created by tofu (a new worker) is
+installed at the repo's `talos_version` from the start.
 
 Renovate runs **self-hosted** ([renovate.yaml](../.github/workflows/renovate.yaml), every 6h +
 manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`.
@@ -260,7 +287,7 @@ that lands.
 - **Vault trust boundaries** (`k8s/apps/security/vault/manifests/configure-auth.yaml`, JWT mount `github-actions`):
   | Role | Who can assume it | Secrets |
   |---|---|---|
-  | `house-operator-deploy` | `tofu-apply`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |
+  | `house-operator-deploy` | `tofu-apply` / `cluster-upgrade`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |
   | `house-operator` | any workflow running **from main** (backup-apps, renovate, enqueue) | all CI KV (`house-operator-ci`) |
   | `house-operator-backup` | `backup-cluster.yaml` from main (until the Python tool replaces it) | CI KV + raft snapshot |
   | `house-operator-backup-cluster` | `backup-cluster.yaml` from main | restic + R2 + `talos-backup` + the `sealed-secrets-key*` KV entries + raft snapshot; no Kubernetes access |
