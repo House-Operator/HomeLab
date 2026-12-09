@@ -111,7 +111,7 @@ data:
           width: 1920
           height: 1080
           fps: 10
-          min_initialized: 1
+          min_initialized: 2  # Frigate rejects < 2 (config validation, ge=2)
           stationary:
             threshold: 30
         ffmpeg:
@@ -182,7 +182,7 @@ data:
           width: 1920
           height: 1080
           fps: 10
-          min_initialized: 1
+          min_initialized: 2  # Frigate rejects < 2 (config validation, ge=2)
           stationary:
             threshold: 30
         ffmpeg:
