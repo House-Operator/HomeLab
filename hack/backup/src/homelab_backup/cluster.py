@@ -10,15 +10,19 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+from datetime import UTC, datetime
 
 from homelab_backup import config, restic
 from homelab_backup.session import Session
 from homelab_bootstrap.console import log
 from homelab_bootstrap.errors import BootstrapError
+from homelab_bootstrap.proc import Runner
 from homelab_bootstrap.state import write_atomic
 
 CERT_MARK = "-----BEGIN CERTIFICATE-----"
 KEY_MARK = "PRIVATE KEY-----"
+# The controller adds a key every 30 days; the copy in KV is refreshed by hand, so say so loudly.
+STALE_AFTER_DAYS = 35
 
 
 def _pem(value: str, marker: str, what: str, name: str) -> str:
@@ -34,6 +38,32 @@ def _pem(value: str, marker: str, what: str, name: str) -> str:
     return decoded
 
 
+def _key_age_days(runner: Runner, certificate: str) -> int | None:
+    """Days since the key's certificate became valid (the key's creation), or None if unknown."""
+    result = runner.run(
+        "openssl", "x509", "-noout", "-startdate", input_text=certificate, check=False
+    )
+    _, _, stamp = result.stdout.strip().partition("=")
+    try:
+        started = datetime.strptime(stamp, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return (datetime.now(UTC) - started).days
+
+
+def warn_if_stale(runner: Runner, certificates: list[str]) -> None:
+    ages = [age for age in (_key_age_days(runner, crt) for crt in certificates) if age is not None]
+    if not ages:
+        log.warning("::warning::could not determine the age of the sealed-secrets keys in Vault KV")
+    elif min(ages) > STALE_AFTER_DAYS:
+        log.warning(
+            "::warning::the newest sealed-secrets key in Vault KV is %d days old; the controller "
+            "rotates every 30 days, so a newer key probably only exists in the cluster. Copy it "
+            "to KV (see hack/backup/README.md), otherwise a restore cannot decrypt newer secrets.",
+            min(ages),
+        )
+
+
 def sealed_secrets_export(session: Session) -> str:
     """Every sealed-secrets key as a Secret List, in the format the restore side applies."""
     vault = session.vault
@@ -45,12 +75,14 @@ def sealed_secrets_export(session: Session) -> str:
     if not names:
         raise BootstrapError(f"no {config.SEALED_KEY_PREFIX}* in KV {config.SEALED_KEYS_DIR}")
     items: list[dict[str, object]] = []
+    certificates: list[str] = []
     for name in names:
         fields = vault.read_kv(config.KV_MOUNT, f"{config.SEALED_KEYS_DIR}/{name}")
         if "tls.crt" not in fields or "tls.key" not in fields:
             raise BootstrapError(f"{config.SEALED_KEYS_DIR}/{name} lacks tls.crt or tls.key")
         crt = _pem(fields["tls.crt"], CERT_MARK, "tls.crt", name)
         key = _pem(fields["tls.key"], KEY_MARK, "tls.key", name)
+        certificates.append(crt)
         items.append(
             {
                 "apiVersion": "v1",
@@ -68,6 +100,7 @@ def sealed_secrets_export(session: Session) -> str:
             }
         )
     log.info("exported %d sealed-secrets key(s) from Vault KV", len(items))
+    warn_if_stale(session.runner, certificates)
     document = {"apiVersion": "v1", "kind": "List", "items": items}
     return json.dumps(document, indent=2) + "\n"  # JSON is YAML; kubectl apply reads either
 

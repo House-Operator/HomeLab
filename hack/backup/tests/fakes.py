@@ -5,6 +5,7 @@ import base64
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.request import Request
 
@@ -100,6 +101,7 @@ class FakeRunner(Runner):
     )
     seen_env: list[Mapping[str, str]] = field(default_factory=list[Mapping[str, str]])
     repo_exists: bool = True
+    key_age_days: int | None = 10  # what `openssl x509 -startdate` reports (None: garbage)
     forgotten: list[str] = field(default_factory=list[str])
     counter: int = 0
 
@@ -150,6 +152,11 @@ class FakeRunner(Runner):
                 for ids in self.snapshots.values():
                     if args[1] in ids:
                         ids.remove(args[1])
+        elif tool == "openssl":
+            if self.key_age_days is None:
+                return Result(0, "notBefore=garbage", "")
+            started = datetime.now(UTC) - timedelta(days=self.key_age_days)
+            return Result(0, f"notBefore={started.strftime('%b %d %H:%M:%S %Y')} GMT\n", "")
         elif tool == "talosctl":
             Path(args[-1]).write_bytes(b"FAKE-ETCD-SNAPSHOT")
         return Result(0, "", "")

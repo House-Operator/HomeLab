@@ -150,6 +150,31 @@ def test_sealed_key_export_holds_every_key_and_reads_nothing_else(env, repo):
     assert not [p for p in vault.requests if "grafana-admin" in p[1]]  # policy-wise off limits
 
 
+def test_a_stale_key_copy_warns_but_still_backs_up(env, repo, capsys):
+    from homelab_bootstrap.console import configure_logging
+
+    configure_logging(verbose=False)
+    vault, runner = FakeVault(), FakeRunner(environ={}, key_age_days=60)
+    with session_for(config.ROLE_CLUSTER, env, repo, vault, runner) as session:
+        cluster.backup_cluster(session)
+    out = capsys.readouterr().out
+    assert "::warning::the newest sealed-secrets key in Vault KV is 60 days old" in out
+    assert len(runner.backed_up) == 3
+
+
+@pytest.mark.parametrize(("age", "expected"), [(10, None), (None, "could not determine")])
+def test_fresh_or_unreadable_key_age(env, repo, capsys, age, expected):
+    from homelab_bootstrap.console import configure_logging
+
+    configure_logging(verbose=False)
+    vault, runner = FakeVault(), FakeRunner(environ={}, key_age_days=age)
+    with session_for(config.ROLE_CLUSTER, env, repo, vault, runner) as session:
+        cluster.backup_cluster(session)
+    out = capsys.readouterr().out
+    assert "days old" not in out
+    assert (expected in out) if expected else ("::warning::" not in out)
+
+
 def test_no_sealed_key_in_vault_is_an_error(env, repo):
     vault, runner = FakeVault(no_sealed_keys=True), FakeRunner(environ={})
     with (

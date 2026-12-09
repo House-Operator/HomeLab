@@ -53,8 +53,17 @@ vault kv put house-operator/talos-backup talosconfig=@talos-backup.yaml
 shred -u talos-backup.yaml
 ```
 
-The sealed-secrets keys must be in KV (`house-operator/k8s-secrets/kube-system/sealed-secrets-key*`) and
-the controller's key renewal is **off** (`keyrenewperiod: "0"` in
-`k8s/infra/controllers/sealed-secrets/values.yaml`), otherwise a rotated key would not be in the copy.
-To rotate on purpose: rotate, re-seal what is needed, copy the new key into KV again.
+The sealed-secrets keys must be in KV (`house-operator/k8s-secrets/kube-system/sealed-secrets-key*`).
+The controller adds a **new key every 30 days**, so after each rotation copy it into KV by hand (the
+backup logs a `::warning::` when the newest key in KV is older than 35 days):
+
+```sh
+kubectl -n kube-system get secret -l sealedsecrets.bitnami.com/sealed-secrets-key -o json \
+  | jq -c '.items[] | {n: .metadata.name, d: {"tls.crt": (.data["tls.crt"]|@base64d), "tls.key": (.data["tls.key"]|@base64d)}}' \
+  | while read -r row; do
+      name=$(jq -r .n <<<"$row")
+      jq -c .d <<<"$row" | vault kv put "house-operator/k8s-secrets/kube-system/$name" -
+    done
+```
+(The values go over stdin, never argv. Re-running is safe: it rewrites the same entries.)
 The Vault roles are declarative (`k8s/apps/security/vault/manifests/configure-auth.yaml`).
