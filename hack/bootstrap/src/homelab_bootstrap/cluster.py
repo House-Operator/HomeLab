@@ -186,7 +186,7 @@ def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str
         else:
             log.info("  %s: differs from the live config:", target.address)
             for ln in diff[:MAX_DIFF_LINES]:
-                log.info("      %s", tofu_plan.shorten(tofu_plan.hide_secrets(ln)))
+                log.info("      %s", tofu_plan.shorten(tofu_plan.mask_diff_line(ln)))
             if len(diff) > MAX_DIFF_LINES:
                 log.info("      … %d more lines", len(diff) - MAX_DIFF_LINES)
         # What Talos says it would do (e.g. "Applied configuration without a reboot"): the
