@@ -27,4 +27,4 @@ metrics:
     create: true
     labels:
       grafana_dashboard: "1"
-    namespace: ""
+    namespace: "monitoring"
