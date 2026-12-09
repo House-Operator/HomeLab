@@ -73,6 +73,16 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   boot_order = ["scsi0"]
 
+  # Proxmox host-boot ordering: control plane first (and given time to come up before the
+  # workers start), workers together afterwards; 2 min for a graceful Talos shutdown.
+  # These were set on the live VMs by hand — keep them here so tofu doesn't strip them
+  # and a rebuilt cluster gets the same ordering.
+  startup {
+    order      = each.value.machine_type == "controlplane" ? 1 : 2
+    up_delay   = each.value.machine_type == "controlplane" ? 90 : 15
+    down_delay = 120
+  }
+
   lifecycle {
     ignore_changes = [
       # These attributes do not round-trip on `tofu import` (bpg populates them
