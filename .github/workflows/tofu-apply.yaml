@@ -21,7 +21,6 @@ concurrency:
 
 env:
   TF_IN_AUTOMATION: "true"
-  TF_STATE_DIR: ${{ vars.TF_STATE_DIR }}
 
 jobs:
   apply:
@@ -78,7 +77,8 @@ jobs:
           PROXMOX_HOST: ${{ steps.secrets.outputs.PROXMOX_HOST }}
         run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Restore state from R2 if local copy missing
+      - name: Pull state from R2 (single source of truth)
+        id: state
         working-directory: .
         env:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
@@ -90,14 +90,24 @@ jobs:
           RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
         run: |
           set -euo pipefail
-          if [ ! -f "${TF_STATE_DIR}/prod.tfstate" ]; then
-            echo "Local state missing — attempting restore from R2..."
-            mkdir -p "${TF_STATE_DIR}"
-            rclone copyto --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate" "${TF_STATE_DIR}/prod.tfstate" \
-              && echo "Restored state from R2." \
-              || echo "No R2 copy found (first run?) — continuing with empty state."
+          # R2 is the only source of truth: the runner never keeps state between jobs. Start
+          # from a fresh per-job directory and ignore whatever a previous job left anywhere.
+          state_dir="${RUNNER_TEMP}/tfstate"
+          rm -rf "${state_dir}"
+          mkdir -m 0700 "${state_dir}"
+          echo "TF_STATE_DIR=${state_dir}" >> "${GITHUB_ENV}"
+          rc=0
+          listing="$(rclone lsf --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate")" || rc=$?
+          if [ "${rc}" -eq 0 ] && [ -n "${listing}" ]; then
+            rclone copyto --s3-no-check-bucket "r2:${R2_BUCKET}/prod.tfstate" "${state_dir}/prod.tfstate"
+            [ -s "${state_dir}/prod.tfstate" ] || { echo "::error::state downloaded from R2 is empty"; exit 1; }
+            echo "Pulled state from R2."
+          elif [ "${rc}" -eq 0 ] || [ "${rc}" -eq 3 ] || [ "${rc}" -eq 4 ]; then
+            # rclone: 3 = directory not found, 4 = file not found (object absent)
+            echo "::warning::No prod.tfstate in R2: starting from an empty state (first run?)."
           else
-            echo "Local state present — skipping R2 restore."
+            echo "::error::cannot read R2 (rclone exit ${rc}); refusing to continue without the real state"
+            exit "${rc}"
           fi
 
       - name: Init
@@ -116,8 +126,10 @@ jobs:
           tofu apply -input=false -no-color -auto-approve 2>&1 \
             | sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g'
 
-      - name: Back up state to R2
-        if: success()
+      - name: Push state to R2
+        # Also after a failed/partial apply: tofu writes state as it goes, and a state that is
+        # not saved would orphan whatever it already created. Never reached without a pull.
+        if: always() && steps.state.outcome == 'success'
         working-directory: .
         env:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
@@ -129,5 +141,15 @@ jobs:
           RCLONE_CONFIG_R2_ENDPOINT: ${{ steps.secrets.outputs.R2_S3_API }}
         run: |
           set -euo pipefail
+          if [ ! -s "${TF_STATE_DIR}/prod.tfstate" ]; then
+            echo "No state file to upload."
+            exit 0
+          fi
           rclone copyto --s3-no-check-bucket "${TF_STATE_DIR}/prod.tfstate" "r2:${R2_BUCKET}/prod.tfstate"
           echo "Uploaded encrypted state to r2:${R2_BUCKET}/prod.tfstate"
+
+      - name: Remove the local state copy
+        if: always()
+        working-directory: .
+        run: |
+          if [ -n "${TF_STATE_DIR:-}" ]; then rm -rf "${TF_STATE_DIR}"; fi

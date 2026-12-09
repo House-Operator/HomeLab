@@ -6,7 +6,8 @@ terraform {
   # Local backend. Path is left empty so it can be overridden at init time:
   #   - locally:  ./terraform.tfstate (default, gitignored)
   #   - in CI:    tofu init -backend-config="path=$TF_STATE_DIR/prod.tfstate"
-  #               pointing at a persistent volume on the self-hosted runner.
+  #               where TF_STATE_DIR is a fresh per-job directory holding the copy just
+  #               pulled from R2 (the single source of truth); never a persistent runner copy.
   backend "local" {}
 
   encryption {
