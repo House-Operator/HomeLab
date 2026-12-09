@@ -1,17 +1,21 @@
-"""R2 access for restic and rclone: credentials only ever reach children through their env."""
+"""R2 access: restic gets its credentials through its env, the state goes through boto3."""
 
 from __future__ import annotations
 
+import getpass
+import os
+import socket
 from pathlib import Path
 
 from homelab_bootstrap.console import log
 from homelab_bootstrap.errors import BootstrapError
 from homelab_bootstrap.inputs import Inputs
 from homelab_bootstrap.proc import Runner
+from homelab_bootstrap.state_store import STATE_KEY, S3Bucket, StateStore, make_client
 
 REPO_CLUSTER = "restic-cluster"
 REPO_APPS = "restic-apps"
-STATE_OBJECT = "prod.tfstate"
+STATE_OBJECT = STATE_KEY
 # Wait this long for a restic lock held by someone else (e.g. a running backup) before failing.
 LOCK_WAIT = "2m"
 
@@ -24,18 +28,6 @@ def restic_env(inputs: Inputs, repo: str) -> dict[str, str]:
         "AWS_ACCESS_KEY_ID": r2.access_key_id.get_secret_value(),
         "AWS_SECRET_ACCESS_KEY": r2.secret_access_key.get_secret_value(),
         "AWS_DEFAULT_REGION": "auto",
-    }
-
-
-def rclone_env(inputs: Inputs) -> dict[str, str]:
-    r2 = inputs.r2
-    return {
-        "RCLONE_CONFIG_R2_TYPE": "s3",
-        "RCLONE_CONFIG_R2_PROVIDER": "Cloudflare",
-        "RCLONE_CONFIG_R2_REGION": "auto",
-        "RCLONE_CONFIG_R2_ENDPOINT": r2.s3_api,
-        "RCLONE_CONFIG_R2_ACCESS_KEY_ID": r2.access_key_id.get_secret_value(),
-        "RCLONE_CONFIG_R2_SECRET_ACCESS_KEY": r2.secret_access_key.get_secret_value(),
     }
 
 
@@ -112,17 +104,15 @@ def restore_latest(
     return found
 
 
-def state_present(runner: Runner, inputs: Inputs) -> bool:
-    result = runner.run(
-        "rclone", "lsf", "--s3-no-check-bucket", f"r2:{inputs.r2.bucket}/{STATE_OBJECT}",
-        env=rclone_env(inputs), check=False,
-    )  # fmt: skip
-    return result.ok and STATE_OBJECT in result.stdout
+def state_owner() -> str:
+    """Names this process as the holder of the state lock (one name for lock, push and unlock)."""
+    return f"homelab-bootstrap-{getpass.getuser()}@{socket.gethostname()}-{os.getpid()}"
 
 
-def pull_state(runner: Runner, inputs: Inputs, destination: Path) -> None:
-    runner.run(
-        "rclone", "copyto", "--s3-no-check-bucket",
-        f"r2:{inputs.r2.bucket}/{STATE_OBJECT}", str(destination),
-        env=rclone_env(inputs),
-    )  # fmt: skip
+def state_store(inputs: Inputs, owner: str) -> StateStore:
+    """The R2 state with locking; CI uses the same class (`homelab-bootstrap state …`)."""
+    r2 = inputs.r2
+    client = make_client(
+        r2.s3_api, r2.access_key_id.get_secret_value(), r2.secret_access_key.get_secret_value()
+    )
+    return StateStore(S3Bucket(client, r2.bucket), owner)

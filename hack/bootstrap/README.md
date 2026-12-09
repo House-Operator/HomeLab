@@ -10,7 +10,7 @@ difference, so a second run on a finished lab changes nothing (`--plan` shows ex
 ## Setup
 
 ```sh
-mise install                          # tofu, kubectl, helm, restic, rclone, … (pinned in .mise.toml)
+mise install                          # tofu, kubectl, helm, restic, … (pinned in .mise.toml)
 brew install gnupg openssh openssl      # macOS (apt on Linux) — or let the tool offer to run it for you (asks y/N first)
 uv sync --locked --all-packages
 # mise-pinned tools only reach PATH if mise is activated in your shell (`eval "$(mise activate zsh)"` in ~/.zshrc);
@@ -49,7 +49,7 @@ uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phas
 | `preflight` | tools, Proxmox reachable, both restic repos open with the given password, GitHub App can mint a token |
 | `proxmox` | `TofuProvisioner` role/user/ACL/token, PCI mapping, LXC template. **Guided** (exact commands, waits, re-checks): VLAN-aware bridge, IOMMU/vfio + reboot, ZFS ARC |
 | `runner` | gh-runner LXC (create / converge by VMID), packages incl. Docker, runner binary (digest-verified), root-owned job-started hook, org registration, systemd service |
-| `infrastructure` | tofu state from R2 → `plan -detailed-exitcode` → `apply` only if needed → mirror state to R2 and the runner |
+| `infrastructure` | take the R2 state lock (`state_store.py`, shared with CI) → tofu state from R2 → `plan -detailed-exitcode` → `apply` only if needed → push the state back to R2 (refused, and saved aside, if R2 changed meanwhile) and mirror it to the runner → release the lock |
 | `platform` | Gateway CRDs, Cilium, Argo CD (versions read from their Applications), repo credentials, **sealed-secrets key from restic before the root app**, project + root |
 | `vault` | fresh Vault → init → restore latest `vault-raft` snapshot (asks first) → unseal with the snapshot's keys; no snapshot → guided fresh start from `vault.kv_fallback` |
 | `appdata` | zigbee2mqtt / mosquitto data from `restic-apps`, only into empty volumes, before z2m starts |

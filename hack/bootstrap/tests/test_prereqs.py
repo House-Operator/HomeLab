@@ -110,10 +110,10 @@ def test_mise_tools_are_never_installed_by_us_but_explained(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(prereqs.platform, "system", lambda: "Darwin")
-    m = machine(*(ALL - {"rclone"}), "brew")
+    m = machine(*(ALL - {"restic"}), "brew")
     with pytest.raises(ConfigurationError) as error:
         prereqs.ensure(m, Guide(interactive=True, ask=lambda _: pytest.fail("asked")))
-    assert "rclone" in str(error.value)
+    assert "restic" in str(error.value)
     assert "mise install" in str(error.value)
     assert "mise activate" in str(error.value)
     assert not m.installs

@@ -23,6 +23,7 @@ from homelab_bootstrap.proc import Result
 from homelab_bootstrap.redact import REDACTOR
 from homelab_bootstrap.repo import chart_of, gateway_crds, gateway_version
 from homelab_bootstrap.state import write_atomic
+from homelab_bootstrap.state_store import StateStore
 
 TOFU_DIR = "tofu/clusters/prod"
 RUNNER_STATE = "/opt/homelab/state/prod.tfstate"
@@ -76,18 +77,15 @@ class TofuSession:
     workdir: Path
     env: dict[str, str]
     state: Path
-    state_sha_before: str | None
 
 
-def open_tofu(ctx: Context) -> TofuSession:
+def open_tofu(ctx: Context, store: StateStore | None = None) -> TofuSession:
     """Pull the state from R2 (the source of truth), copy the tree and `tofu init`."""
-    run, inputs = ctx.runner, ctx.inputs
+    run = ctx.runner
     state_dir = ctx.workdir / "state"
-    state_dir.mkdir(mode=0o700, exist_ok=True)
     state = state_dir / r2.STATE_OBJECT
-    if r2.state_present(run, inputs):
-        r2.pull_state(run, inputs, state)
-    else:
+    (store or r2.state_store(ctx.inputs, r2.state_owner())).pull(state_dir)
+    if not state.is_file():
         log.info("no tofu state in R2: this is a first-ever install")
     workdir = prepare_tofu(ctx)
     env = tofu_env(ctx)
@@ -95,7 +93,7 @@ def open_tofu(ctx: Context) -> TofuSession:
         "tofu", "init", "-input=false", "-no-color", f"-backend-config=path={state}",
         cwd=workdir, env=env,
     )  # fmt: skip
-    return TofuSession(workdir, env, state, _sha(state))
+    return TofuSession(workdir, env, state)
 
 
 def fetch_kubeconfig(ctx: Context, session: TofuSession) -> None:
@@ -207,8 +205,31 @@ def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str
 
 
 def apply_infrastructure(ctx: Context) -> None:
+    """Plan and apply under the R2 state lock; the state always goes back to R2 afterwards."""
+    store = r2.state_store(ctx.inputs, r2.state_owner())
+    plan_only = ctx.runner.plan_only
+    if plan_only:
+        log.info("plan: would take the R2 state lock")
+    else:
+        store.lock()
+    try:
+        session = open_tofu(ctx, store)
+        try:
+            _plan_and_apply(ctx, session)
+        finally:
+            # Also after a failed or partial apply: tofu writes state as it goes, and a state
+            # that is not saved would orphan whatever it already created.
+            if not plan_only:
+                store.push(session.state.parent)
+        fetch_kubeconfig(ctx, session)
+        mirror_state_to_runner(ctx, session.state)
+    finally:
+        if not plan_only:
+            store.unlock()
+
+
+def _plan_and_apply(ctx: Context, session: TofuSession) -> None:
     run = ctx.runner
-    session = open_tofu(ctx)
     plan = run.run(
         "tofu", "plan", "-input=false", "-no-color", "-detailed-exitcode", "-lock-timeout=60s",
         f"-out={PLAN_FILE}", cwd=session.workdir, env=session.env, check=False,
@@ -228,21 +249,13 @@ def apply_infrastructure(ctx: Context) -> None:
         )  # fmt: skip
     else:
         raise BootstrapError(f"tofu plan failed (exit {plan.returncode})")
-    fetch_kubeconfig(ctx, session)
-    publish_state(ctx, session.state, session.state_sha_before)
 
 
-def publish_state(ctx: Context, state: Path, before: str | None) -> None:
-    """Mirror the (encrypted) state to R2 and the runner, but only if it changed."""
+def mirror_state_to_runner(ctx: Context, state: Path) -> None:
+    """Keep the runner LXC's copy (`/opt/homelab/state`) in step; CI itself reads only R2."""
     after = _sha(state)
     if after is None:
         return
-    if after != before:
-        ctx.runner.run(
-            "rclone", "copyto", "--s3-no-check-bucket",
-            str(state), f"r2:{ctx.inputs.r2.bucket}/{r2.STATE_OBJECT}",
-            env=r2.rclone_env(ctx.inputs), mutating=True,
-        )  # fmt: skip
     vmid = str(ctx.inputs.runner.vmid)
     probe = ctx.shell.run(
         f"pct exec {vmid} -- sha256sum {RUNNER_STATE}", check=False, mutating=False
