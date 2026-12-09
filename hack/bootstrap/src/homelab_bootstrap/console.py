@@ -8,7 +8,7 @@ import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from homelab_bootstrap.redact import scrub, scrub_secrets
+from homelab_bootstrap.redact import mask_registered, scrub
 
 log = logging.getLogger("homelab_bootstrap")
 
@@ -52,5 +52,5 @@ def is_interactive() -> bool:
 
 def show(text: str) -> None:
     """Operator instructions: secrets masked, but addresses kept (they must be copy-pasteable)."""
-    sys.stdout.write(scrub_secrets(text) + "\n")
+    sys.stdout.write(mask_registered(text) + "\n")
     sys.stdout.flush()

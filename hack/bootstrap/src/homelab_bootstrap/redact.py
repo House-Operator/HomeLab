@@ -40,13 +40,13 @@ class Redactor:
                 self._pattern = re.compile("|".join(re.escape(value) for value in ordered))
             return self._pattern
 
-    def scrub_secrets(self, text: str) -> str:
+    def mask_registered(self, text: str) -> str:
         """Mask registered secrets only (for operator instructions that must show addresses)."""
         pattern = self._compiled()
         return pattern.sub(MASK, text) if pattern is not None else text
 
     def scrub(self, text: str) -> str:
-        text = self.scrub_secrets(text)
+        text = self.mask_registered(text)
         text = MAC.sub("xx:xx:xx:xx:xx:xx", text)
         return IPV4.sub("x.x.x.x", text)
 
@@ -63,5 +63,5 @@ def scrub(text: str) -> str:
     return REDACTOR.scrub(text)
 
 
-def scrub_secrets(text: str) -> str:
-    return REDACTOR.scrub_secrets(text)
+def mask_registered(text: str) -> str:
+    return REDACTOR.mask_registered(text)

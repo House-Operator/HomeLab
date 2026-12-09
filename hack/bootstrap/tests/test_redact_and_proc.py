@@ -10,7 +10,7 @@ import pytest
 from homelab_bootstrap import console
 from homelab_bootstrap.errors import CommandError
 from homelab_bootstrap.proc import Runner
-from homelab_bootstrap.redact import MASK, REDACTOR, scrub, scrub_secrets
+from homelab_bootstrap.redact import MASK, REDACTOR, mask_registered, scrub
 
 
 def test_scrub_masks_secrets_ips_and_macs() -> None:
@@ -22,9 +22,9 @@ def test_scrub_masks_secrets_ips_and_macs() -> None:
     assert "EC:71" not in text
 
 
-def test_scrub_secrets_keeps_addresses() -> None:
+def test_mask_registered_keeps_addresses() -> None:
     REDACTOR.register("hunter2-secret")
-    assert scrub_secrets("ssh 10.10.6.5 hunter2-secret") == f"ssh 10.10.6.5 {MASK}"
+    assert mask_registered("ssh 10.10.6.5 hunter2-secret") == f"ssh 10.10.6.5 {MASK}"
 
 
 def test_multiline_secret_is_masked_line_by_line() -> None:
