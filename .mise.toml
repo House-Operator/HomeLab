@@ -15,7 +15,7 @@ restic   = "0.20.0"          # DR backups to R2 (encryption + retention) — run
 yq       = "4.54.3"          # sanitize the sealed-secrets key export
 jq       = "1.8.2"          # parse tofu outputs / vault-init in DR scripts
 vault    = "2.2.2"          # Vault CLI — dr-bundle.sh (the backup workflows use the HTTP API via hack/backup)
-rclone   = "1.76.0"          # R2 state-object fetch/push in the bootstrap tool (hack/bootstrap)
+rclone   = "1.76.1"          # R2 state-object fetch/push in the bootstrap tool (hack/bootstrap)
 # argocd CLI + terraform already present system-wide; add here if you want them pinned too.
 # (k3d and the Kyverno/nginx-gateway-fabric charts for the k3d-validate workflow are pinned
 #  by the k3d tooling — hack/k3d/src/k3d_ci/config.py, k3d SHA-256 verified — not here, to
