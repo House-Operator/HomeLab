@@ -44,14 +44,14 @@ Set these under **Settings → Secrets and variables → Actions**.
 
 ### Environment
 The **`homelab`** environment (Settings → Environments) has **required reviewers** (`admins`).
-`tofu-apply` and `bootstrap` declare `environment: homelab`, so every run pauses for a one-click
+`tofu-apply` declares `environment: homelab`, so every run pauses for a one-click
 approval before any step runs. Recommended: also set **Deployment branches → Selected branches →
 `main`**.
 
 The environment is also the **Vault trust boundary**: a job with `environment: homelab` gets an
 `environment` claim in its OIDC token, and the Vault role **`house-operator-deploy`**
 (`k8s/apps/security/vault/manifests/configure-auth.yaml`) is bound to `repository` + `ref=refs/heads/main` +
-`environment=homelab` + `job_workflow_ref` ∈ {`tofu-apply.yaml@main`, `bootstrap.yaml@main`}. A token
+`environment=homelab` + `job_workflow_ref` = `tofu-apply.yaml@main`. A token
 from any other workflow, branch, or a job without the environment cannot assume it. The
 non-deploy main workflows (backup-apps, renovate, tofu-plan dispatch) keep the `house-operator` role.
 
@@ -62,28 +62,25 @@ nodes (`10.10.4.0/24`, VLAN 4), so they run on a self-hosted runner inside the l
 
 **Recommended placement:** a small LXC on `hp`, on VLAN 6, labelled `self-hosted,homelab`.
 
-Setup outline:
-1. Create an unprivileged Debian LXC on `hp` (VLAN 6 IP, 2 vCPU / 2 GiB is plenty).
-2. Install `git`, `curl`, `ca-certificates`, and [`mise`](https://mise.jdx.dev) (the workflows
-   install the pinned OpenTofu/talosctl from `.mise.toml` via `jdx/mise-action`).
-3. Create the persistent state dir: `mkdir -p /opt/homelab/state` (this is `TF_STATE_DIR`).
-   Back it up (it holds the **encrypted** tfstate — Talos PKI + kubeconfig).
-4. Generate an SSH keypair for the runner; add the **public** key to the PVE node's
-   `authorized_keys`. Put the **private** key in the `PROXMOX_SSH_PRIVATE_KEY` secret.
-5. Register the runner:
-   **Settings → Actions → Runners → New self-hosted runner**, apply labels `self-hosted` and
-   `homelab`, and install it as a service (`./svc.sh install && ./svc.sh start`).
-6. **Install the job-started hook (required — the repo is public).** It refuses fork-PR and
-   PR-comment jobs before any step runs; a PR cannot bypass it (see *Security notes*):
-   ```sh
-   sudo install -d -o root -g root -m 0755 /opt/actions-runner-hooks
-   sudo install -o root -g root -m 0755 scripts/runner-job-started-hook.sh /opt/actions-runner-hooks/job-started.sh
-   echo 'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/actions-runner-hooks/job-started.sh' | sudo tee -a /opt/runner/.env
-   sudo systemctl restart actions.runner.House-Operator.gh-runner.service
-   ```
-   Root-owned and not writable by the `runner` user. Verify: any job's **Set up runner** step
-   shows `A job started hook has been configured by the self-hosted runner administrator` and
-   `runner job-started hook: allowed …`. Re-run the `install` line whenever the script changes.
+**It is created and registered by the bootstrap tool** — nothing here is done by hand:
+
+```sh
+uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phase runner      # see hack/bootstrap/README.md
+```
+
+The `runner` phase creates the unprivileged Debian LXC (nesting; one or more interfaces — each DHCP
+or static, optional VLAN tag/firewall — as listed under `runner.nics` in the input file), installs
+`git`, `curl`, `jq`, `rclone`, **Docker** (`renovatebot/github-action` and the image builds need it;
+the `runner` user joins the `docker` group) and the actions runner (the release digest is verified), creates the persistent state dir `/opt/homelab/state` (`TF_STATE_DIR`, holds the
+**encrypted** tfstate), registers the runner with the labels `self-hosted,homelab` through the
+GitHub App (or a typed one-time token), installs it as a systemd service, and installs the
+**root-owned job-started hook** (`scripts/runner-job-started-hook.sh` — required, the repo is
+public; see *Security notes*). Every step checks first, so re-running changes nothing.
+
+Verify: any job's **Set up runner** step shows `A job started hook has been configured by the
+self-hosted runner administrator` and `runner job-started hook: allowed …`. The GitHub App needs
+the organisation permission **Self-hosted runners: Read and write**; without it the tool asks for a
+registration token instead (hidden prompt, never stored).
 
 > **Why self-hosted:** GitHub-hosted runners live on the public internet and cannot route to
 > `10.10.x.x`. Only `tofu-validate` (which never connects) runs hosted.
@@ -227,7 +224,7 @@ that lands.
 - **Vault trust boundaries** (`k8s/apps/security/vault/manifests/configure-auth.yaml`, JWT mount `github-actions`):
   | Role | Who can assume it | Secrets |
   |---|---|---|
-  | `house-operator-deploy` | `tofu-apply` / `bootstrap`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |
+  | `house-operator-deploy` | `tofu-apply`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |
   | `house-operator` | any workflow running **from main** (backup-apps, renovate, enqueue) | all CI KV (`house-operator-ci`) |
   | `house-operator-backup` | `backup-cluster.yaml` from main | CI KV + raft snapshot |
   | `house-operator-pr` | any run **initiated by the owner** (`actor_id`) on the self-hosted runner — **any branch, any event** (PRs, feature-branch or main dispatch) | **plan secrets only** (`house-operator-plan`: `proxmox/*`, `tofu`, `r2`) |

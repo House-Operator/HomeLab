@@ -9,23 +9,24 @@ everything — including Cilium and Argo CD itself — from Git.
 without a CNI. So Cilium → Argo CD are installed by hand once, then *adopted* by Argo CD
 (identical chart versions + values, so they show as in-sync, not reinstalled).
 
-## Automated (recommended): the `bootstrap` workflow
-Run **Actions → bootstrap → Run workflow** (`.github/workflows/bootstrap.yaml`). It does
-every step below on the self-hosted runner: pulls the kubeconfig from tofu state, applies
-the Gateway CRDs, installs Cilium then Argo CD, wires Argo CD's repo access via a **GitHub
-App**, and applies the root app-of-apps. It is idempotent, so re-running is safe.
+## Automated (recommended): the bootstrap tool
+`uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phase platform` (see `hack/bootstrap/README.md`)
+does every step below from the operator machine: pulls the kubeconfig from the tofu state, applies the
+Gateway CRDs, installs Cilium then Argo CD (versions read from their Applications), wires Argo CD's
+repo access via the **GitHub App**, **restores the Sealed Secrets key from R2 before the root app**
+and applies the root app-of-apps. It is idempotent, so re-running is safe. It replaces the former
+`bootstrap` workflow and `scripts/dr-cold-start.sh`.
 
-**Prereq — create the GitHub App once** (Argo CD reads this PRIVATE repo through it):
+**Prereq — the GitHub App** (Argo CD reads this PRIVATE repo through it; the same App also registers
+the runner). Its id, installation id and private key live in the tool's encrypted input file:
 1. GitHub → Settings → Developer settings → **GitHub Apps → New GitHub App**. Permissions:
-   **Repository → Contents: Read-only** (nothing else). No webhook. Create it.
-2. Note the **App ID**. Generate a **private key** (downloads a `.pem`).
-3. **Install** the App on `House-Operator/HomeLab` only. From the install URL
-   (`.../installations/<id>`) note the **Installation ID**.
-4. Add three repo secrets (Settings → Secrets and variables → Actions):
-   `ARGOCD_GITHUB_APP_ID`, `ARGOCD_GITHUB_APP_INSTALLATION_ID`,
-   `ARGOCD_GITHUB_APP_PRIVATE_KEY` (paste the full `.pem` contents).
+   **Repository → Contents: Read-only**; **Organization → Self-hosted runners: Read and write**
+   (only for automatic runner registration). No webhook.
+2. Note the **App ID**; generate a **private key** (`.pem`).
+3. **Install** it on `House-Operator/HomeLab`. From the install URL (`.../installations/<id>`) note
+   the **Installation ID**.
 
-The manual steps below are the reference the workflow automates (and a fallback).
+The manual steps below are the reference the tool automates (and a fallback).
 
 ## Prerequisites
 - `tofu apply` completed; kubeconfig + talosconfig written under `tofu/clusters/prod/`.
@@ -107,8 +108,8 @@ Argo CD syncs these components, but each waits on a secret / a substitution:
   runs `nvidia-smi` and sees the RTX 4000.
 
 ## 7. Back up the Sealed Secrets key (do this once, immediately)
-The daily `backup-cluster` workflow now captures this key to R2 (restic), and the
-`bootstrap` workflow restores it automatically before the controller first starts.
+The daily `backup-cluster` workflow captures this key to R2 (restic), and the
+bootstrap tool restores it automatically before the controller first starts.
 Still keep an **offline copy** in the DR bundle (`scripts/dr-bundle.sh`) as the
 break-glass fallback — the manual dump:
 ```sh

@@ -132,7 +132,7 @@ flowchart TB
 0. **Prereqs** — install local tools (`mise`); on `hp`: make `vmbr0` VLAN-aware, cap `zfs_arc_max`,
    create the Proxmox token, **enable IOMMU + bind the RTX 4000 to `vfio-pci`** (reboot); MikroTik
    DHCP exclusions for `.10–.22` and `.60–.90`; scaffold + push the repo; branch protection.
-1. **CI** — self-hosted GitHub Actions runner (LXC on `hp`, VLAN 6); workflows + Renovate.
+1. **CI** — self-hosted GitHub Actions runner (LXC on `hp`, VLAN 6; created + registered by `hack/bootstrap`); workflows + Renovate.
 2. **Provision prod** — `tofu apply`: 1 control-plane + 3 workers on VLAN 4; Cilium at bootstrap.
 3. **Seed Argo CD** — apply the seed; Argo CD adopts itself + Sealed Secrets + Proxmox CSI.
 4. **Platform** — cert-manager, Gateway API, cloudflared (migrate tunnel), NVIDIA device plugin, monitoring.

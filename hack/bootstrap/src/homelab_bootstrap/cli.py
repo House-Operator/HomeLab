@@ -1,0 +1,281 @@
+"""homelab-bootstrap: cold-start the HomeLab from an encrypted input file.
+
+homelab-bootstrap secrets init OUT.gpg     build + encrypt the input file interactively
+homelab-bootstrap secrets validate IN.gpg  decrypt, validate (no network), exit
+homelab-bootstrap run IN.gpg [--plan] [--phase NAME ...] [--allow-destructive NAME ...]
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import os
+import resource
+import sys
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+from typing import cast
+
+from ruamel.yaml import YAML
+
+from homelab_bootstrap import gpg, inputs, phases, ssh
+from homelab_bootstrap.console import ask, ask_hidden, configure_logging, is_interactive, log
+from homelab_bootstrap.context import Context
+from homelab_bootstrap.errors import BootstrapError, ConfigurationError
+from homelab_bootstrap.github import GitHubClient
+from homelab_bootstrap.guided import Guide
+from homelab_bootstrap.inputs import Inputs
+from homelab_bootstrap.proc import Result, Runner
+from homelab_bootstrap.redact import REDACTOR, scrub
+from homelab_bootstrap.state import (
+    DEFAULT_WORKDIR,
+    Progress,
+    ensure_workdir,
+    locked,
+    shred_dir,
+)
+
+# Environment variables handed to children; everything else (cloud creds, SSH_AUTH_SOCK,
+# KUBECONFIG, VAULT_*, AWS_*, GITHUB_TOKEN …) is dropped so nothing leaks by inheritance.
+ENV_ALLOWLIST = (
+    "PATH", "HOME", "LANG", "LC_ALL", "TERM", "TMPDIR", "USER", "LOGNAME", "SHELL",
+    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+)  # fmt: skip
+DESTRUCTIVE = ("proxmox-token",)
+
+
+class NoShell:
+    """Stands in for the Proxmox channel when only cluster phases run."""
+
+    def run(self, command: str, **_: object) -> Result:
+        raise BootstrapError(
+            f"this phase needs SSH to Proxmox (tried: {command.split(maxsplit=1)[0]})"
+        )
+
+    def sh(self, *argv: str, **_: object) -> Result:
+        raise BootstrapError(f"this phase needs SSH to Proxmox (tried: {argv[0]})")
+
+
+def clean_environment() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k in ENV_ALLOWLIST}
+
+
+def harden_process() -> None:
+    os.umask(0o077)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))  # no core dumps with secrets in them
+
+
+def read_inputs(path: Path, runner: Runner) -> Inputs:
+    if not is_interactive():
+        raise ConfigurationError("the GPG passphrase is read from the terminal; run interactively")
+    passphrase = ask_hidden("Passphrase for the input file: ")
+    REDACTOR.register(passphrase)
+    return inputs.parse(gpg.decrypt(runner, path, passphrase))
+
+
+def find_repo(explicit: Path | None) -> Path:
+    candidate = (explicit or Path(__file__).resolve().parents[4]).resolve()
+    if not (candidate / "tofu/clusters/prod").is_dir():
+        raise ConfigurationError(f"{candidate} is not a HomeLab checkout; pass --repo")
+    return candidate
+
+
+@contextmanager
+def session(args: argparse.Namespace) -> Generator[tuple[Context, phases.Pipeline]]:
+    runner = Runner(clean_environment(), plan_only=args.plan)
+    parsed = read_inputs(Path(args.input), runner)
+    REDACTOR.register(*parsed.secret_values())
+    repo = find_repo(Path(args.repo) if args.repo else None)
+    workdir = ensure_workdir(Path(args.workdir))
+    names = phases.select(args.phase or [])
+    guide = Guide(interactive=is_interactive(), plan_only=args.plan)
+    with locked(workdir):
+        try:
+            if set(names) <= phases.OFFLINE_PHASES:
+                ctx = Context(parsed, runner, NoShell(), guide, workdir, repo)  # pyright: ignore[reportArgumentType]
+                yield ctx, phases.Pipeline(ctx, GitHubClient(runner, parsed.github))
+            else:
+                with ssh.connect(runner, parsed.proxmox, workdir) as remote:
+                    ctx = Context(
+                        parsed, runner, remote, guide, workdir, repo,
+                        allow_destructive=frozenset(args.allow_destructive or []),
+                        agent_socket=remote.agent_socket,
+                    )  # fmt: skip
+                    yield ctx, phases.Pipeline(ctx, GitHubClient(runner, parsed.github))
+        finally:
+            shred_dir(workdir / "tofu")
+            for leftover in ("kubeconfig", "agent.sock", "known_hosts"):
+                (workdir / leftover).unlink(missing_ok=True)
+            for directory in ("restore-sealed-key", "restore-vault"):
+                shred_dir(workdir / directory)
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    with session(args) as (ctx, pipeline):
+        progress = Progress(ctx.workdir)
+        for name in phases.select(args.phase or []):
+            progress.mark(name, "started")
+        phases.run(pipeline, args.phase or [])
+        for name in phases.select(args.phase or []):
+            progress.mark(name, "plan" if args.plan else "done")
+    log.info("\nnothing was changed (plan mode)" if args.plan else "\ndone")
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    runner = Runner(clean_environment())
+    parsed = read_inputs(Path(args.input), runner)
+    REDACTOR.register(*parsed.secret_values())
+    missing = [
+        t
+        for t in ("gpg", "ssh", "tofu", "kubectl", "helm", "restic", "rclone")
+        if not runner.which(t)
+    ]
+    if missing:
+        raise ConfigurationError(f"missing tools: {', '.join(missing)}")
+    log.info("input file is valid")
+    return 0
+
+
+FIELDS: tuple[tuple[str, str, bool, str], ...] = (
+    ("r2.s3_api", "R2 S3 API endpoint (https://<account>.r2.cloudflarestorage.com)", False, ""),
+    ("r2.bucket", "R2 bucket", False, ""),
+    ("r2.access_key_id", "R2 access key id", True, ""),
+    ("r2.secret_access_key", "R2 secret access key", True, ""),
+    ("restic.password", "restic repository password", True, ""),
+    ("tofu.state_passphrase", "OpenTofu state passphrase (>=16 chars)", True, ""),
+    ("proxmox.host", "Proxmox host (IP or name)", False, ""),
+    ("proxmox.ssh_private_key", "path to the SSH private key for root@proxmox", False, ""),
+    ("proxmox.ssh_host_fingerprint", "Proxmox SSH host key fingerprint (SHA256:...)", False, ""),
+    ("github.app.app_id", "GitHub App id", False, ""),
+    ("github.app.installation_id", "GitHub App installation id", False, ""),
+    ("github.app.private_key", "path to the GitHub App private key (PEM)", False, ""),
+    ("runner.vmid", "gh-runner LXC VMID", False, ""),
+    ("runner.template", "LXC template (storage:vztmpl/<file>)", False, ""),
+)  # fmt: skip
+PATH_FIELDS = frozenset({"proxmox.ssh_private_key", "github.app.private_key"})
+INTEGER_FIELDS = frozenset({"runner.vmid"})
+
+
+def nest(flat: dict[str, object]) -> dict[str, object]:
+    """{'a.b': 1} -> {'a': {'b': 1}}"""
+    document: dict[str, object] = {}
+    for dotted, value in flat.items():
+        *parents, leaf = dotted.split(".")
+        node = document
+        for key in parents:
+            child = node.setdefault(key, {})
+            node = cast(dict[str, object], child)
+        node[leaf] = value
+    return document
+
+
+def ask_nics() -> list[dict[str, object]]:
+    """The runner's interfaces: VLAN tag (blank = untagged), `dhcp` or a CIDR, optional gateway."""
+    count = int(ask("gh-runner network interfaces [1]: ") or "1")
+    nics: list[dict[str, object]] = []
+    for index in range(count):
+        vlan = ask(f"  eth{index} VLAN tag (blank = untagged): ")
+        address = (
+            ask(f"  eth{index} address: 'dhcp' or CIDR (e.g. 10.10.6.30/24) [dhcp]: ") or "dhcp"
+        )
+        nic: dict[str, object] = {"ip": address}
+        if vlan:
+            nic["vlan"] = int(vlan)
+        if address != "dhcp":
+            gateway = ask(f"  eth{index} gateway (blank = none): ")
+            if gateway:
+                nic["gateway"] = gateway
+        if ask(f"  eth{index} Proxmox firewall on? [y/N]: ").lower() in {"y", "yes"}:
+            nic["firewall"] = True
+        nics.append(nic)
+    return nics
+
+
+def build_document() -> str:
+    """Interactively collect the fields and render YAML (in memory only)."""
+    flat: dict[str, object] = {}
+    for dotted, prompt, hidden, default in FIELDS:
+        suffix = f" [{default}]" if default else ""
+        raw = ask_hidden(f"{prompt}{suffix}: ") if hidden else ask(f"{prompt}{suffix}: ")
+        value: object = raw.strip() or default
+        if dotted in PATH_FIELDS:
+            value = Path(str(value)).expanduser().read_text()
+        elif dotted in INTEGER_FIELDS:
+            value = int(str(value))
+        if isinstance(value, str) and hidden:
+            REDACTOR.register(value)
+        flat[dotted] = value
+    flat["runner.nics"] = ask_nics()
+    buffer = io.StringIO()
+    YAML().dump(nest(flat), buffer)  # pyright: ignore[reportUnknownMemberType]
+    return buffer.getvalue()
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    if not is_interactive():
+        raise ConfigurationError("`secrets init` needs a terminal")
+    out = Path(args.output)
+    if out.exists():
+        raise ConfigurationError(f"{out} already exists; refusing to overwrite")
+    runner = Runner(clean_environment())
+    text = build_document()
+    inputs.parse(text)  # validate before encrypting; errors never echo values
+    first, second = ask_hidden("Choose a passphrase for the file: "), ask_hidden("Repeat it: ")
+    if first != second or len(first) < inputs.MIN_PASSPHRASE:
+        raise ConfigurationError("passphrases differ or are shorter than 16 characters")
+    REDACTOR.register(first)
+    gpg.encrypt(runner, text, out, first)
+    log.info("wrote %s (encrypted). Keep an offline backup; there is no plaintext copy.", out)
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(
+        prog="homelab-bootstrap",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    root.add_argument("-v", "--verbose", action="store_true")
+    commands = root.add_subparsers(dest="command", required=True)
+
+    secrets = commands.add_parser("secrets", help="create or check the encrypted input file")
+    secrets_sub = secrets.add_subparsers(dest="action", required=True)
+    init = secrets_sub.add_parser("init", help="interactively build and encrypt the input file")
+    init.add_argument("output")
+    init.set_defaults(func=cmd_init)
+    validate = secrets_sub.add_parser("validate", help="decrypt and validate (no network)")
+    validate.add_argument("input")
+    validate.set_defaults(func=cmd_validate)
+
+    run = commands.add_parser("run", help="bring the lab up (idempotent)")
+    run.add_argument("input", help="the GPG-encrypted input file")
+    run.add_argument("--plan", action="store_true", help="observe only; change nothing")
+    run.add_argument("--phase", action="append", choices=phases.PHASE_NAMES, help="run only this")
+    run.add_argument("--allow-destructive", action="append", choices=DESTRUCTIVE)
+    run.add_argument("--workdir", default=str(DEFAULT_WORKDIR))
+    run.add_argument("--repo", help="HomeLab checkout (default: the one this tool lives in)")
+    run.set_defaults(func=cmd_run)
+    return root
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    configure_logging(verbose=args.verbose)
+    harden_process()
+    try:
+        return int(args.func(args))
+    except BootstrapError as error:
+        log.error("error: %s", scrub(str(error)))
+        return 1
+    except KeyboardInterrupt:
+        log.error("interrupted; re-run to converge")
+        return 130
+    except Exception as error:
+        log.error("unexpected %s: %s", type(error).__name__, scrub(str(error)))
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
