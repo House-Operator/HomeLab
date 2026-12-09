@@ -35,11 +35,40 @@ curlImage:
 # Add entries to fetch different/additional models; point config.yaml's
 # `model.path` at the one Frigate should load.
 models:
-  # YOLOv8-medium (~104 MB, 640x640, same output layout as n/l). v8l measured 44.75 ms/frame on
-  # the Quadro RTX 4000 (CUDA EP fallback) and overloaded the single detector (every camera
-  # skipping >50% of frames); v8m has ~half the compute. Pinned to a versioned release + sha256
-  # (fail closed). Old yolov8n/yolov8l files left on the PVC are harmless and can be deleted.
-  - name: yolov8m
-    url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8m.onnx
-    path: /config/model_cache/custom/yolov8m.onnx
-    sha256: "3aa21a2bbcb5e374a5802c05c0a68795470dbe67caf6eec15b1802e236692407"
+  # ACTIVE: YOLOv8-small. Measured on the Quadro RTX 4000 (ONNX CUDA provider; the TensorRT
+  # provider cannot load): inference ~= 12 ms fixed + 0.23 ms per GFLOP -> nano 14 ms (clean:
+  # nothing skipped, no power cap), medium ~30 ms and large ~50 ms (both overloaded the single
+  # detector and hit the 125 W power cap). Small is the middle option (~18 ms expected).
+  # To switch: enable exactly ONE entry below, AND point `model.path` in
+  # templates/configmap-config.yaml at the same file. All entries are the official
+  # ultralytics/assets release v8.4.0, pinned by version + sha256 (fail closed); old model
+  # files left on the 2 Gi config PVC are harmless and can be deleted.
+  - name: yolov8s
+    url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8s.onnx
+    path: /config/model_cache/custom/yolov8s.onnx
+    sha256: "111b9b7df6f1256ec4fa9c9258f10bd824a48da75f7bc575d2f2634c2171ebf7"  # ~45 MB, 28.6 GFLOPs
+
+  # nano — ~13 MB, 8.7 GFLOPs, ~14 ms (the previous setting; no throttling, no skipped frames)
+  # - name: yolov8n
+  #   url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8n.onnx
+  #   path: /config/model_cache/custom/yolov8n.onnx
+  #   sha256: "b2bc52f40e8e1c532427d5bde3575a5d5b571b739fab2c6df443733ed1589cbd"
+
+  # medium — ~104 MB, 78.9 GFLOPs, ~30 ms (power-capped, skips frames at today's camera load)
+  # - name: yolov8m
+  #   url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8m.onnx
+  #   path: /config/model_cache/custom/yolov8m.onnx
+  #   sha256: "3aa21a2bbcb5e374a5802c05c0a68795470dbe67caf6eec15b1802e236692407"
+
+  # large — ~175 MB, 165.2 GFLOPs, ~50 ms (overloads the detector; needs a faster GPU or fewer cameras)
+  # - name: yolov8l
+  #   url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8l.onnx
+  #   path: /config/model_cache/custom/yolov8l.onnx
+  #   sha256: "717d57246757ab2e8cdf9770d31987a1ce7fad4165b2820b3d99bc4798c0a75c"
+
+  # extra-large — ~273 MB, 257.8 GFLOPs, would be ~70 ms (not usable on this GPU). sha256 is the
+  # digest GitHub publishes for the release asset (not downloaded/verified by hand like the others).
+  # - name: yolov8x
+  #   url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8x.onnx
+  #   path: /config/model_cache/custom/yolov8x.onnx
+  #   sha256: "fd6787fbef379d84120e258b09742e8d378ea8fdc40e4b8754e11a905dff2f77"
