@@ -152,8 +152,6 @@ data:
             - person
             - car
             - motorcycle
-            - bus
-            - truck
         zones:
           garage_aisle:
             # Only the centre driving lane, excluding the parked cars in the bays.
@@ -161,7 +159,6 @@ data:
             objects:
               - car
               - motorcycle
-              - truck
         review:
           alerts:
             required_zones:
@@ -222,8 +219,6 @@ data:
             - person
             - car
             - motorcycle
-            - bus
-            - truck
         zones:
           garage_ramp_capture:
             # Cars on the ramp near the grate, where plates are largest.
@@ -231,7 +226,6 @@ data:
             objects:
               - car
               - motorcycle
-              - truck
         review:
           alerts:
             required_zones:
