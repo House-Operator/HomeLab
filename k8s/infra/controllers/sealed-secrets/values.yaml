@@ -4,13 +4,6 @@
 #   kubeseal --controller-name sealed-secrets-controller --controller-namespace kube-system
 fullnameOverride: sealed-secrets-controller
 
-# Key renewal is OFF: the controller's private key(s) are copied to Vault KV
-# (house-operator/k8s-secrets/kube-system/sealed-secrets-key*) and from there into
-# restic by backup-cluster, so the backup needs no Kubernetes access. A rotating key
-# would silently outrun that copy. To rotate on purpose: bump the key, re-seal what you
-# need, re-run the secrets-to-vault copy. (Quoted "0" is required by the chart.)
-keyrenewperiod: "0"
-
 image:
   # renovate: depName=docker.io/bitnami/sealed-secrets-controller
   tag: "0.41.2@sha256:e63ec6ec2b12a471bf781081bd370a93ca7b7b3999e5b9243341379aeb801d0b"
