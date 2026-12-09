@@ -399,7 +399,7 @@ data:
         device: Tensorrt
 
     model:
-      path: /config/model_cache/custom/yolov8m.onnx
+      path: /config/model_cache/custom/yolov8s.onnx
       model_type: yolo-generic
       width: 640
       height: 640
