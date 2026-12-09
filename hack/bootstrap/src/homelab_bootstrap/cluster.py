@@ -139,14 +139,51 @@ def log_plan_changes(plan: dict[str, Any] | None) -> None:
         log.info("  %s", line)
 
 
+def compare_with_live(ctx: Context, client: Path, candidate: Path, target: Any) -> None:
+    """Dry-run one node's new config against the live node and print what differs."""
+    result = ctx.runner.run(
+        "talosctl", "--talosconfig", str(client), "--nodes", target.node,
+        "--endpoints", target.node, "apply-config", "--dry-run", "--mode", "auto",
+        "--file", str(candidate), check=False, timeout=60,
+    )  # fmt: skip
+    if not result.ok:
+        reason = " ".join((result.stderr or result.stdout).split())  # one line, full text
+        log.info("  %s: could not compare: %s", target.address, reason[:MAX_ERROR_CHARS])
+        return
+    lines = [ln for ln in (result.stdout + result.stderr).splitlines() if ln.strip()]
+    diff = [
+        ln for ln in lines if ln.startswith(("+", "-", "@@")) and not ln.startswith(("+++", "---"))
+    ]
+    if not diff:
+        log.info("  %s: identical to the live config", target.address)
+    else:
+        log.info("  %s: differs from the live config:", target.address)
+        for ln in diff[:MAX_DIFF_LINES]:
+            log.info("      %s", tofu_plan.shorten(tofu_plan.mask_diff_line(ln)))
+        if len(diff) > MAX_DIFF_LINES:
+            log.info("      … %d more lines", len(diff) - MAX_DIFF_LINES)
+    # What Talos says it would do (e.g. "Applied configuration without a reboot"): the line
+    # that matters before an apply, and not part of the diff itself.
+    for ln in [ln.strip() for ln in lines if any(w in ln.lower() for w in OUTCOME_WORDS)][:3]:
+        log.info("      talosctl: %s", tofu_plan.shorten(ln))
+
+
 def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str, Any]) -> None:
     """For each node the plan re-applies, show how its new machine config differs from the
     live one (`talosctl apply-config --dry-run`). Read-only; skipped when it can't be done."""
     run = ctx.runner
     try:
         targets = tofu_plan.machine_config_targets(plan)
+        unresolved = tofu_plan.unresolved_machine_configs(plan)
     except (KeyError, TypeError):
-        targets = []
+        targets, unresolved = [], []
+    if unresolved:
+        log.info(
+            "  live machine-config comparison SKIPPED for %d node(s): the new config is only known "
+            "after apply (talos_version or the machine secrets changed), so its diff against the "
+            "live config cannot be shown. Review the change by hand before applying.",
+            len(unresolved),
+        )
     if not targets:
         return
     if run.which("talosctl") is None:
@@ -166,33 +203,7 @@ def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str
     for target in targets:
         candidate = private / f"{target.node}.yaml"
         write_atomic(candidate, target.config, 0o600)
-        result = run.run(
-            "talosctl", "--talosconfig", str(client), "--nodes", target.node,
-            "--endpoints", target.node, "apply-config", "--dry-run", "--mode", "auto",
-            "--file", str(candidate), check=False, timeout=60,
-        )  # fmt: skip
-        if not result.ok:
-            reason = " ".join((result.stderr or result.stdout).split())  # one line, full text
-            log.info("  %s: could not compare: %s", target.address, reason[:MAX_ERROR_CHARS])
-            continue
-        lines = [ln for ln in (result.stdout + result.stderr).splitlines() if ln.strip()]
-        diff = [
-            ln
-            for ln in lines
-            if ln.startswith(("+", "-", "@@")) and not ln.startswith(("+++", "---"))
-        ]
-        if not diff:
-            log.info("  %s: identical to the live config", target.address)
-        else:
-            log.info("  %s: differs from the live config:", target.address)
-            for ln in diff[:MAX_DIFF_LINES]:
-                log.info("      %s", tofu_plan.shorten(tofu_plan.mask_diff_line(ln)))
-            if len(diff) > MAX_DIFF_LINES:
-                log.info("      … %d more lines", len(diff) - MAX_DIFF_LINES)
-        # What Talos says it would do (e.g. "Applied configuration without a reboot"): the
-        # line that matters before an apply, and not part of the diff itself.
-        for ln in [ln.strip() for ln in lines if any(w in ln.lower() for w in OUTCOME_WORDS)][:3]:
-            log.info("      talosctl: %s", tofu_plan.shorten(ln))
+        compare_with_live(ctx, client, candidate, target)
 
 
 def apply_infrastructure(ctx: Context) -> None:

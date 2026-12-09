@@ -160,9 +160,10 @@ class MachineConfigTarget:
     config: str
 
 
-def machine_config_targets(plan: dict[str, Json]) -> list[MachineConfigTarget]:
-    """Nodes whose machine config the plan will (re)apply, with the config it will send."""
-    targets: list[MachineConfigTarget] = []
+def reapplied_nodes(plan: dict[str, Json]) -> list[tuple[str, str, str | None]]:
+    """(address, node, config) for each machine-config apply the plan will run; `config` is
+    None when it is only known after apply (e.g. talos_version or the machine secrets change)."""
+    nodes: list[tuple[str, str, str | None]] = []
     for resource in cast(list[dict[str, Json]], plan.get("resource_changes") or []):
         change = cast(dict[str, Json], resource["change"])
         actions = cast(list[str], change["actions"])
@@ -170,9 +171,23 @@ def machine_config_targets(plan: dict[str, Json]) -> list[MachineConfigTarget]:
             continue
         after = cast(dict[str, Json], change.get("after") or {})
         node, config = after.get("node"), after.get("machine_configuration_input")
-        if isinstance(node, str) and isinstance(config, str) and config:
-            targets.append(MachineConfigTarget(str(resource["address"]), node, config))
-    return targets
+        known = isinstance(config, str) and bool(config)
+        nodes.append((str(resource["address"]), str(node or ""), config if known else None))
+    return nodes
+
+
+def machine_config_targets(plan: dict[str, Json]) -> list[MachineConfigTarget]:
+    """Nodes whose machine config the plan will (re)apply, with the config it will send."""
+    return [
+        MachineConfigTarget(address, node, config)
+        for address, node, config in reapplied_nodes(plan)
+        if node and config
+    ]
+
+
+def unresolved_machine_configs(plan: dict[str, Json]) -> list[str]:
+    """Addresses of re-applied nodes whose config the plan cannot show (known after apply)."""
+    return [address for address, node, config in reapplied_nodes(plan) if not (node and config)]
 
 
 def mask_diff_line(line: str) -> str:

@@ -495,7 +495,7 @@ def test_app_data_skips_apps_without_a_snapshot(ctx_factory) -> None:
 # ── live machine-config comparison ────────────────────────────────────────────────────
 
 
-def machine_config_plan(*nodes: tuple[str, str]) -> dict:
+def machine_config_plan(*nodes: tuple[str, str | None]) -> dict:
     return {
         "resource_changes": [
             {
@@ -581,3 +581,19 @@ def test_live_diff_failure_is_not_fatal(ctx_factory, tmp_path, caplog) -> None:
         cluster.diff_live_machine_configs(ctx, session, machine_config_plan(("10.0.0.1", "c")))
     assert "could not compare: rpc error: * UnattendedInstallConfig conflicts" in caplog.text
     assert "x" * 300 in caplog.text  # not cut short: the reason is the point
+
+
+def test_live_diff_says_when_the_config_is_only_known_after_apply(
+    ctx_factory, tmp_path, caplog
+) -> None:
+    import logging
+
+    ctx, runner, _ = ctx_factory(live_diff_handler({}))
+    session = cluster.TofuSession(tmp_path / "w", {}, tmp_path / "s", None)
+    session.workdir.mkdir()
+    plan = machine_config_plan(("10.0.0.1", None), ("10.0.0.2", None))
+    with caplog.at_level(logging.INFO, logger="homelab_bootstrap"):
+        cluster.diff_live_machine_configs(ctx, session, plan)
+    assert "SKIPPED for 2 node(s)" in caplog.text
+    assert "known after apply" in caplog.text
+    assert not any(call.tool == "talosctl" for call in runner.calls)
