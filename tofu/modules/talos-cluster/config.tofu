@@ -53,11 +53,26 @@ data "talos_machine_configuration" "this" {
       # UnattendedInstallConfig document (machine.install is incompatible with it).
       # Derived from talos_version, so it moves with the single Renovate "talos" PR
       # (talosctl + talos_version).
+      #
+      # The document also REQUIRES provisioning.diskSelector.match (Talos rejects the config
+      # otherwise: "provisioning.diskSelector.match is required"). It must select the OS
+      # disk only: Proxmox's scsi0, whose stable by-id link ends in drive-scsi0. Not
+      # `transport` (the guest reports virtio, not scsi), not /dev/sdX (order-dependent),
+      # not size (the OS disk is resized out-of-band); the Proxmox CSI driver hot-plugs the
+      # PVC disks as further drives (drive-scsi1, ...). `wipe = false` so a (re)install can never wipe a
+      # node that already holds etcd / ephemeral / PVC state (the Talos default is to wipe).
       yamlencode({
         apiVersion = "v1alpha1"
         kind       = "UnattendedInstallConfig"
         installer = {
-          image = "${local.factory_url}/metal-installer/${local.schematic_id[each.value.gpu ? "nvidia" : "base"]}:${var.cluster.talos_version}"
+          # An image reference has no URL scheme (factory_url is the https:// base for the HTTP API).
+          image = "${trimprefix(local.factory_url, "https://")}/metal-installer/${local.schematic_id[each.value.gpu ? "nvidia" : "base"]}:${var.cluster.talos_version}"
+        }
+        provisioning = {
+          diskSelector = {
+            match = "'/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi0' in disk.symlinks"
+          }
+          wipe = false
         }
       }),
     ],
