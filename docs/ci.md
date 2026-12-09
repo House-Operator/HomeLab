@@ -151,8 +151,26 @@ merge to main ──▶ GitHub push webhook ──▶ https://argocd.ogizhelev.c
 Dependency bumps (providers, GitHub Actions pinned by SHA, mise tools) come via
 [renovate.json5](../.github/renovate.json5). Enable it by installing the
 **Mend Renovate GitHub App** on this repo (simplest), or run Renovate self-hosted on the
-runner. `talosctl` major/minor bumps are intentionally disabled — the Talos version is
-coupled to `talos_cluster.auto.tfvars` and must be bumped in both places together.
+runner.
+
+**Talos is bumped in lockstep.** `talosctl` (`.mise.toml`) and `talos_version`
+(`tofu/clusters/*/talos_cluster.auto.tfvars`, found via a `# renovate:` comment) are one
+Renovate group, so a patch bump arrives as a single `talos` PR touching both. Minor/major
+bumps are not proposed — do those by hand, in both places.
+
+The per-node installer image is pinned in the machine config too (`UnattendedInstallConfig` in
+`tofu/modules/talos-cluster/config.tofu`): `factory.talos.dev/metal-installer/<schematic-id>:<talos_version>`
+with that node's schematic (NVIDIA for the GPU worker, base for the rest). It is derived from
+`talos_version`, so it moves with the same `talos` PR, and an upgrade keeps the system extensions.
+
+Merging that PR does **not** upgrade the running nodes: `tofu apply` only rewrites the machine
+config (and the image downloaded for *new* VMs). Roll the nodes yourself after the apply, one at a
+time (control plane first, then workers, wait for Ready in between), using the node's pinned image:
+
+```sh
+talosctl -n <node-ip> get machineconfig -o yaml | grep -A1 'installer:'   # the image to use
+talosctl upgrade -n <node-ip> --image <that image>
+```
 
 Renovate runs **self-hosted** ([renovate.yaml](../.github/workflows/renovate.yaml), every 6h +
 manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`.

@@ -129,6 +129,15 @@
       versioningTemplate: "docker",
       depTypeTemplate: "plain-version",
     },
+    {
+      customType: "regex",
+      description: "Talos version in the cluster tfvars (kept in lockstep with talosctl in .mise.toml)",
+      managerFilePatterns: ["/^tofu/clusters/[^/]+/[^/]+\\.tfvars$/"],
+      matchStrings: [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)[ \\t]*\\n\\s*talos_version\\s*=\\s*\"(?<currentValue>[^\"]+)\"",
+      ],
+      versioningTemplate: "semver",
+    },
   ],
 
   packageRules: [
@@ -197,12 +206,22 @@
       matchManagers: ["mise"],
       groupName: "mise tools",
     },
-    // talosctl MUST stay in lockstep with the cluster's talos_version (set in
-    // tofu/clusters/*/talos_cluster.auto.tfvars). Don't let Renovate bump it
-    // independently across minor/major — do that by hand, both places together.
+    // talosctl (.mise.toml) MUST stay in lockstep with the cluster's talos_version
+    // (tofu/clusters/*/talos_cluster.auto.tfvars, tracked by the regex manager above).
+    // Both land in ONE PR ("talos") so they can never drift apart. Minor/major bumps
+    // are not proposed at all — they need a node upgrade plan (docs/ci.md), so do
+    // those by hand, both places together. Merging a patch PR does NOT upgrade the
+    // running nodes: follow the runbook in docs/ci.md afterwards.
     {
-      matchManagers: ["mise"],
-      matchPackageNames: ["talosctl"],
+      matchPackageNames: ["talosctl", "siderolabs/talos"],
+      groupName: "talos",
+      groupSlug: "talos",
+      separateMajorMinor: false,
+      separateMultipleMajor: false,
+      separateMinorPatch: false,
+    },
+    {
+      matchPackageNames: ["talosctl", "siderolabs/talos"],
       matchUpdateTypes: ["major", "minor"],
       enabled: false,
     },

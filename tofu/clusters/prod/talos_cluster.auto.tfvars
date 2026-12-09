@@ -2,7 +2,8 @@
 # Versions verified at build time (2026-12-02):
 #   - Talos v1.14.7 = latest stable (2026-11-24); supports the chosen k8s 1.33.
 #   - Cilium 1.20.5 = latest stable (2026-11-17).
-# (Renovate will also propose bumps.)
+# (Renovate proposes patch bumps of talos_version together with talosctl in .mise.toml —
+# one "talos" PR; a merged bump does NOT upgrade running nodes, see docs/ci.md.)
 
 cluster = {
   name        = "prod"
@@ -12,6 +13,7 @@ cluster = {
   gateway     = "10.10.4.1"                 # MikroTik vlan4 gateway
   dns_servers = ["10.10.6.6", "10.10.6.20"] # internal resolvers (VLAN 6)
 
+  # renovate: datasource=github-releases depName=siderolabs/talos
   talos_version      = "v1.14.7" # latest stable (2026-11-24); matches talosctl in .mise.toml + the image
   kubernetes_version = "v1.33.0" # within Talos 1.14's supported range; Talos derives component images from this
   cilium_version     = "1.20.5"  # latest stable (2026-11-17); installed in the bootstrap phase, not by tofu
