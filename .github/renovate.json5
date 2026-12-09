@@ -131,10 +131,10 @@
     },
     {
       customType: "regex",
-      description: "Talos version in the cluster tfvars (kept in lockstep with talosctl in .mise.toml)",
+      description: "Talos + Kubernetes versions in the cluster tfvars (Talos kept in lockstep with talosctl in .mise.toml)",
       managerFilePatterns: ["/^tofu/clusters/[^/]+/[^/]+\\.tfvars$/"],
       matchStrings: [
-        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)[ \\t]*\\n\\s*talos_version\\s*=\\s*\"(?<currentValue>[^\"]+)\"",
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)[ \\t]*\\n\\s*(?:talos|kubernetes)_version\\s*=\\s*\"(?<currentValue>[^\"]+)\"",
       ],
       versioningTemplate: "semver",
     },
@@ -214,23 +214,56 @@
       matchManagers: ["mise"],
       groupName: "mise tools",
     },
-    // talosctl (.mise.toml) MUST stay in lockstep with the cluster's talos_version
-    // (tofu/clusters/*/talos_cluster.auto.tfvars, tracked by the regex manager above).
-    // Both land in ONE PR ("talos") so they can never drift apart. Minor/major bumps
-    // are not proposed at all — they need a node upgrade plan (docs/ci.md), so do
-    // those by hand, both places together. Merging a patch PR does NOT upgrade the
-    // running nodes: follow the runbook in docs/ci.md afterwards.
+    // Talos OS + Kubernetes upgrades. talosctl (.mise.toml) MUST stay in lockstep with the
+    // cluster's talos_version (tofu/clusters/*/talos_cluster.auto.tfvars, tracked by the regex manager
+    // above), so both land in ONE PR. Patches: "talos" / "kubernetes". Minors: their own PR
+    // ("talos-minor" / "kubernetes-minor"), so a minor is never mixed into a patch. Majors are not
+    // proposed. Every one carries the `cluster-upgrade` label: merging it starts
+    // .github/workflows/cluster-upgrade.yaml, which waits for approval of the `homelab`
+    // environment before it rolls any node (docs/ci.md). Renovate PRs only merge after the
+    // owner's approval anyway (automerge.yaml).
     {
       matchPackageNames: ["talosctl", "siderolabs/talos"],
+      matchUpdateTypes: ["patch"],
       groupName: "talos",
       groupSlug: "talos",
-      separateMajorMinor: false,
-      separateMultipleMajor: false,
-      separateMinorPatch: false,
+      addLabels: ["cluster-upgrade"],
     },
     {
       matchPackageNames: ["talosctl", "siderolabs/talos"],
-      matchUpdateTypes: ["major", "minor"],
+      matchUpdateTypes: ["minor"],
+      groupName: "talos-minor",
+      groupSlug: "talos-minor",
+      addLabels: ["cluster-upgrade"],
+    },
+    {
+      matchPackageNames: ["talosctl", "siderolabs/talos"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    // Kubernetes (kubernetes_version in the tfvars; Talos derives the component images from it).
+    // Capped at what the running Talos supports: Talos 1.14 supports Kubernetes 1.33-1.37, so
+    // raise this together with the Talos minor (https://docs.siderolabs.com/talos/ support matrix).
+    {
+      matchPackageNames: ["kubernetes/kubernetes"],
+      allowedVersions: "<1.38.0",
+      addLabels: ["cluster-upgrade"],
+    },
+    {
+      matchPackageNames: ["kubernetes/kubernetes"],
+      matchUpdateTypes: ["patch"],
+      groupName: "kubernetes",
+      groupSlug: "kubernetes",
+    },
+    {
+      matchPackageNames: ["kubernetes/kubernetes"],
+      matchUpdateTypes: ["minor"],
+      groupName: "kubernetes-minor",
+      groupSlug: "kubernetes-minor",
+    },
+    {
+      matchPackageNames: ["kubernetes/kubernetes"],
+      matchUpdateTypes: ["major"],
       enabled: false,
     },
     // ArgoCD bundles redis and pulls it from ecr-public.aws.com, not docker.io.

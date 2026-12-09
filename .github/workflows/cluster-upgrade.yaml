@@ -1,0 +1,159 @@
+name: cluster-upgrade
+
+# Rolls Talos OS and Kubernetes to the versions the repo asks for: `talos_version` and
+# `kubernetes_version` in tofu/clusters/prod/talos_cluster.auto.tfvars (Renovate bumps them).
+# `homelab-bootstrap cluster-upgrade` compares them with the LIVE cluster and upgrades what is
+# behind — Talos node by node (control plane first, healthy in between), then Kubernetes. The
+# nodes are discovered from the cluster, so a worker added later is included automatically, and a
+# run with nothing to do changes nothing.
+#
+# Starts when a version line changes on main (a Renovate PR merged) and then waits for approval of
+# the `homelab` environment, exactly like tofu-apply; or run it by hand (Actions → Run workflow),
+# optionally as a read-only plan. Secrets come from Vault via OIDC as step outputs (exportEnv:
+# false). talosconfig/kubeconfig are taken from the tofu state in R2 and deleted at the end.
+# After it, run tofu-apply: that only aligns the stored machine configs with what is running.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tofu/clusters/prod/talos_cluster.auto.tfvars"
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: "Read-only: show what would be upgraded, change nothing"
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write # mint the GitHub OIDC token for Vault auth
+  contents: read
+  actions: read # to see whether a tofu-apply is running
+
+# Its own group: a queued tofu-plan must never cancel a pending upgrade. Overlap with tofu-apply is
+# refused by a step below instead.
+concurrency:
+  group: cluster-upgrade
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  changed:
+    # A comment edit in the tfvars must not ask for an approval: only a version line does.
+    runs-on: ubuntu-latest
+    outputs:
+      upgrade: ${{ steps.diff.outputs.upgrade }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: diff
+        run: |
+          file=tofu/clusters/prod/talos_cluster.auto.tfvars
+          # the two version VALUES, ignoring whitespace and trailing comments (tofu fmt realigns)
+          versions() {
+            git show "$1:${file}" 2>/dev/null \
+              | grep -E '^[[:space:]]*(talos|kubernetes)_version[[:space:]]*=' \
+              | sed -E 's/#.*$//; s/[[:space:]]+//g'
+          }
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] || [ "$(versions HEAD^)" != "$(versions HEAD)" ]; then
+            echo "upgrade=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "upgrade=false" >> "${GITHUB_OUTPUT}"
+            echo "No talos_version / kubernetes_version change: nothing to upgrade."
+          fi
+
+  upgrade:
+    needs: changed
+    if: needs.changed.outputs.upgrade == 'true'
+    runs-on: [self-hosted, homelab]
+    # Rebooting nodes is as consequential as an apply: the same environment approval.
+    environment: homelab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Require a verified-signed commit before Vault
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}" --jq '.commit.verification.verified')
+          [ "$v" = "true" ] || { echo "::error::Commit ${{ github.sha }} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
+          echo "Commit signature verified."
+
+      - name: Refuse to overlap a tofu-apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          running=$(gh run list --workflow tofu-apply.yaml --status in_progress --json databaseId --jq 'length')
+          [ "${running}" = "0" ] || { echo "::error::a tofu-apply is running; start the upgrade when it has finished."; exit 1; }
+
+      - name: Install pinned tools from .mise.toml
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false # self-hosted runner: $HOME != workdir, so cache restore tar-escapes and fails
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # like mise: no cross-run cache to poison
+
+      - name: Sync the upgrade tool (uv.lock, hash-verified)
+        run: uv sync --locked --no-dev --package homelab-bootstrap
+
+      - name: Fetch secrets from Vault
+        id: secrets
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: http://vault.lan
+          method: jwt
+          path: github-actions
+          role: house-operator-deploy # main + environment: homelab + tofu-apply / cluster-upgrade only (configure-auth.yaml)
+          jwtGithubAudience: https://github.com/House-Operator
+          exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
+          secrets: |
+            house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE ;
+            house-operator/data/r2 s3_api | R2_S3_API ;
+            house-operator/data/r2 bucket | R2_BUCKET ;
+            house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
+            house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY
+
+      - name: Pull the state from R2 (read-only, only the outputs are used)
+        env:
+          R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          echo "WORK_DIR=${RUNNER_TEMP}/cluster-upgrade" >> "${GITHUB_ENV}"
+          uv run --no-sync --package homelab-bootstrap homelab-bootstrap state pull "${RUNNER_TEMP}/cluster-upgrade/state"
+
+      - name: Read talosconfig + kubeconfig from the state outputs
+        working-directory: tofu/clusters/prod
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: unused-only-outputs-are-read # required variable; no provider call is made
+        run: |
+          set -euo pipefail
+          umask 077
+          tofu init -input=false -backend-config="path=${WORK_DIR}/state/prod.tfstate"
+          tofu output -raw talosconfig > "${WORK_DIR}/talosconfig"
+          tofu output -raw kubeconfig > "${WORK_DIR}/kubeconfig"
+
+      - name: Upgrade Talos and Kubernetes to the versions in the repo
+        env:
+          PLAN_ONLY: ${{ inputs.plan }}
+        run: |
+          set -euo pipefail
+          args=(--talosconfig "${WORK_DIR}/talosconfig" --kubeconfig "${WORK_DIR}/kubeconfig" \
+                --tfvars tofu/clusters/prod/talos_cluster.auto.tfvars)
+          [ "${PLAN_ONLY}" = "true" ] && args+=(--plan)
+          uv run --no-sync --package homelab-bootstrap homelab-bootstrap cluster-upgrade "${args[@]}"
+          echo "Done. Now run tofu-apply so the stored machine configs match what is running."
+
+      - name: Remove the credentials and the state copy
+        if: always()
+        run: |
+          if [ -n "${WORK_DIR:-}" ]; then rm -rf "${WORK_DIR}"; fi

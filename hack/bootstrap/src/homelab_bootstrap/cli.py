@@ -3,6 +3,8 @@
 homelab-bootstrap secrets init OUT.gpg     build + encrypt the input file interactively
 homelab-bootstrap secrets validate IN.gpg  decrypt, validate (no network), exit
 homelab-bootstrap run IN.gpg [--plan] [--phase NAME ...] [--allow-destructive NAME ...]
+homelab-bootstrap cluster-upgrade --talosconfig F --kubeconfig F --tfvars F [--plan]
+    roll Talos and Kubernetes to the versions in the cluster tfvars (nodes are discovered live)
 homelab-bootstrap state pull DIR | lock | push DIR | unlock
     the OpenTofu state in R2 with locking (used by the tofu-plan / tofu-apply workflows; the
     credentials come from R2_S3_API, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)
@@ -22,7 +24,7 @@ from typing import cast
 
 from ruamel.yaml import YAML
 
-from homelab_bootstrap import gpg, inputs, phases, prereqs, ssh
+from homelab_bootstrap import cluster_upgrade, gpg, inputs, phases, prereqs, ssh
 from homelab_bootstrap.console import ask, ask_hidden, configure_logging, is_interactive, log
 from homelab_bootstrap.context import Context
 from homelab_bootstrap.errors import BootstrapError, ConfigurationError
@@ -170,6 +172,18 @@ def cmd_state(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cluster_upgrade(args: argparse.Namespace) -> int:
+    runner = Runner(clean_environment(), plan_only=args.plan)
+    cluster_upgrade.run(
+        runner,
+        talosconfig=Path(args.talosconfig),
+        kubeconfig=Path(args.kubeconfig),
+        tfvars=Path(args.tfvars),
+        kubernetes=not args.skip_kubernetes,
+    )
+    return 0
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     runner = Runner(clean_environment())
     prereqs.ensure(runner, Guide(interactive=is_interactive()))
@@ -298,6 +312,16 @@ def parser() -> argparse.ArgumentParser:
         sub.set_defaults(func=cmd_state)
     for name, text in (("lock", "take the exclusive lock"), ("unlock", "release our lock")):
         state_sub.add_parser(name, help=text).set_defaults(func=cmd_state)
+
+    upgrade = commands.add_parser(
+        "cluster-upgrade", help="roll Talos + Kubernetes to the versions in the tfvars (CI)"
+    )
+    upgrade.add_argument("--talosconfig", required=True)
+    upgrade.add_argument("--kubeconfig", required=True)
+    upgrade.add_argument("--tfvars", required=True, help="talos_cluster.auto.tfvars")
+    upgrade.add_argument("--plan", action="store_true", help="observe only; change nothing")
+    upgrade.add_argument("--skip-kubernetes", action="store_true", help="Talos only")
+    upgrade.set_defaults(func=cmd_cluster_upgrade)
 
     run = commands.add_parser("run", help="bring the lab up (idempotent)")
     run.add_argument("input", help="the GPG-encrypted input file")
