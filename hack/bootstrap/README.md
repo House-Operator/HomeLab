@@ -80,4 +80,4 @@ secret in the input file stops the run instead of being silently rotated.
 - If a run dies between `vault operator init` and the snapshot restore, the new keys exist only in
   memory and are lost; the tool then explains how to reset Vault's PVCs.
 - The Talos etcd snapshot is deliberately not restored (Argo CD rebuilds the workloads).
-- `TF_STATE_DIR=/opt/homelab/state` must still be set as a repository variable.
+- CI no longer needs a `TF_STATE_DIR` repository variable: it pulls the state from R2 into a per-job directory.

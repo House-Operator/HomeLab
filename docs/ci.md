@@ -38,9 +38,8 @@ Set these under **Settings → Secrets and variables → Actions**.
 | `PROXMOX_SSH_PRIVATE_KEY` | Private key whose public key is authorized on the PVE node; `bpg/proxmox` uses SSH for disk/image import |
 
 ### Variables
-| Name | Value |
-|---|---|
-| `TF_STATE_DIR` | Absolute path to a **persistent** directory on the runner, e.g. `/opt/homelab/state` |
+None. (`TF_STATE_DIR` is no longer a repository variable: both tofu workflows use a fresh
+per-job directory, see [State](#state).)
 
 ### Environment
 The **`homelab`** environment (Settings → Environments) has **required reviewers** (`admins`).
@@ -71,8 +70,7 @@ uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phas
 The `runner` phase creates the unprivileged Debian LXC (nesting; one or more interfaces — each DHCP
 or static, optional VLAN tag/firewall — as listed under `runner.nics` in the input file), installs
 `git`, `curl`, `jq`, `rclone`, **Docker** (`renovatebot/github-action` and the image builds need it;
-the `runner` user joins the `docker` group) and the actions runner (the release digest is verified), creates the persistent state dir `/opt/homelab/state` (`TF_STATE_DIR`, holds the
-**encrypted** tfstate), registers the runner with the labels `self-hosted,homelab` through the
+the `runner` user joins the `docker` group) and the actions runner (the release digest is verified), creates `/opt/homelab/state` (a leftover from earlier setups: CI no longer reads it, R2 is the source of state), registers the runner with the labels `self-hosted,homelab` through the
 GitHub App (or a typed one-time token), installs it as a systemd service, and installs the
 **root-owned job-started hook** (`scripts/runner-job-started-hook.sh` — required, the repo is
 public; see *Security notes*). Every step checks first, so re-running changes nothing.
@@ -88,9 +86,15 @@ registration token instead (hidden prompt, never stored).
 ## State
 
 State is a **local** backend, **encrypted** with OpenTofu native state encryption
-(`pbkdf2` + AES-GCM, passphrase from `TF_STATE_PASSPHRASE`). In CI it lives at
-`$TF_STATE_DIR/prod.tfstate` on the runner's persistent volume; locally it defaults to
-`tofu/clusters/prod/terraform.tfstate` (gitignored). The plaintext never hits disk or Git.
+(`pbkdf2` + AES-GCM, passphrase from `TF_STATE_PASSPHRASE`). **R2 (`prod.tfstate`) is the single
+source of truth.** `tofu-plan` and `tofu-apply` always download it into a fresh per-job directory
+(`$RUNNER_TEMP/tfstate`) and never reuse a copy left on the runner; the directory is removed at the
+end of the job. `tofu-apply` uploads the state back to R2 afterwards, also after a failed or partial
+apply (tofu writes state as it goes; dropping it would orphan what was already created). If R2 cannot
+be read the job fails instead of continuing with an empty state; only a genuinely absent object (first
+run) starts empty. The bootstrap tool follows the same rule. The plaintext never hits disk or Git.
+There is no locking on R2: the `tofu-prod` concurrency group serialises the two workflows, but a
+manual `homelab-bootstrap` run during a CI apply is not protected.
 
 > **Follow-up:** when a cluster is up, consider migrating to a proper locking remote backend
 > (e.g. an S3-compatible store / MinIO in-cluster) for multi-runner safety. Single runner +
