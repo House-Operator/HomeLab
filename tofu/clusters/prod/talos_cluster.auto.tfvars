@@ -14,7 +14,7 @@ cluster = {
   dns_servers = ["10.10.6.6", "10.10.6.20"] # internal resolvers (VLAN 6)
 
   # renovate: datasource=github-releases depName=siderolabs/talos
-  talos_version      = "v1.14.7" # latest stable (2026-11-24); matches talosctl in .mise.toml + the image
+  talos_version      = "v1.14.8" # latest stable (2026-11-24); matches talosctl in .mise.toml + the image
   kubernetes_version = "v1.33.0" # within Talos 1.14's supported range; Talos derives component images from this
   cilium_version     = "1.20.5"  # latest stable (2026-11-17); installed in the bootstrap phase, not by tofu
 
