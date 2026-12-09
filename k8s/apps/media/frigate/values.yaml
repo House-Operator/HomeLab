@@ -35,10 +35,11 @@ curlImage:
 # Add entries to fetch different/additional models; point config.yaml's
 # `model.path` at the one Frigate should load.
 models:
-  # YOLOv8-large (~175 MB, 640x640 input, same output format as the nano model it replaces).
-  # Pinned to a versioned release + sha256 (fail closed). Bump both together; an old
-  # yolov8n.onnx left on the PVC is harmless and can be deleted.
-  - name: yolov8l
-    url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8l.onnx
-    path: /config/model_cache/custom/yolov8l.onnx
-    sha256: "717d57246757ab2e8cdf9770d31987a1ce7fad4165b2820b3d99bc4798c0a75c"
+  # YOLOv8-medium (~104 MB, 640x640, same output layout as n/l). v8l measured 44.75 ms/frame on
+  # the Quadro RTX 4000 (CUDA EP fallback) and overloaded the single detector (every camera
+  # skipping >50% of frames); v8m has ~half the compute. Pinned to a versioned release + sha256
+  # (fail closed). Old yolov8n/yolov8l files left on the PVC are harmless and can be deleted.
+  - name: yolov8m
+    url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8m.onnx
+    path: /config/model_cache/custom/yolov8m.onnx
+    sha256: "3aa21a2bbcb5e374a5802c05c0a68795470dbe67caf6eec15b1802e236692407"
