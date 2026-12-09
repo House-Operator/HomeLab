@@ -99,49 +99,30 @@ spec:
 
               echo "Backup snapshot role + policy configured."
 
-              # ── Kubernetes secrets engine: job-scoped, revocable kubeconfigs ──
-              # Mints a throw-away ServiceAccount + RoleBinding (to a Role defined in
-              # git) per lease and deletes both on revoke, so a job's Kubernetes
-              # credential dies the moment its Vault token is revoked (or expires:
-              # 10m is the TokenRequest minimum). vault/vault's RBAC for this lives
-              # next to the Role (vault/manifests/backup-cluster.rbac.yaml).
-              # Config is empty = in-cluster (the vault pod's own ServiceAccount).
-              if ! vault secrets list -address="$ADDR" 2>/dev/null | grep -q "^kubernetes/"; then
-                echo "Enabling the Kubernetes secrets engine..."
-                vault secrets enable -address="$ADDR" kubernetes
-              fi
-              vault write -address="$ADDR" -f kubernetes/config
-
-              vault write -address="$ADDR" kubernetes/roles/backup-cluster \
-                allowed_kubernetes_namespaces="kube-system" \
-                kubernetes_role_name="backup-cluster" kubernetes_role_type="Role" \
-                token_default_ttl="10m" token_max_ttl="30m"
-
-              # Public cluster CA for the minted kubeconfigs (not a secret; published so
-              # a runner needs nothing from tofu state). Only written when it changed.
-              CA_FILE=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-              CUR_CA=$(vault kv get -address="$ADDR" -mount=house-operator -field=ca_pem k8s-api 2>/dev/null || true)
-              if [ "$CUR_CA" != "$(cat "$CA_FILE")" ]; then
-                vault kv put -address="$ADDR" -mount=house-operator k8s-api ca_pem=@"$CA_FILE" >/dev/null
-                echo "Published the cluster CA to house-operator/k8s-api."
-              fi
-
-              # backup-apps needs no Kubernetes access at all: it asks Zigbee2MQTT's own
-              # API for a backup, then writes it to restic. Only restic + R2 are readable.
+              # ── Backup workflows: dedicated, narrow roles ─────────────────
+              # backup-apps / backup-cluster (hack/backup, run by the workflows of the same
+              # name) need NO Kubernetes credential: Zigbee2MQTT is backed up through its own
+              # API, the Vault snapshot over this API, the etcd snapshot with a Talos cert that
+              # has only os:etcd:backup, and the sealed-secrets key is read from KV below.
+              # Each role is bound to its workflow file on main and sees only what it needs
+              # (not house-operator-ci's "read everything"). The older house-operator /
+              # house-operator-backup roles stay until the workflows have switched over.
               printf 'path "house-operator/data/restic" {\n  capabilities = ["read"]\n}\npath "house-operator/data/r2" {\n  capabilities = ["read"]\n}\n' \
                 | vault policy write -address="$ADDR" backup-apps -
               printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/backup-apps.yaml@refs/heads/main"},"token_policies":["backup-apps"],"token_ttl":"15m","token_max_ttl":"30m"}' \
                 | vault write -address="$ADDR" auth/github-actions/role/house-operator-backup-apps -
 
-              # backup-cluster additions (the role keeps house-operator-ci + vault-snapshot
-              # until the workflow no longer needs the tofu/proxmox secrets; then narrow it).
-              # talos-backup holds a Talos client cert with ONLY the os:etcd:backup role.
-              printf 'path "kubernetes/creds/backup-cluster" {\n  capabilities = ["update"]\n}\npath "house-operator/data/k8s-api" {\n  capabilities = ["read"]\n}\npath "house-operator/data/talos-backup" {\n  capabilities = ["read"]\n}\n' \
-                | vault policy write -address="$ADDR" backup-cluster-k8s -
-              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/backup-cluster.yaml@refs/heads/main"},"token_policies":["house-operator-ci","vault-snapshot","backup-cluster-k8s"],"token_ttl":"15m","token_max_ttl":"30m"}' \
-                | vault write -address="$ADDR" auth/github-actions/role/house-operator-backup -
+              # talos-backup: a talosconfig whose cert has ONLY the os:etcd:backup role.
+              # k8s-secrets/kube-system/sealed-secrets-key*: the controller's private keys (copied
+              # into KV by the secrets-to-vault job); backup-cluster copies them to restic, the
+              # independent source for a cold start. Read is limited to that name prefix and the
+              # list to the one directory — not the other secrets copied from kube-system.
+              printf 'path "house-operator/data/restic" {\n  capabilities = ["read"]\n}\npath "house-operator/data/r2" {\n  capabilities = ["read"]\n}\npath "house-operator/data/talos-backup" {\n  capabilities = ["read"]\n}\npath "house-operator/metadata/k8s-secrets/kube-system" {\n  capabilities = ["list"]\n}\npath "house-operator/data/k8s-secrets/kube-system/sealed-secrets-key*" {\n  capabilities = ["read"]\n}\n' \
+                | vault policy write -address="$ADDR" backup-cluster -
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/backup-cluster.yaml@refs/heads/main"},"token_policies":["backup-cluster","vault-snapshot"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+                | vault write -address="$ADDR" auth/github-actions/role/house-operator-backup-cluster -
 
-              echo "Kubernetes secrets engine + backup roles configured."
+              echo "Backup roles configured."
 
               # ── Owner plan role: runs YOU trigger, from ANY branch ────────
               # tofu-plan (PRs, feature-branch or main dispatch) uses this role.

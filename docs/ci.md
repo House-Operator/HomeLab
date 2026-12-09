@@ -226,8 +226,9 @@ that lands.
   |---|---|---|
   | `house-operator-deploy` | `tofu-apply`, **main**, `environment: homelab` (required reviewers) | all CI KV (`house-operator-ci`) |
   | `house-operator` | any workflow running **from main** (backup-apps, renovate, enqueue) | all CI KV (`house-operator-ci`) |
-  | `house-operator-backup` | `backup-cluster.yaml` from main | CI KV + raft snapshot + `kubernetes/creds/backup-cluster` (job-scoped `get/list secrets` in `kube-system`) + `talos-backup` |
-  | `house-operator-backup-apps` | `backup-apps.yaml` from main | restic + R2 only (`backup-apps` policy); no Kubernetes access (Zigbee2MQTT is backed up through its own API) |
+  | `house-operator-backup` | `backup-cluster.yaml` from main (until the Python tool replaces it) | CI KV + raft snapshot |
+  | `house-operator-backup-cluster` | `backup-cluster.yaml` from main | restic + R2 + `talos-backup` + the `sealed-secrets-key*` KV entries + raft snapshot; no Kubernetes access |
+  | `house-operator-backup-apps` | `backup-apps.yaml` from main | restic + R2 only; no Kubernetes access (Zigbee2MQTT is backed up through its own API) |
   | `house-operator-pr` | any run **initiated by the owner** (`actor_id`) on the self-hosted runner — **any branch, any event** (PRs, feature-branch or main dispatch) | **plan secrets only** (`house-operator-plan`: `proxmox/*`, `tofu`, `r2`) |
   | `house-operator-renovate` | **Renovate** (`houseoperatorapp[bot]`, actor_id 364831651): `pull_request` from `renovate/*` into `main`, self-hosted runner | **plan secrets only** (`house-operator-plan`) |
   The high-value secrets (GitHub App key, restic, Dex) are reachable **only from main**; feature-branch work gets plan secrets without merging. Renovate PRs that touch `tofu/**` or `.mise.toml` get a real plan via `house-operator-renovate` — accepted risk: whoever holds the GitHub App key could read plan secrets from a `renovate/*` PR (shrinks with SEC-12 App split/rotation).
