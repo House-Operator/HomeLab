@@ -72,6 +72,9 @@ class FakeRunner(Runner):
     handler: Handler = field(default=lambda *_: Result(0, "", ""))
     seen_env: list[Mapping[str, str]] = field(default_factory=list[Mapping[str, str]])
     seen_stdin: list[str | None] = field(default_factory=list[str | None])
+    byte_calls: list[tuple[str, tuple[str, ...], bytes | None]] = field(
+        default_factory=list[tuple[str, tuple[str, ...], bytes | None]]
+    )
     seen_fds: list[Mapping[str, bytes]] = field(default_factory=list[Mapping[str, bytes]])
     piped: list[tuple[Sequence[str], Sequence[str]]] = field(
         default_factory=list[tuple[Sequence[str], Sequence[str]]]
@@ -108,7 +111,8 @@ class FakeRunner(Runner):
         check: bool = True,
         mutating: bool = False,
     ) -> Result:
-        del cwd, timeout, input_bytes
+        del cwd, timeout
+        self.byte_calls.append((tool, args, input_bytes))
         self.seen_fds.append(dict(fds or {}))
         self.calls.append(Call(tool, args, mutating))
         self.seen_env.append(dict(env or {}))

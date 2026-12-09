@@ -173,6 +173,34 @@ class RemoveFile:
 
 
 @dataclass(frozen=True)
+class RetargetBackend:
+    """Point an HTTPRoute's backendRefs from one Service to another in one file. For Services
+    the simulated stack lacks (e.g. HA-only `vault-active`): a route to a missing Service is
+    reported Degraded by Argo CD."""
+
+    path: str
+    old: str
+    new: str
+    description: str
+
+    def apply(self, tree: Path) -> None:
+        target = tree / self.path
+        if target.is_file() and edit_documents(target, self._retarget):
+            log.info("patch: %s", self.description)
+
+    def _retarget(self, document: YamlMapping) -> bool:
+        spec = as_mapping(document.get("spec")) or {}
+        changed = False
+        for rule in as_list(spec.get("rules")) or []:
+            for ref in as_list((as_mapping(rule) or {}).get("backendRefs")) or []:
+                backend = as_mapping(ref)
+                if backend is not None and backend.get("name") == self.old:
+                    backend["name"] = self.new
+                    changed = True
+        return changed
+
+
+@dataclass(frozen=True)
 class ReplaceGatewayClass:
     """Swap Cilium's GatewayClass for nginx-gateway-fabric's (installed by bootstrap)."""
 
@@ -234,6 +262,14 @@ def default_patches(ci_ref: CiRef) -> tuple[MirrorPatch, ...]:
         RemoveFile(
             "k8s/apps/security/vault/manifests/configure-auth.yaml",
             "vault PostSync hook removed (prod-only)",
+        ),
+        # vault.lan splits the raft-snapshot path to the HA-only `vault-active` Service; the
+        # dev-mode Vault has no such Service, so route everything to `vault-ui`.
+        RetargetBackend(
+            "k8s/apps/security/vault/manifests/httproute.yaml",
+            "vault-active",
+            "vault-ui",
+            "vault HTTPRoute: vault-active -> vault-ui (no HA Service in dev mode)",
         ),
         # Prod runs 2 replicas with a hostname anti-affinity a single k3d node can't satisfy.
         SetValues("k8s/apps/auth/dex/values.yaml", ((("replicaCount",), 1),), "dex -> 1 replica"),
