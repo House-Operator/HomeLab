@@ -43,6 +43,15 @@ Shared, non-synced templates live in `k8s/_shared/` (e.g. the `ghcr-pull` seal c
 5. Open a PR — `pr-validate` (incl. `conventions`), `security` and `k3d ArgoCD sync` must pass;
    once merged, the GitHub webhook makes Argo sync immediately.
 
+## Registry pull secret of the own apps
+
+`bulsatcom` and `lpr-management` (private GHCR images) get their `ghcr-pull` Secret from the **chart**:
+`values.yaml` → `sealedImagePullSecrets.ghcr-pull: "<strict-scope ciphertext>"` (charts ≥ bulsatcom-k8s
+v1.0.4 / FrigateLPRManagement.v2 v0.2.1 render the SealedSecret in their own namespace), listed under
+`imagePullSecrets`. Strict ciphertext is bound to `<namespace>/ghcr-pull`, so each unit has its own value.
+Re-seal / rotate the PAT with `scripts/seal-ghcr-pull.sh` (stdin only, never on disk or argv). Other
+namespaces keep the cluster-wide template in `k8s/_shared/`.
+
 ## Updates (Renovate)
 
 One PR per unit: a chart bump and every image bump of that unit land together on

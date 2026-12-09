@@ -62,3 +62,4 @@ hack/k3d/.state.json
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+plan-verify.md
