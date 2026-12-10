@@ -100,6 +100,16 @@ implementation: `tofu-plan` and `tofu-apply` call `homelab-bootstrap state pull|
 (uv-synced from `uv.lock`, like the backup workflows) and the bootstrap tool's `infrastructure` phase
 uses the same class, so a manual run and a CI apply lock each other out.
 
+**Coverage is enforced.** [`test_lock_coverage.py`](../hack/ci/tests/test_lock_coverage.py) fails CI
+when a workflow job reads the state or acts on the lab (`state pull/push`, `cluster-upgrade`, `tofu
+plan/apply`) without a `state lock` step before it and an `always()` `state unlock` after it. Today:
+`tofu-plan`, `tofu-apply`, `cluster-upgrade` (not in read-only plan mode: it only inspects) and, inside
+the tool, `backup-apps` / `backup-cluster` (`homelab-backup`) and every `homelab-bootstrap run` and
+`homelab-bootstrap kubeconfig` on a laptop. Not covered because they are not part of the lock: the
+repo-only workflows (validation, Renovate, automerge, enqueue, `/rebase`) and the hand-run shell
+scripts under `scripts/` (`apply-apiserver-oidc.sh` changes Talos config: run it only when no
+workflow is running).
+
 The lock is **the** HomeLab operation lock, not only the state's: `tofu-apply`, `cluster-upgrade`
 (not its read-only `plan`), `backup-apps`, `backup-cluster` and a whole `homelab-bootstrap run` (not
 `--plan`) all take it, so none of them overlaps another. A run that finds it held **waits up to

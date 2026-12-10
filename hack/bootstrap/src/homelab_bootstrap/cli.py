@@ -3,6 +3,9 @@
 homelab-bootstrap secrets init OUT.gpg     build + encrypt the input file interactively
 homelab-bootstrap secrets validate IN.gpg  decrypt, validate (no network), exit
 homelab-bootstrap run IN.gpg [--plan] [--phase NAME ...] [--allow-destructive NAME ...]
+homelab-bootstrap kubeconfig IN.gpg [--output ~/.kube/homelab-prod.yaml]
+    read the admin kubeconfig from the tofu state in R2 (under the HomeLab lock), save it 0600 and
+    tell you how to point KUBECONFIG at it
 homelab-bootstrap cluster-upgrade --talosconfig F --kubeconfig F --tfvars F [--plan]
     roll Talos and Kubernetes to the versions in the cluster tfvars (nodes are discovered live)
 homelab-bootstrap state pull DIR | lock | push DIR | unlock
@@ -26,12 +29,26 @@ from ruamel.yaml import YAML
 
 from homelab_bootstrap import cluster_upgrade, gpg, inputs, phases, prereqs, r2, ssh
 from homelab_bootstrap.checkout import ensure_latest_main
-from homelab_bootstrap.console import ask, ask_hidden, configure_logging, is_interactive, log
+from homelab_bootstrap.console import (
+    ask,
+    ask_hidden,
+    configure_logging,
+    is_interactive,
+    log,
+    show,
+)
 from homelab_bootstrap.context import Context
 from homelab_bootstrap.errors import BootstrapError, ConfigurationError
 from homelab_bootstrap.github import GitHubClient
 from homelab_bootstrap.guided import Guide
 from homelab_bootstrap.inputs import Inputs
+from homelab_bootstrap.kubeconfig import (
+    DEFAULT_DESTINATION,
+    ENV_NAME,
+    Destination,
+    KubeconfigExporter,
+    usage_hint,
+)
 from homelab_bootstrap.proc import Result, Runner
 from homelab_bootstrap.redact import REDACTOR, scrub
 from homelab_bootstrap.state import (
@@ -94,7 +111,10 @@ def find_repo(explicit: Path | None) -> Path:
 
 
 @contextmanager
-def session(args: argparse.Namespace) -> Generator[tuple[Context, phases.Pipeline]]:
+def session(
+    args: argparse.Namespace, *, offline: bool = False
+) -> Generator[tuple[Context, phases.Pipeline]]:
+    """Everything a run needs. `offline`: no SSH to Proxmox (the command only talks to R2/tofu)."""
     runner = Runner(clean_environment(), plan_only=args.plan)
     guide = Guide(interactive=is_interactive(), plan_only=args.plan)
     prereqs.ensure(runner, guide)  # before the passphrase prompt: gpg itself may be missing
@@ -110,7 +130,7 @@ def session(args: argparse.Namespace) -> Generator[tuple[Context, phases.Pipelin
     store = None if args.plan else r2.state_store(parsed, r2.state_owner())
     with locked(workdir), store.hold() if store else nullcontext():
         try:
-            if set(names) <= phases.OFFLINE_PHASES:
+            if offline or set(names) <= phases.OFFLINE_PHASES:
                 ctx = Context(parsed, runner, NoShell(), guide, workdir, repo, store=store)  # pyright: ignore[reportArgumentType]
                 yield ctx, phases.Pipeline(ctx, GitHubClient(runner, parsed.github))
             else:
@@ -139,6 +159,19 @@ def cmd_run(args: argparse.Namespace) -> int:
         for name in phases.select(args.phase or []):
             progress.mark(name, "plan" if args.plan else "done")
     log.info("\nnothing was changed (plan mode)" if args.plan else "\ndone")
+    return 0
+
+
+def cmd_kubeconfig(args: argparse.Namespace) -> int:
+    """Save the cluster's admin kubeconfig from the R2 state and say how to use it."""
+    destination = Destination(Path(args.output))
+    destination.check()  # before the passphrase prompt: a bad target must not cost a typed secret
+    with session(args, offline=True) as (ctx, _pipeline):  # holds the R2 lock while reading
+        try:
+            path = KubeconfigExporter(ctx, destination).export()
+        finally:
+            shred_dir(ctx.workdir / "state")
+    show(usage_hint(path, os.environ.get(ENV_NAME)))
     return 0
 
 
@@ -303,6 +336,15 @@ def parser() -> argparse.ArgumentParser:
     validate = secrets_sub.add_parser("validate", help="decrypt and validate (no network)")
     validate.add_argument("input")
     validate.set_defaults(func=cmd_validate)
+
+    kube = commands.add_parser(
+        "kubeconfig", help="save the cluster's kubeconfig (from the R2 state) for kubectl"
+    )
+    kube.add_argument("input", help="the GPG-encrypted input file")
+    kube.add_argument("--output", default=str(DEFAULT_DESTINATION), help="where to write it")
+    kube.add_argument("--workdir", default=str(DEFAULT_WORKDIR))
+    kube.add_argument("--repo", help="HomeLab checkout (default: the one this tool lives in)")
+    kube.set_defaults(func=cmd_kubeconfig, plan=False, phase=None, allow_destructive=None)
 
     state = commands.add_parser("state", help="the OpenTofu state in R2, with locking (CI)")
     state_sub = state.add_subparsers(dest="action", required=True)

@@ -60,6 +60,23 @@ after updating so the new version of the tool is used. It then takes the shared 
 | `appdata` | zigbee2mqtt / mosquitto data from `restic-apps`, only into empty volumes, before z2m starts |
 | `verify` | nodes Ready, Vault unsealed, runner online at GitHub |
 
+## Getting a kubeconfig for kubectl
+
+```sh
+uv run --package homelab-bootstrap homelab-bootstrap kubeconfig secrets.yaml.gpg
+export KUBECONFIG=~/.kube/homelab-prod.yaml      # the command prints this for you
+kubectl get nodes
+```
+
+It reads the admin kubeconfig from the tofu state in R2 (the state is encrypted; the passphrase is in
+the input file), **under the HomeLab lock** so it never reads while an apply is replacing it, checks
+that it is a real kubeconfig, and saves it with mode 0600 (atomic write, the directory 0700;
+`--output` changes the path). It refuses a symlink, a directory and cloud-synced folders as the
+target, needs no Proxmox access and no Proxmox credentials, and shreds its state copy afterwards.
+A child process cannot set your shell's `KUBECONFIG`, so the tool prints the `export` line to run.
+Run it again after every `tofu apply` that replaces the kubeconfig (the cluster-upgrade workflow's
+apply does): the old client certificate is replaced by a new one.
+
 Destructive actions are never part of a plain run: recreating the Proxmox API token needs
 `--allow-destructive proxmox-token` **and** an interactive yes. A token that exists without its
 secret in the input file stops the run instead of being silently rotated.
