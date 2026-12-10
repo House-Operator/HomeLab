@@ -74,7 +74,7 @@ def test_default_patches_make_the_tree_syncable(tmp_path: Path) -> None:
 def test_delete_keys_leaves_untouched_files_alone(tmp_path: Path) -> None:
     path = write(tmp_path, "values.yaml", "# keep\nnodeSelector:\n  other: x\n")
     before = path.read_text()
-    DeleteKeys("values.yaml", (("nodeSelector", "nvidia.com/gpu.present"),), "gpu").apply(tmp_path)
+    DeleteKeys("values.yaml", (("nodeSelector", "nvidia.com/gpu"),), "gpu").apply(tmp_path)
     assert path.read_text() == before
 
 

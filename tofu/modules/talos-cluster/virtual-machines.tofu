@@ -67,6 +67,18 @@ resource "proxmox_virtual_environment_vm" "this" {
     }
   }
 
+  # USB passthrough (e.g. the Google Coral for Frigate) via Proxmox USB resource mappings, which
+  # the tofu token may use through Mapping.Use (raw `host=` devices need root@pam). The mapping
+  # pins the physical PORT, so it survives the Coral's re-enumeration (1a6e:089a -> 18d1:9302).
+  # usb3 gives the guest an xHCI controller; the Coral needs SuperSpeed to be fast.
+  dynamic "usb" {
+    for_each = each.value.usb_mappings
+    content {
+      mapping = usb.value
+      usb3    = true
+    }
+  }
+
   operating_system {
     type = "l26"
   }

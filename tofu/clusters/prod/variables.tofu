@@ -6,6 +6,7 @@ variable "talos_nodes" {
     host_node    = string
     machine_type = string
     gpu          = optional(bool, false)
+    usb_mappings = optional(list(string), [])
     ip           = string
     mac_address  = string
     vm_id        = number

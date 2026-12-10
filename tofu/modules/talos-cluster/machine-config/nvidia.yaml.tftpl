@@ -13,8 +13,9 @@ apiVersion: v1alpha1
 kind: KubeNodeConfig
 # Selected by the NVIDIA device-plugin DaemonSet (nodeSelector) so it runs
 # only on GPU nodes. The taint keeps general-purpose workloads off this node;
-# GPU workloads must set a matching toleration (nvidia.com/gpu.present:NoSchedule).
+# GPU workloads must tolerate it (key nvidia.com/gpu.present, effect NoExecute) and select the
+# node by its label nvidia.com/gpu=nvidia-rtx-4000. The taint key is deliberately NOT the label key.
 labels:
-  nvidia.com/gpu.present: "true"
+  nvidia.com/gpu: "nvidia-rtx-4000"
 taints:
   nvidia.com/gpu.present: "NoExecute"

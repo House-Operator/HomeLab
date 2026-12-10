@@ -16,7 +16,7 @@ options:
     timeout: "300s"
   k3s:
     nodeLabels:
-      # No `nvidia.com/gpu.present` label on purpose: GPU apps are stubbed and
+      # No `nvidia.com/gpu` node label on purpose: GPU apps are stubbed and
       # their nodeSelector is stripped; the inverse `DoesNotExist` affinities
       # other apps use still schedule fine on this unlabeled node.
       - label: ingress-ready=true

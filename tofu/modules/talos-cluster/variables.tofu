@@ -4,6 +4,8 @@ variable "talos_nodes" {
     host_node    = string # Proxmox node name (e.g. "hp")
     machine_type = string # "controlplane" | "worker"
     gpu          = optional(bool, false)
+    # Proxmox USB resource-mapping names to pass through (usb0, usb1, …), e.g. ["coral-usb"].
+    usb_mappings = optional(list(string), [])
     ip           = string
     mac_address  = string
     vm_id        = number
