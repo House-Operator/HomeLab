@@ -1,0 +1,25 @@
+# Scrapes the Proxmox CSI controller's /metrics (port `metrics`, 8080).
+#
+# The chart's `metrics.type: annotation` only adds prometheus.io/* pod annotations, which the
+# Prometheus Operator ignores (it scrapes ServiceMonitor/PodMonitor/ScrapeConfig objects only),
+# and chart 0.5.17 has no PodMonitor option — so the monitor lives here, next to its dashboard.
+# Lives in `monitoring` and selects the pods across namespaces.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: proxmox-csi-controller
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: proxmox-csi-metrics
+spec:
+  namespaceSelector:
+    matchNames:
+      - csi-proxmox
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: proxmox-csi-plugin
+      app.kubernetes.io/component: controller
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
