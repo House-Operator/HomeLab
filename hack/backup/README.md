@@ -13,6 +13,10 @@ the Vault roles are bound to the workflow file on `main`).
 
 ## What a run does
 
+0. After the Vault login it takes the shared HomeLab lock in R2 (the same one tofu-apply,
+   cluster-upgrade and the bootstrap tool use) and waits up to 5 minutes for it; the lock is released
+   before the Vault token is revoked, on success, error and SIGTERM.
+
 1. Logs in to Vault (`http://vault.lan`) with the job's OIDC token (no `vault-action`, so nothing
    passes through step outputs or `GITHUB_ENV`).
 2. Reads only what the job needs from KV `house-operator/`: `r2` and `restic`; for `cluster` also

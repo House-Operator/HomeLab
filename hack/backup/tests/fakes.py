@@ -11,8 +11,14 @@ from urllib.request import Request
 
 import pytest
 
+from homelab_backup import session as session_module
 from homelab_bootstrap.proc import Call, Result, Runner
 from homelab_bootstrap.redact import REDACTOR
+from homelab_bootstrap.state_store import (
+    PreconditionFailedError,
+    StateStore,
+    StoredObject,
+)
 
 # Fixture secrets: none may ever show up in argv, logs or files that outlive the session.
 SECRETS = {
@@ -181,6 +187,7 @@ def env(tmp_path: Path) -> dict[str, str]:
     runner_temp.mkdir()
     return {
         "RUNNER_TEMP": str(runner_temp),
+        "GITHUB_RUN_ID": "4242",
         "ACTIONS_ID_TOKEN_REQUEST_URL": "http://oidc/oidc?x=1",
         "ACTIONS_ID_TOKEN_REQUEST_TOKEN": SECRETS["oidc_bearer"],
     }
@@ -254,3 +261,73 @@ class FakeSocket:
 
     def opener(self):
         return lambda _url: self
+
+
+class MemoryBucket:
+    """The R2 bucket in memory, with R2's conditional writes (the lock relies on them)."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.etags: dict[str, str] = {}
+        self.writes = 0
+
+    def get(self, key: str) -> StoredObject | None:
+        if key not in self.objects:
+            return None
+        return StoredObject(self.objects[key], self.etags[key])
+
+    def put(
+        self, key: str, body: bytes, *, if_match: str | None = None, if_none_match: bool = False
+    ) -> str:
+        if if_none_match and key in self.objects:
+            raise PreconditionFailedError(key)
+        if if_match is not None and self.etags.get(key) != if_match:
+            raise PreconditionFailedError(key)
+        self.writes += 1
+        self.objects[key] = body
+        self.etags[key] = f'"v{self.writes}"'
+        return self.etags[key]
+
+    def copy(self, source: str, target: str, *, source_if_match: str | None = None) -> None:
+        self.put(target, self.objects[source])
+
+    def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
+        self.etags.pop(key, None)
+
+    def keys(self, prefix: str) -> list[str]:
+        return sorted(k for k in self.objects if k.startswith(prefix))
+
+
+class Clock:
+    """Time that only moves when someone sleeps, so lock waits take no real time."""
+
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+        self.sleeps: list[float] = []
+        self.on_sleep: list = []
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.sleeps.append(seconds)
+        for hook in self.on_sleep:
+            hook()
+
+
+@pytest.fixture(autouse=True)
+def lock_bucket(monkeypatch: pytest.MonkeyPatch) -> MemoryBucket:
+    """Every session takes its R2 lock in this bucket instead of the network."""
+    bucket = MemoryBucket()
+    clock = Clock()
+    bucket.clock = clock  # type: ignore[attr-defined]
+
+    def make_lock(_r2: dict[str, str], owner: str) -> StateStore:
+        return StateStore(
+            bucket, owner, lock_wait=300, poll=15, clock=clock.time, sleep=clock.sleep
+        )
+
+    monkeypatch.setattr(session_module, "make_lock", make_lock)
+    return bucket

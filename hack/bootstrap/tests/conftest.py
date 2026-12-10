@@ -290,3 +290,11 @@ def assert_no_secret_in_argv(*recorders: FakeRunner | FakeShell) -> None:
                 assert value not in line, f"{name} leaked into: {line[:80]}"
             assert PEM_SSH.splitlines()[1] not in line
             assert PEM_APP.splitlines()[1] not in line
+
+
+@pytest.fixture(autouse=True)
+def _on_current_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real check inspects the developer's own checkout; test_checkout.py covers it."""
+    from homelab_bootstrap import cli
+
+    monkeypatch.setattr(cli, "ensure_latest_main", lambda *_a, **_k: None)

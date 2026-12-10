@@ -84,7 +84,7 @@ def open_tofu(ctx: Context, store: StateStore | None = None) -> TofuSession:
     run = ctx.runner
     state_dir = ctx.workdir / "state"
     state = state_dir / r2.STATE_OBJECT
-    (store or r2.state_store(ctx.inputs, r2.state_owner())).pull(state_dir)
+    (store or ctx.store or r2.state_store(ctx.inputs, r2.state_owner())).pull(state_dir)
     if not state.is_file():
         log.info("no tofu state in R2: this is a first-ever install")
     workdir = prepare_tofu(ctx)
@@ -206,10 +206,10 @@ def diff_live_machine_configs(ctx: Context, session: TofuSession, plan: dict[str
 
 def apply_infrastructure(ctx: Context) -> None:
     """Plan and apply under the R2 state lock; the state always goes back to R2 afterwards."""
-    store = r2.state_store(ctx.inputs, r2.state_owner())
+    store = ctx.store or r2.state_store(ctx.inputs, r2.state_owner())
     plan_only = ctx.runner.plan_only
     if plan_only:
-        log.info("plan: would take the R2 state lock")
+        log.info("plan: would take the R2 lock")
     else:
         store.lock()
     try:

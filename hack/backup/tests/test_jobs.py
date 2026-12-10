@@ -18,6 +18,7 @@ from fakes import (  # noqa: F401 - fixtures are imported so pytest finds them
     _redactor,
     assert_no_secret_in_argv,
     env,
+    lock_bucket,
     make_zip,
     repo,
 )
@@ -26,6 +27,7 @@ from homelab_backup.session import _terminate, open_session
 from homelab_backup.vault import VaultClient, github_oidc_token
 from homelab_bootstrap.console import configure_logging
 from homelab_bootstrap.errors import BootstrapError, ConfigurationError
+from homelab_bootstrap.state_store import LOCK_KEY, StateLockedError
 
 
 def session_for(role, env, repo, vault, runner):
@@ -312,3 +314,62 @@ def test_cli_hides_unexpected_errors(monkeypatch, capsys, repo):
     assert cli.main(["cluster", "--repo", str(repo)]) == 2
     out = capsys.readouterr().out
     assert SECRETS["vault_token"] not in out and "ValueError" in out
+
+
+# ── the shared R2 lock ───────────────────────────────────────────────────────────────
+
+
+def held_by_someone_else(bucket, owner="github-run-1-1"):
+    bucket.put(LOCK_KEY, json.dumps({"owner": owner, "created": int(bucket.clock.now)}).encode())
+
+
+def test_the_job_holds_the_r2_lock_only_while_it_runs(env, repo, lock_bucket):
+    vault, runner = FakeVault(), FakeRunner(environ={})
+    with session_for(config.ROLE_CLUSTER, env, repo, vault, runner):
+        held = json.loads(lock_bucket.get(LOCK_KEY).body)
+        assert held["owner"] == "github-run-4242-1"
+    assert lock_bucket.get(LOCK_KEY) is None
+    assert vault.revoked
+
+
+def test_a_job_waits_for_the_lock_instead_of_failing(env, repo, lock_bucket):
+    held_by_someone_else(lock_bucket)
+    clock = lock_bucket.clock
+    clock.on_sleep.append(lambda: lock_bucket.delete(LOCK_KEY) if len(clock.sleeps) == 3 else None)
+    vault, runner = FakeVault(), FakeRunner(environ={})
+    with session_for(config.ROLE_APPS, env, repo, vault, runner):
+        assert json.loads(lock_bucket.get(LOCK_KEY).body)["owner"] == "github-run-4242-1"
+    assert len(clock.sleeps) == 3
+    assert lock_bucket.get(LOCK_KEY) is None
+
+
+def test_a_job_gives_up_after_five_minutes_and_leaves_the_other_lock_alone(env, repo, lock_bucket):
+    held_by_someone_else(lock_bucket)
+    vault, runner = FakeVault(), FakeRunner(environ={})
+    with (
+        pytest.raises(StateLockedError, match="300s"),
+        session_for(config.ROLE_APPS, env, repo, vault, runner),
+    ):
+        raise AssertionError("the job must not run without the lock")
+    assert sum(lock_bucket.clock.sleeps) == 300
+    assert json.loads(lock_bucket.get(LOCK_KEY).body)["owner"] == "github-run-1-1"
+    assert vault.revoked  # the Vault token is still revoked
+    assert workdirs(env) == []
+
+
+def test_the_lock_is_released_when_the_job_fails(env, repo, lock_bucket):
+    vault, runner = FakeVault(), FakeRunner(environ={})
+    with (
+        pytest.raises(BootstrapError),
+        session_for(config.ROLE_CLUSTER, env, repo, vault, runner),
+    ):
+        raise BootstrapError("boom")
+    assert lock_bucket.get(LOCK_KEY) is None
+
+
+def test_the_r2_secret_never_reaches_argv_or_logs_through_the_lock(env, repo, capsys):
+    vault, runner = FakeVault(), FakeRunner(environ={})
+    with session_for(config.ROLE_CLUSTER, env, repo, vault, runner):
+        pass
+    assert_no_secret_in_argv(runner)
+    assert SECRETS["r2_secret"] not in capsys.readouterr().out

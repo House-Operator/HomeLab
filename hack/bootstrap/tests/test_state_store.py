@@ -118,6 +118,29 @@ def test_locking_twice_by_the_same_owner_is_fine() -> None:
     store.lock()
 
 
+def test_an_inner_lock_does_not_release_the_outer_one() -> None:
+    bucket = MemoryStore()
+    store = store_for(bucket, "a")
+    store.lock()
+    store.lock()  # e.g. the infrastructure phase inside the whole-run lock
+    store.unlock()
+    assert LOCK in bucket.objects
+    store.unlock()
+    assert LOCK not in bucket.objects
+
+
+def test_hold_releases_the_lock_even_when_the_work_fails() -> None:
+    bucket = MemoryStore()
+    with pytest.raises(RuntimeError), store_for(bucket, "a").hold():
+        assert LOCK in bucket.objects
+        raise RuntimeError("boom")
+    assert LOCK not in bucket.objects
+
+
+def test_runs_wait_five_minutes_by_default() -> None:
+    assert state_store.DEFAULT_LOCK_WAIT == 5 * 60
+
+
 def test_an_abandoned_lock_is_taken_over() -> None:
     bucket = MemoryStore()
     clock = Clock()

@@ -11,6 +11,7 @@ from homelab_bootstrap.guided import Guide
 from homelab_bootstrap.inputs import Inputs
 from homelab_bootstrap.proc import Runner
 from homelab_bootstrap.ssh import Shell
+from homelab_bootstrap.state_store import StateStore
 
 
 @dataclass
@@ -27,6 +28,8 @@ class Context:
     created_api_token: bool = False
     agent_socket: Path | None = None
     kubeconfig: Path | None = None
+    # The R2 lock this whole run holds (None in plan mode); phases that lock again nest inside it.
+    store: StateStore | None = None
     facts: dict[str, str] = field(default_factory=dict[str, str])
 
     @property

@@ -18,13 +18,14 @@ import os
 import resource
 import sys
 from collections.abc import Generator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import cast
 
 from ruamel.yaml import YAML
 
-from homelab_bootstrap import cluster_upgrade, gpg, inputs, phases, prereqs, ssh
+from homelab_bootstrap import cluster_upgrade, gpg, inputs, phases, prereqs, r2, ssh
+from homelab_bootstrap.checkout import ensure_latest_main
 from homelab_bootstrap.console import ask, ask_hidden, configure_logging, is_interactive, log
 from homelab_bootstrap.context import Context
 from homelab_bootstrap.errors import BootstrapError, ConfigurationError
@@ -40,7 +41,12 @@ from homelab_bootstrap.state import (
     locked,
     shred_dir,
 )
-from homelab_bootstrap.state_store import S3Bucket, StateStore, make_client
+from homelab_bootstrap.state_store import (
+    S3Bucket,
+    StateStore,
+    make_client,
+    state_owner_from_env,
+)
 
 # Environment variables handed to children; everything else (cloud creds, SSH_AUTH_SOCK,
 # KUBECONFIG, VAULT_*, AWS_*, GITHUB_TOKEN …) is dropped so nothing leaks by inheritance.
@@ -92,21 +98,27 @@ def session(args: argparse.Namespace) -> Generator[tuple[Context, phases.Pipelin
     runner = Runner(clean_environment(), plan_only=args.plan)
     guide = Guide(interactive=is_interactive(), plan_only=args.plan)
     prereqs.ensure(runner, guide)  # before the passphrase prompt: gpg itself may be missing
+    repo = find_repo(Path(args.repo) if args.repo else None)
+    # Before the passphrase prompt: a stale checkout must not cost a typed secret.
+    ensure_latest_main(runner, guide, repo)
     parsed = read_inputs(Path(args.input), runner)
     REDACTOR.register(*parsed.secret_values())
-    repo = find_repo(Path(args.repo) if args.repo else None)
     workdir = ensure_workdir(Path(args.workdir))
     names = phases.select(args.phase or [])
-    with locked(workdir):
+    # One R2 lock for the whole run (not only `infrastructure`): a nightly backup or a
+    # cluster-upgrade must not overlap it. Waits for them; plan mode changes nothing, takes none.
+    store = None if args.plan else r2.state_store(parsed, r2.state_owner())
+    with locked(workdir), store.hold() if store else nullcontext():
         try:
             if set(names) <= phases.OFFLINE_PHASES:
-                ctx = Context(parsed, runner, NoShell(), guide, workdir, repo)  # pyright: ignore[reportArgumentType]
+                ctx = Context(parsed, runner, NoShell(), guide, workdir, repo, store=store)  # pyright: ignore[reportArgumentType]
                 yield ctx, phases.Pipeline(ctx, GitHubClient(runner, parsed.github))
             else:
                 with ssh.connect(runner, parsed.proxmox, workdir) as remote:
                     ctx = Context(
                         parsed, runner, remote, guide, workdir, repo,
                         allow_destructive=frozenset(args.allow_destructive or []),
+                        store=store,
                         agent_socket=remote.agent_socket,
                     )  # fmt: skip
                     yield ctx, phases.Pipeline(ctx, GitHubClient(runner, parsed.github))
@@ -128,18 +140,6 @@ def cmd_run(args: argparse.Namespace) -> int:
             progress.mark(name, "plan" if args.plan else "done")
     log.info("\nnothing was changed (plan mode)" if args.plan else "\ndone")
     return 0
-
-
-def state_owner_from_env() -> str:
-    owner = os.environ.get("STATE_OWNER")
-    if owner:
-        return owner
-    run_id = os.environ.get("GITHUB_RUN_ID")
-    if run_id:
-        return f"github-run-{run_id}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}"
-    raise ConfigurationError(
-        "set STATE_OWNER (or run inside GitHub Actions) to name the lock holder"
-    )
 
 
 def cmd_state(args: argparse.Namespace) -> int:
