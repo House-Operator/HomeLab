@@ -21,7 +21,7 @@ spec:
         checksum/config: {{ include (print $.Template.BasePath "/configmap-config.yaml") . | sha256sum }}
     spec:
       nodeSelector:
-        nvidia.com/gpu.present: "true"
+        nvidia.com/gpu: "nvidia-rtx-4000"
       tolerations:
         - key: nvidia.com/gpu.present
           operator: Exists

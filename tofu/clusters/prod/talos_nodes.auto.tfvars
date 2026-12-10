@@ -6,6 +6,9 @@
 #   host_node    Proxmox node that runs the VM (single host for now = "hp")
 #   machine_type "controlplane" | "worker"
 #   gpu          true => RTX 4000 PCIe passthrough + NVIDIA Talos image + cpu=host
+#   usb_mappings optional list of Proxmox USB resource-mapping names to pass through
+#                (create each on the host first: docs/host-prep.md §5b)
+#   node_labels  optional map of extra Kubernetes node labels (e.g. coral.ai/edgetpu=usb)
 #   ip           static node IP on VLAN 4 (below the DHCP pool .100)
 #   mac_address  stable MAC (QEMU OUI bc:24:11); keep unique
 #   vm_id        Proxmox VMID (4100-range: 4 = VLAN, keeps IDs > 100)
@@ -49,7 +52,9 @@ talos_nodes = {
   "prod-work-gpu-00" = {
     host_node    = "hp"
     machine_type = "worker"
-    gpu          = true # RTX 4000 passthrough; runs Frigate + Ollama
+    gpu          = true                           # RTX 4000 passthrough; runs Frigate + Ollama
+    usb_mappings = ["coral-usb"]                  # Google Coral USB Accelerator for Frigate
+    node_labels  = { "coral.ai/edgetpu" = "usb" } # this node owns the Coral: Frigate selects on it
     ip           = "10.10.4.17"
     mac_address  = "bc:24:11:04:17:00"
     vm_id        = 4140

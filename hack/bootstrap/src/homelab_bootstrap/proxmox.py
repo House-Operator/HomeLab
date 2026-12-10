@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import shlex
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from typing import cast
 
 from pydantic import SecretStr
@@ -17,6 +19,7 @@ from homelab_bootstrap.console import log
 from homelab_bootstrap.context import Context
 from homelab_bootstrap.errors import ConfigurationError, DestructiveActionError
 from homelab_bootstrap.redact import REDACTOR
+from homelab_bootstrap.ssh import Shell
 
 ROLE = "TofuProvisioner"
 USER = "tofu@pve"
@@ -143,6 +146,106 @@ def ensure_gpu_mapping(ctx: Context) -> None:
         "pvesh", "create", "/cluster/mapping/pci", "--id", gpu.mapping_id, "--map", mapping,
         mutating=True,
     )  # fmt: skip
+
+
+SYSFS_USB = "/sys/bus/usb/devices"
+
+
+@dataclass(frozen=True)
+class UsbPortScan:
+    """USB devices attached to the Proxmox host: port path (``2-3``) -> ``vendor:product``.
+
+    Read from sysfs, where each device directory is named exactly like the ``path=`` of a Proxmox
+    USB mapping (bus-port[.port…]), so nothing is parsed out of ``lsusb`` output.
+    """
+
+    devices: Mapping[str, str]
+
+    @classmethod
+    def read(cls, shell: Shell) -> UsbPortScan:
+        # The remote shell expands the globs; interface entries (2-3:1.0) have no idVendor.
+        out = shell.run(
+            f"grep -H . {SYSFS_USB}/*/idVendor {SYSFS_USB}/*/idProduct", check=False
+        ).stdout
+        return cls.parse(out)
+
+    @classmethod
+    def parse(cls, grep_output: str) -> UsbPortScan:
+        fields: dict[str, dict[str, str]] = {}
+        for line in grep_output.splitlines():
+            file, _, value = line.rpartition(":")
+            directory, _, name = file.rpartition("/")
+            port = directory.rpartition("/")[2]
+            if name in ("idVendor", "idProduct") and port and value:
+                fields.setdefault(port, {})[name] = value.strip().lower()
+        return cls(
+            {
+                port: f"{ids['idVendor']}:{ids['idProduct']}"
+                for port, ids in fields.items()
+                if len(ids) == 2  # noqa: PLR2004 - vendor and product
+            }
+        )
+
+    def ports_of(self, device_ids: Collection[str]) -> dict[str, str]:
+        """Port -> id of every attached device whose id is one of ``device_ids``."""
+        return {port: dev for port, dev in sorted(self.devices.items()) if dev in device_ids}
+
+
+def _mapped_path(entry: str, node: str) -> str | None:
+    """The ``path=`` of a mapping entry (``node=hp,id=…,path=2-3``) for ``node``, if any."""
+    fields: dict[str, str] = {}
+    for part in entry.split(","):
+        key, _, value = part.partition("=")
+        fields[key] = value
+    return fields.get("path") if fields.get("node") == node else None
+
+
+def ensure_usb_mappings(ctx: Context) -> None:
+    """Proxmox USB resource mappings (e.g. the Coral), pinned to the *detected* physical port.
+
+    A missing mapping needs the device attached (exactly one match); an existing one is left
+    alone unless the device now sits in another port, which re-points it.
+    """
+    devices = ctx.inputs.proxmox.usb
+    if not devices:
+        log.info("skip: no USB passthrough configured")
+        return
+    existing = {
+        str(m.get("id")): cast("list[str]", m.get("map") or [])
+        for m in _json(
+            ctx.shell.sh("pvesh", "get", "/cluster/mapping/usb", "--output-format", "json").stdout
+        )
+    }
+    node = ctx.inputs.proxmox.node
+    scan = UsbPortScan.read(ctx.shell)
+    for device in devices:
+        found = scan.ports_of(device.device_ids)
+        if device.mapping_id in existing:
+            mapped = {_mapped_path(entry, node) for entry in existing[device.mapping_id]}
+            if len(found) == 1 and not set(found) <= mapped:
+                ((port, dev_id),) = found.items()
+                log.info(
+                    "USB mapping %s: device moved to port %s, re-pointing", device.mapping_id, port
+                )
+                ctx.shell.sh(
+                    "pvesh", "set", f"/cluster/mapping/usb/{device.mapping_id}",
+                    "--map", f"node={node},id={dev_id},path={port}", mutating=True,
+                )  # fmt: skip
+            else:
+                log.info("ok: USB mapping %s", device.mapping_id)
+            continue
+        if len(found) != 1:
+            raise ConfigurationError(
+                f"USB mapping {device.mapping_id}: expected exactly one attached device with id "
+                f"{' or '.join(device.device_ids)}, found {len(found)}. Plug it in (or unplug the "
+                "duplicate), or set `proxmox.usb: []` to skip."
+            )
+        ((port, dev_id),) = found.items()
+        log.info("USB mapping %s: %s detected at port %s", device.mapping_id, dev_id, port)
+        ctx.shell.sh(
+            "pvesh", "create", "/cluster/mapping/usb", "--id", device.mapping_id,
+            "--map", f"node={node},id={dev_id},path={port}", mutating=True,
+        )  # fmt: skip
 
 
 def ensure_template(ctx: Context) -> None:

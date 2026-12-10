@@ -66,6 +66,19 @@ pvesh create /cluster/mapping/pci --id gpu-rtx4000 \
 ```
 VMs reference `hostpci0: mapping=gpu-rtx4000`, usable by the `tofu@pve` token via `Mapping.Use`.
 
+## 5b. Proxmox USB resource mapping for the Google Coral
+The Coral USB Accelerator is `1a6e:089a` until its firmware is loaded, then re-enumerates as
+`18d1:9302`. A passthrough by vendor:product therefore breaks on first use, so the mapping pins the
+physical **port** (`lsusb -t` → Bus 002 Port 003 = `2-3`, the 5000M SuperSpeed hub). Leave the Coral
+in that port; moving it means updating the mapping.
+```sh
+lsusb -t                                  # confirm Bus 002 / Port 003 is the Coral at 5000M
+pvesh create /cluster/mapping/usb --id coral-usb --map "node=hp,id=1a6e:089a,path=2-3"
+```
+Referenced from `usb_mappings` in `tofu/clusters/prod/talos_nodes.auto.tfvars`; usable by the
+`tofu@pve` token via `Mapping.Use`. Create it **before** merging the PR that references it, or the
+apply fails. `house-operator run` creates this mapping for you (input `proxmox.usb`; it detects the port from sysfs, so the Coral only has to be plugged in; if it moves to another port, the next run re-points the mapping). If PVE re-matches by id after the firmware load, set the mapping to path only.
+
 ## 6. VLAN-4 addressing
 No DHCP changes needed: cluster node IPs (`.10–.22`) and LB VIPs (`.60–.90`) are below the
 VLAN-4 DHCP pool (`10.10.4.100–.250`), so there is no collision.

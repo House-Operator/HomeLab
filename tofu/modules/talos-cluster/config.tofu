@@ -80,6 +80,14 @@ data "talos_machine_configuration" "this" {
     each.value.gpu ? [
       templatefile("${path.module}/machine-config/nvidia.yaml.tftpl", {})
     ] : [],
+    # Extra node labels from the node map (merged with the topology/GPU labels above).
+    length(each.value.node_labels) > 0 ? [
+      yamlencode({
+        apiVersion = "v1alpha1"
+        kind       = "KubeNodeConfig"
+        labels     = each.value.node_labels
+      })
+    ] : [],
     [
       each.value.machine_type == "controlplane"
       ? templatefile("${path.module}/machine-config/control-plane.yaml.tftpl", {

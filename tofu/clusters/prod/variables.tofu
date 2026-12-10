@@ -6,12 +6,15 @@ variable "talos_nodes" {
     host_node    = string
     machine_type = string
     gpu          = optional(bool, false)
-    ip           = string
-    mac_address  = string
-    vm_id        = number
-    cpu          = number
-    ram          = number
-    disk         = number
+    usb_mappings = optional(list(string), [])
+    # Extra Kubernetes node labels (KubeNodeConfig), e.g. which node owns a USB accelerator.
+    node_labels = optional(map(string), {})
+    ip          = string
+    mac_address = string
+    vm_id       = number
+    cpu         = number
+    ram         = number
+    disk        = number
   }))
 }
 

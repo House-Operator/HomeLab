@@ -80,7 +80,7 @@ the GitHub App, the runner's network settings) and pulls everything else from th
    `uv run --package homelab-bootstrap house-operator secrets init secrets.yaml.gpg` builds and encrypts one.
 2. `uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg --plan` — observes only and prints what would
    change. Then `uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg`. It:
-   - configures the Proxmox host (API token, GPU mapping, template; shows exact commands and waits
+   - configures the Proxmox host (API token, GPU + USB (Coral) mappings, template; shows exact commands and waits
      for the edits that can lock you out: VLAN-aware bridge, IOMMU/vfio + reboot, ARC);
    - creates and registers the **gh-runner** LXC;
    - restores the tofu state from R2 → `tofu apply` (Talos PKI comes from the state);
