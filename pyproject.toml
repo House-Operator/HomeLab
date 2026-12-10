@@ -33,7 +33,7 @@ line-length = 100
 target-version = "py313"
 src = [
     "hack/k3d/src", "hack/k3d/tests", "hack/bootstrap/src", "hack/bootstrap/tests",
-    "hack/backup/src", "hack/backup/tests",
+    "hack/backup/src", "hack/backup/tests", "hack/ci", "hack/ci/tests",
 ]
 
 [tool.ruff.lint]
@@ -58,6 +58,9 @@ ignore = [
     "S101", "S105", "S106", "S108", "S603", "S607", "PLR2004", "ARG001", "ARG002", "ANN",
     "PLC0415", "E501", "PT", "BLE001", "TRY002", "RUF012", "N802", "PLR0911", "RUF059", "C402", "PLR0917", "F811",
 ]
+"hack/ci/tests/**" = [
+    "S101", "S603", "S607", "PLR2004", "ARG001", "ANN", "PLC0415", "E501", "PT", "ISC", "F811", "ARG005", "E402", "TRY002", "ANN",
+]
 "hack/bootstrap/tests/**" = [
     "S101", "S105", "S106", "S108", "S603", "S607", "PLR2004", "ARG001", "ARG002", "ANN",
     "PLC0415", "PLR0911", "PLR0912", "PLR0915", "E501", "C901", "RUF012", "PT", "SIM117",
@@ -65,13 +68,13 @@ ignore = [
 ]
 
 [tool.pyright]
-include = ["hack/k3d", "hack/bootstrap", "hack/backup"]
+include = ["hack/k3d", "hack/bootstrap", "hack/backup", "hack/ci"]
 extraPaths = ["hack/k3d/src", "hack/bootstrap/src", "hack/backup/src"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 
 [tool.pytest.ini_options]
-testpaths = ["hack/k3d/tests", "hack/bootstrap/tests", "hack/backup/tests"]
+testpaths = ["hack/k3d/tests", "hack/bootstrap/tests", "hack/backup/tests", "hack/ci/tests"]
 pythonpath = ["hack/bootstrap/src", "hack/backup/src"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 
