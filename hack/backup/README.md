@@ -33,7 +33,7 @@ the Vault roles are bound to the workflow file on `main`).
    `os:etcd:backup` role. Tags `dr,sealed-secrets-key|vault-raft|talos-etcd`.
 5. On success, error, SIGTERM or SIGINT: **revokes the Vault token** and shreds the 0700 work directory.
 
-The restic repositories and tags are unchanged. The restore side (`homelab-bootstrap`'s `appdata` phase)
+The restic repositories and tags are unchanged. The restore side (`house-operator`'s `appdata` phase)
 turns the Zigbee2MQTT zip into a tar for the data volume and skips `configuration.yaml`, `secret.yaml`
 and `automations.yaml` (mounted from git); older tar snapshots still restore.
 
@@ -43,7 +43,7 @@ the route behind TLS are possible follow-ups.
 
 ## Credentials hygiene
 
-Same rules as `homelab-bootstrap` (it shares `proc`, `redact`, `state`): secrets reach children only
+Same rules as `house-operator` (it shares `proc`, `redact`, `state`): secrets reach children only
 through the per-call environment, never argv; children get an allow-listed environment (the OIDC
 request token is not inherited); every log line is scrubbed (registered secrets, IPv4, MAC); no
 tracebacks; core dumps off; umask 077.

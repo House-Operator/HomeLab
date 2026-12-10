@@ -1,7 +1,7 @@
 # pyright: basic
 """Every workflow that reads or changes the lab holds the HomeLab lock in R2.
 
-The lock (`homelab-bootstrap state lock`, hack/bootstrap state_store.py) is what keeps a plan, an
+The lock (`house-operator state lock`, hack/bootstrap state_store.py) is what keeps a plan, an
 apply, a cluster upgrade, a backup and a manual bootstrap run from overlapping. A new workflow
 that touches the state or the cluster without it fails here, before it can race the others.
 """
@@ -18,9 +18,9 @@ WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yaml"))
 
 # Commands that read the state or act on the lab: a job running one of them must hold the lock.
 NEEDS_LOCK = (
-    "homelab-bootstrap state pull",
-    "homelab-bootstrap state push",
-    "homelab-bootstrap cluster-upgrade",
+    "house-operator state pull",
+    "house-operator state push",
+    "house-operator cluster-upgrade",
     "tofu apply",
     "tofu plan",
 )
@@ -48,13 +48,13 @@ def test_jobs_that_touch_the_lab_take_the_lock_first_and_always_release_it(path)
         if first_use is None:
             continue
         where = f"{path.name}:{name}"
-        locks = [i for i, (run, _) in enumerate(steps) if "homelab-bootstrap state lock" in run]
+        locks = [i for i, (run, _) in enumerate(steps) if "house-operator state lock" in run]
         assert locks, f"{where} uses the state/cluster without taking the HomeLab lock"
         assert locks[0] < first_use, f"{where} takes the lock only after it already used the lab"
         unlocks = [
             i
             for i, (run, cond) in enumerate(steps)
-            if "homelab-bootstrap state unlock" in run and "always()" in cond
+            if "house-operator state unlock" in run and "always()" in cond
         ]
         assert unlocks, f"{where} must release the lock in a step with `if: always() && ...`"
         assert unlocks[-1] > first_use

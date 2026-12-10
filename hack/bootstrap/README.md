@@ -1,4 +1,4 @@
-# homelab-bootstrap
+# house-operator (`homelab-bootstrap` package)
 
 Operator-run cold start of the HomeLab: **empty Proxmox → gh-runner → cluster → Argo CD → Vault**.
 It replaces the former `bootstrap` workflow and `scripts/dr-cold-start.sh`.
@@ -14,7 +14,33 @@ mise install                          # tofu, kubectl, helm, restic, … (pinned
 brew install gnupg openssh openssl      # macOS (apt on Linux) — or let the tool offer to run it for you (asks y/N first)
 uv sync --locked --all-packages
 # mise-pinned tools only reach PATH if mise is activated in your shell (`eval "$(mise activate zsh)"` in ~/.zshrc);
-# otherwise prefix commands with `mise exec --`, e.g. `mise exec -- uv run --package homelab-bootstrap homelab-bootstrap run …`
+# otherwise prefix commands with `mise exec --`, e.g. `mise exec -- uv run --package homelab-bootstrap house-operator run …`
+```
+
+## Install the command (`house-operator`) and tab completion
+
+```sh
+cd ~/HomeLab                                   # your MAIN checkout (the tool deploys what this checkout is)
+uv tool install --editable hack/bootstrap      # puts `house-operator` in ~/.local/bin, works from any directory
+uv tool update-shell                           # once, only if ~/.local/bin is not on your PATH
+house-operator -h
+```
+
+Editable means a `git pull` is enough, the code is read from the checkout. After a pull that changes
+the dependencies (`hack/bootstrap/pyproject.toml`), run the install line again with `--reinstall`.
+`uv run --package homelab-bootstrap house-operator …` from the repo keeps working without installing.
+The old name `homelab-bootstrap` is a deprecated alias of the same command.
+
+Tab completion (subcommands, `--phase` names, files; zsh, bash and fish), enabled once:
+
+```sh
+# zsh: fast start-up, a completion file (compinit must run after fpath is set)
+mkdir -p ~/.zfunc && house-operator completion zsh > ~/.zfunc/_house-operator
+#   in ~/.zshrc, BEFORE `compinit`:  fpath=(~/.zfunc $fpath)  and  autoload -Uz compinit && compinit
+# or, simpler but starts Python at every new shell (~0.2 s), in ~/.zshrc after compinit:
+eval "$(house-operator completion zsh)"
+# bash:  eval "$(house-operator completion bash)"      (in ~/.bashrc)
+# fish:  house-operator completion fish | source        (in ~/.config/fish/config.fish)
 ```
 
 ## The input file
@@ -26,8 +52,8 @@ from R2: the sealed-secrets key, the Vault raft snapshot (which carries the whol
 state and the zigbee2mqtt/mosquitto data.
 
 ```sh
-uv run --package homelab-bootstrap homelab-bootstrap secrets init secrets.yaml.gpg   # ask + encrypt
-uv run --package homelab-bootstrap homelab-bootstrap secrets validate secrets.yaml.gpg
+uv run --package homelab-bootstrap house-operator secrets init secrets.yaml.gpg   # ask + encrypt
+uv run --package homelab-bootstrap house-operator secrets validate secrets.yaml.gpg
 ```
 
 No plaintext copy is ever written. Keep an offline backup of the `.gpg` file; the passphrase is the
@@ -39,9 +65,9 @@ if R2 has no raft snapshot).
 ## Running
 
 ```sh
-uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --plan   # observe only
-uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg          # everything
-uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phase platform --phase vault
+uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg --plan   # observe only
+uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg          # everything
+uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg --phase platform --phase vault
 ```
 
 `run` only ever deploys `origin/main`: it fetches first, asks before leaving another branch (`main` is
@@ -63,7 +89,7 @@ after updating so the new version of the tool is used. It then takes the shared 
 ## Getting a kubeconfig for kubectl
 
 ```sh
-uv run --package homelab-bootstrap homelab-bootstrap kubeconfig secrets.yaml.gpg
+house-operator kubeconfig secrets.yaml.gpg
 export KUBECONFIG=~/.kube/homelab-prod.yaml      # the command prints this for you
 kubectl get nodes
 ```

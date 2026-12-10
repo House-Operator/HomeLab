@@ -2,7 +2,7 @@ name: cluster-upgrade
 
 # Rolls Talos OS and Kubernetes to the versions the repo asks for: `talos_version` and
 # `kubernetes_version` in tofu/clusters/prod/talos_cluster.auto.tfvars (Renovate bumps them).
-# `homelab-bootstrap cluster-upgrade` compares them with the LIVE cluster and upgrades what is
+# `house-operator cluster-upgrade` compares them with the LIVE cluster and upgrades what is
 # behind — Talos node by node (control plane first, healthy in between), then Kubernetes. The
 # nodes are discovered from the cluster, so a worker added later is included automatically, and a
 # run with nothing to do changes nothing.
@@ -119,7 +119,7 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state lock
+        run: uv run --no-sync --package homelab-bootstrap house-operator state lock
 
       - name: Pull the state from R2
         id: state
@@ -131,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "WORK_DIR=${RUNNER_TEMP}/cluster-upgrade" >> "${GITHUB_ENV}"
-          uv run --no-sync --package homelab-bootstrap homelab-bootstrap state pull "${RUNNER_TEMP}/cluster-upgrade/state"
+          uv run --no-sync --package homelab-bootstrap house-operator state pull "${RUNNER_TEMP}/cluster-upgrade/state"
 
       - name: Read talosconfig + kubeconfig from the state outputs
         working-directory: tofu/clusters/prod
@@ -154,7 +154,7 @@ jobs:
           args=(--talosconfig "${WORK_DIR}/talosconfig" --kubeconfig "${WORK_DIR}/kubeconfig" \
                 --tfvars tofu/clusters/prod/talos_cluster.auto.tfvars)
           [ "${PLAN_ONLY}" = "true" ] && args+=(--plan)
-          uv run --no-sync --package homelab-bootstrap homelab-bootstrap cluster-upgrade "${args[@]}"
+          uv run --no-sync --package homelab-bootstrap house-operator cluster-upgrade "${args[@]}"
 
       # From here on it is tofu-apply.yaml's job: the nodes now run the declared versions, so apply
       # the config that says so. Skipped when the upgrade failed (no step runs after a failure).
@@ -193,7 +193,7 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state push "${WORK_DIR}/state"
+        run: uv run --no-sync --package homelab-bootstrap house-operator state push "${WORK_DIR}/state"
 
       - name: Release the HomeLab lock
         if: always() && steps.lock.outcome == 'success'
@@ -202,7 +202,7 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state unlock
+        run: uv run --no-sync --package homelab-bootstrap house-operator state unlock
 
       - name: Remove the credentials and the state copy
         # The state copy stays when its upload failed: it is then the only copy of what the apply

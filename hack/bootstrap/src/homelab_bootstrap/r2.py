@@ -110,7 +110,7 @@ def state_owner() -> str:
 
 
 def state_store(inputs: Inputs, owner: str) -> StateStore:
-    """The R2 state with locking; CI uses the same class (`homelab-bootstrap state …`)."""
+    """The R2 state with locking; CI uses the same class (`house-operator state …`)."""
     r2 = inputs.r2
     client = make_client(
         r2.s3_api, r2.access_key_id.get_secret_value(), r2.secret_access_key.get_secret_value()

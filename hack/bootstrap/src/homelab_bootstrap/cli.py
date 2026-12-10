@@ -1,14 +1,16 @@
-"""homelab-bootstrap: cold-start the HomeLab from an encrypted input file.
+"""house-operator: cold-start the HomeLab from an encrypted input file.
 
-homelab-bootstrap secrets init OUT.gpg     build + encrypt the input file interactively
-homelab-bootstrap secrets validate IN.gpg  decrypt, validate (no network), exit
-homelab-bootstrap run IN.gpg [--plan] [--phase NAME ...] [--allow-destructive NAME ...]
-homelab-bootstrap kubeconfig IN.gpg [--output ~/.kube/homelab-prod.yaml]
+house-operator secrets init OUT.gpg     build + encrypt the input file interactively
+house-operator secrets validate IN.gpg  decrypt, validate (no network), exit
+house-operator run IN.gpg [--plan] [--phase NAME ...] [--allow-destructive NAME ...]
+house-operator kubeconfig IN.gpg [--output ~/.kube/homelab-prod.yaml]
     read the admin kubeconfig from the tofu state in R2 (under the HomeLab lock), save it 0600 and
     tell you how to point KUBECONFIG at it
-homelab-bootstrap cluster-upgrade --talosconfig F --kubeconfig F --tfvars F [--plan]
+house-operator completion bash|zsh|fish
+    print the code that enables tab completion:  eval "$(house-operator completion zsh)"
+house-operator cluster-upgrade --talosconfig F --kubeconfig F --tfvars F [--plan]
     roll Talos and Kubernetes to the versions in the cluster tfvars (nodes are discovered live)
-homelab-bootstrap state pull DIR | lock | push DIR | unlock
+house-operator state pull DIR | lock | push DIR | unlock
     the OpenTofu state in R2 with locking (used by the tofu-plan / tofu-apply workflows; the
     credentials come from R2_S3_API, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)
 """
@@ -25,6 +27,8 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import cast
 
+import argcomplete
+from argcomplete.shell_integration import shellcode
 from ruamel.yaml import YAML
 
 from homelab_bootstrap import cluster_upgrade, gpg, inputs, phases, prereqs, r2, ssh
@@ -72,6 +76,7 @@ ENV_ALLOWLIST = (
     "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
 )  # fmt: skip
 DESTRUCTIVE = ("proxmox-token",)
+COMMAND = "house-operator"
 
 
 class NoShell:
@@ -172,6 +177,15 @@ def cmd_kubeconfig(args: argparse.Namespace) -> int:
         finally:
             shred_dir(ctx.workdir / "state")
     show(usage_hint(path, os.environ.get(ENV_NAME)))
+    return 0
+
+
+SHELLS = ("bash", "zsh", "fish")
+
+
+def cmd_completion(args: argparse.Namespace) -> int:
+    """Print the line that turns on tab completion for this shell (see `completion --help`)."""
+    sys.stdout.write(shellcode([COMMAND], shell=args.shell))
     return 0
 
 
@@ -321,7 +335,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
-        prog="homelab-bootstrap",
+        prog=COMMAND,
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -345,6 +359,12 @@ def parser() -> argparse.ArgumentParser:
     kube.add_argument("--workdir", default=str(DEFAULT_WORKDIR))
     kube.add_argument("--repo", help="HomeLab checkout (default: the one this tool lives in)")
     kube.set_defaults(func=cmd_kubeconfig, plan=False, phase=None, allow_destructive=None)
+
+    completion = commands.add_parser(
+        "completion", help="print the shell code that enables tab completion"
+    )
+    completion.add_argument("shell", choices=SHELLS)
+    completion.set_defaults(func=cmd_completion)
 
     state = commands.add_parser("state", help="the OpenTofu state in R2, with locking (CI)")
     state_sub = state.add_subparsers(dest="action", required=True)
@@ -377,7 +397,9 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    root = parser()
+    argcomplete.autocomplete(root)  # answers a tab-completion request and exits; else a no-op
+    args = root.parse_args(argv)
     configure_logging(verbose=args.verbose)
     harden_process()
     try:

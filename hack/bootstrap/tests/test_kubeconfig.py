@@ -1,5 +1,5 @@
 # pyright: basic
-"""`homelab-bootstrap kubeconfig`: from the R2 state to a private file, under the HomeLab lock."""
+"""`house-operator kubeconfig`: from the R2 state to a private file, under the HomeLab lock."""
 
 from __future__ import annotations
 

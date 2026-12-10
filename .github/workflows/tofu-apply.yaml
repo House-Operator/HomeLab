@@ -4,7 +4,7 @@ name: tofu-apply
 # via OIDC and are consumed as step OUTPUTS scoped per-step (exportEnv: false) so
 # no secret sits in the ambient job environment. State uses the local backend on
 # the runner and is mirrored to Cloudflare R2: pulled under a lock, pushed back after the apply
-# (`homelab-bootstrap state`, hack/bootstrap/src/homelab_bootstrap/state_store.py).
+# (`house-operator state`, hack/bootstrap/src/homelab_bootstrap/state_store.py).
 
 on:
   # Manual-only: apply never runs automatically on push. The GitHub `prod`
@@ -89,7 +89,7 @@ jobs:
 
       - name: Take the HomeLab lock in R2 (waits up to 5 minutes)
         # R2 has no locking: the state tool takes an exclusive lock object so a manual
-        # `homelab-bootstrap` run, a cluster-upgrade or a backup cannot run at the same time.
+        # `house-operator` run, a cluster-upgrade or a backup cannot run at the same time.
         id: lock
         working-directory: .
         env:
@@ -97,7 +97,7 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state lock
+        run: uv run --no-sync --package homelab-bootstrap house-operator state lock
 
       - name: Pull state from R2 (single source of truth)
         id: state
@@ -114,7 +114,7 @@ jobs:
           # Pulled after the lock, so the baseline is the version this job will update.
           state_dir="${RUNNER_TEMP}/tfstate"
           echo "TF_STATE_DIR=${state_dir}" >> "${GITHUB_ENV}"
-          uv run --no-sync --package homelab-bootstrap homelab-bootstrap state pull "${state_dir}"
+          uv run --no-sync --package homelab-bootstrap house-operator state pull "${state_dir}"
 
       - name: Init
         env:
@@ -146,7 +146,7 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state push "${TF_STATE_DIR}"
+        run: uv run --no-sync --package homelab-bootstrap house-operator state push "${TF_STATE_DIR}"
 
       - name: Release the HomeLab lock
         if: always() && steps.lock.outcome == 'success'
@@ -156,7 +156,7 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state unlock
+        run: uv run --no-sync --package homelab-bootstrap house-operator state unlock
 
       - name: Remove the local state copy
         # Kept when the upload failed: it is then the only copy of what the apply changed.

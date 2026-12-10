@@ -5,12 +5,15 @@ description = "Operator-run cold start of the HomeLab: Proxmox host, gh-runner, 
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "argcomplete>=3.6",
     "boto3>=1.40",
     "pydantic>=2.14.4",
     "ruamel-yaml>=0.19.1",
 ]
 
 [project.scripts]
+house-operator = "homelab_bootstrap.cli:main"
+# Deprecated alias (old name): kept so a PR branch or script that still uses it does not break.
 homelab-bootstrap = "homelab_bootstrap.cli:main"
 
 [build-system]

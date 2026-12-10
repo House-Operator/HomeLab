@@ -10,7 +10,7 @@ without a CNI. So Cilium → Argo CD are installed by hand once, then *adopted* 
 (identical chart versions + values, so they show as in-sync, not reinstalled).
 
 ## Automated (recommended): the bootstrap tool
-`uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phase platform` (see `hack/bootstrap/README.md`)
+`uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg --phase platform` (see `hack/bootstrap/README.md`)
 does every step below from the operator machine: pulls the kubeconfig from the tofu state, applies the
 Gateway CRDs, installs Cilium then Argo CD (versions read from their Applications), wires Argo CD's
 repo access via the **GitHub App**, **restores the Sealed Secrets key from R2 before the root app**

@@ -21,7 +21,7 @@ merge (version bump) ──▶  cluster-upgrade (self-hosted) roll Talos + Kuber
 | [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
 | [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual (any branch) | self-hosted | real `tofu plan` vs. Proxmox via the **`house-operator-pr`** Vault role (owner `actor_id`, self-hosted runner, any branch, plan secrets only; signed-commit gated); **advisory** (not a required check — lab-dependent). |
 | [tofu-apply](../.github/workflows/tofu-apply.yaml) | manual (`workflow_dispatch`) | self-hosted | `tofu apply -auto-approve`, behind the `homelab` environment (required reviewers); Vault role **`house-operator-deploy`** |
-| [cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) | push to `main` that changes `talos_version` / `kubernetes_version`, or manual (optionally read-only) | self-hosted | rolls the **live** cluster to the versions in the tfvars: Talos node by node, then Kubernetes (`homelab-bootstrap cluster-upgrade`), then `tofu apply` to align the stored configs (see [Talos + Kubernetes upgrades](#talos--kubernetes-upgrades)); behind the `homelab` environment, role `house-operator-deploy` |
+| [cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) | push to `main` that changes `talos_version` / `kubernetes_version`, or manual (optionally read-only) | self-hosted | rolls the **live** cluster to the versions in the tfvars: Talos node by node, then Kubernetes (`house-operator cluster-upgrade`), then `tofu apply` to align the stored configs (see [Talos + Kubernetes upgrades](#talos--kubernetes-upgrades)); behind the `homelab` environment, role `house-operator-deploy` |
 
 **CodeQL** runs via GitHub **default setup** (`languages: actions`, extended) — there is deliberately no CodeQL workflow in-repo (advanced + default setup conflict). `kubeconform` runs strict with **no** `-ignore-missing-schemas`; unresolved custom kinds fail — vendor their schema under `hack/crd-schemas/` (see `scripts/gen-crd-schemas.sh`).
 
@@ -67,7 +67,7 @@ nodes (`10.10.4.0/24`, VLAN 4), so they run on a self-hosted runner inside the l
 **It is created and registered by the bootstrap tool** — nothing here is done by hand:
 
 ```sh
-uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phase runner      # see hack/bootstrap/README.md
+uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg --phase runner      # see hack/bootstrap/README.md
 ```
 
 The `runner` phase creates the unprivileged Debian LXC (nesting; one or more interfaces — each DHCP
@@ -96,7 +96,7 @@ end of the job. The plaintext never hits disk or Git.
 
 R2 has no locking for tofu, so [`state_store.py`](../hack/bootstrap/src/homelab_bootstrap/state_store.py)
 adds it with S3 **conditional writes**, which R2 evaluates atomically (boto3, no shell). It is the only
-implementation: `tofu-plan` and `tofu-apply` call `homelab-bootstrap state pull|lock|push|unlock`
+implementation: `tofu-plan` and `tofu-apply` call `house-operator state pull|lock|push|unlock`
 (uv-synced from `uv.lock`, like the backup workflows) and the bootstrap tool's `infrastructure` phase
 uses the same class, so a manual run and a CI apply lock each other out.
 
@@ -104,14 +104,14 @@ uses the same class, so a manual run and a CI apply lock each other out.
 when a workflow job reads the state or acts on the lab (`state pull/push`, `cluster-upgrade`, `tofu
 plan/apply`) without a `state lock` step before it and an `always()` `state unlock` after it. Today:
 `tofu-plan`, `tofu-apply`, `cluster-upgrade` (not in read-only plan mode: it only inspects) and, inside
-the tool, `backup-apps` / `backup-cluster` (`homelab-backup`) and every `homelab-bootstrap run` and
-`homelab-bootstrap kubeconfig` on a laptop. Not covered because they are not part of the lock: the
+the tool, `backup-apps` / `backup-cluster` (`homelab-backup`) and every `house-operator run` and
+`house-operator kubeconfig` on a laptop. Not covered because they are not part of the lock: the
 repo-only workflows (validation, Renovate, automerge, enqueue, `/rebase`) and the hand-run shell
 scripts under `scripts/` (`apply-apiserver-oidc.sh` changes Talos config: run it only when no
 workflow is running).
 
 The lock is **the** HomeLab operation lock, not only the state's: `tofu-apply`, `cluster-upgrade`
-(not its read-only `plan`), `backup-apps`, `backup-cluster` and a whole `homelab-bootstrap run` (not
+(not its read-only `plan`), `backup-apps`, `backup-cluster` and a whole `house-operator run` (not
 `--plan`) all take it, so none of them overlaps another. A run that finds it held **waits up to
 5 minutes** and then fails naming the holder (a run that long, e.g. a node upgrade, makes the
 nightly backup fail once; the next night's run is unaffected). `cluster-upgrade` therefore needs no
@@ -233,7 +233,7 @@ the PR and approving it is the decision to upgrade.
 Merging a bump does not touch the nodes by itself; it starts
 [cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) (only when a version *line* changed: a
 comment edit is ignored), which waits for approval of the `homelab` environment like `tofu-apply`.
-Then `homelab-bootstrap cluster-upgrade` (hack/bootstrap/src/homelab_bootstrap/cluster_upgrade.py):
+Then `house-operator cluster-upgrade` (hack/bootstrap/src/homelab_bootstrap/cluster_upgrade.py):
 
 1. reads the wanted versions from the tfvars and the **live** cluster from Talos itself
    (`talosctl get members`): every node, its role and the Talos version it runs. There is no node
