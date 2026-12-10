@@ -92,6 +92,23 @@ misconfigurations:
       hostPath /dev/bus/usb (the USB device tree, so the Coral's node follows its
       re-enumeration). Read-write because libedgetpu opens the device node. See KSV-0017.
 
+  - id: AVD-KSV-0022
+    paths:
+      - k8s/apps/media/frigate/templates/deployment.yaml
+    statement: >-
+      (detector: nvidia variant; the default coral variant is privileged, see KSV-0017.)
+      Frigate drops ALL capabilities and adds back only the minimal set
+      s6-overlay (PID 1) needs to chown runtime dirs and drop privileges to
+      service users. KSV-0022 flags the add-back; the set is intentionally minimal.
+
+  - id: AVD-KSV-0119
+    paths:
+      - k8s/apps/media/frigate/templates/deployment.yaml
+    statement: >-
+      (detector: nvidia variant.) NET_RAW is required for Frigate's per-interface network-stats collector
+      (opens pcap handlers); without it Frigate logs "Error opening pcap handlers
+      for all devices". Scoped to this one container on the trusted pod network.
+
   - id: AVD-KSV-0109
     paths:
       - k8s/apps/media/frigate/templates/configmap-config.yaml

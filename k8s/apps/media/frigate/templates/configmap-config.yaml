@@ -1,3 +1,4 @@
+{{- $detector := include "frigate.detector" . -}}
 apiVersion: v1
 data:
   config.yaml: |
@@ -393,17 +394,33 @@ data:
     detect:
       enabled: true
 
-    # Object detection runs on the Google Coral USB Accelerator (passed through Proxmox -> the
-    # GPU worker, see tofu usb_mappings). Frigate cannot mix detector types for object detection,
-    # so this REPLACES the former TensorRT/ONNX detector (yolov8s, 640x640). No `model:` block: the
-    # image's bundled EdgeTPU model (/edgetpu_model.tflite, SSDLite MobileNet v2, 320x320) and its
-    # labelmap are the defaults. The GPU stays in use for ffmpeg decode, LPR and face recognition.
-    # To go back, restore the nvidia0 onnx detector + model block from git history (the model
-    # download in values.yaml `models` is kept for that).
+    # Object detection: ONE detector type (Frigate cannot mix them), chosen by values.yaml `detector`.
+{{- if eq $detector "coral" }}
+    # Google Coral USB Accelerator (passed through Proxmox -> the GPU worker, tofu usb_mappings).
+    # No `model:` block: the image's bundled EdgeTPU model (/edgetpu_model.tflite, SSDLite
+    # MobileNet v2, 320x320) and its labelmap are the defaults.
     detectors:
       coral:
         type: edgetpu
         device: usb
+{{- else }}
+    # TensorRT/ONNX on the RTX 4000: the model file comes from values.yaml `models` (downloaded by
+    # the init container); keep `model.path` equal to the one active entry there.
+    detectors:
+      nvidia0:
+        type: onnx
+        device: Tensorrt
+
+    model:
+      path: /config/model_cache/custom/yolov8s.onnx
+      model_type: yolo-generic
+      width: 640
+      height: 640
+      input_tensor: nchw
+      input_pixel_format: rgb
+      input_dtype: float
+      labelmap_path: /labelmap/coco-80.txt
+{{- end }}
 
     face_recognition:
       enabled: true

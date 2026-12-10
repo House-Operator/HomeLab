@@ -2,6 +2,14 @@
 # convention (see .github/renovate.json5): the `# renovate:` comment MUST sit
 # on the line immediately above its `tag:`, and the tag is "<tag>@sha256:<digest>".
 
+# Object detector — exactly one, Frigate cannot mix detector types for object detection:
+#   coral   Google Coral USB Accelerator (edgetpu, ~10 ms, 320x320 SSDLite). Pins the pod to the node
+#           labelled coral.ai/edgetpu=usb, mounts /dev/bus/usb and runs the container privileged.
+#   nvidia  TensorRT/ONNX on the GPU with the model from `models` below (yolov8s, 640x640). No USB,
+#           minimal capabilities; the init container downloads the model.
+# The GPU is requested either way (ffmpeg decode, LPR, face recognition).
+detector: coral
+
 # Main Frigate NVR image (GPU / TensorRT build).
 image:
   repository: ghcr.io/blakeblackshear/frigate
@@ -35,8 +43,7 @@ curlImage:
 # Add entries to fetch different/additional models; point config.yaml's
 # `model.path` at the one Frigate should load.
 models:
-  # Detector models. NOT used while the Coral is the detector (configmap-config.yaml); kept so a
-  # rollback to the GPU detector needs no download. Was: YOLOv8-small. Measured on the Quadro RTX 4000 (ONNX CUDA provider; the TensorRT
+  # Detector models: only fetched when `detector: nvidia`. ACTIVE: YOLOv8-small. Measured on the Quadro RTX 4000 (ONNX CUDA provider; the TensorRT
   # provider cannot load): inference ~= 12 ms fixed + 0.23 ms per GFLOP -> nano 14 ms (clean:
   # nothing skipped, no power cap), medium ~30 ms and large ~50 ms (both overloaded the single
   # detector and hit the 125 W power cap). Small is the middle option (~18 ms expected).
