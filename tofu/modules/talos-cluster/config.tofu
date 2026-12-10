@@ -40,8 +40,9 @@ data "talos_machine_configuration" "this" {
   config_patches = concat(
     [
       templatefile("${path.module}/machine-config/common.yaml.tftpl", {
-        region = local.csi_region
-        zone   = each.value.host_node
+        region      = local.csi_region
+        zone        = each.value.host_node
+        nameservers = var.cluster.dns_servers
       }),
       templatefile("${path.module}/machine-config/hostname.yaml.tftpl", {
         hostname = each.key
