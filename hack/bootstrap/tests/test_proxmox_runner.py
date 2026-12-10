@@ -12,10 +12,11 @@ from pydantic import SecretStr
 
 from conftest import SECRETS, FakeRunner, FakeShell
 from homelab_bootstrap import proxmox, runner_lxc
-from homelab_bootstrap.errors import DestructiveActionError
+from homelab_bootstrap.errors import ConfigurationError, DestructiveActionError
 from homelab_bootstrap.github import GitHubClient
 from homelab_bootstrap.inputs import UsbDevice
 from homelab_bootstrap.proc import Result
+from homelab_bootstrap.proxmox import UsbPortScan
 from homelab_bootstrap.redact import scrub
 
 OK = Result(0, "", "")
@@ -31,6 +32,14 @@ class FakeProxmox:
         self.tokens: set[str] = set()
         self.mappings: set[str] = set()
         self.usb_mappings: dict[str, str] = {}
+        # sysfs of the host: port path -> vendor:product (the Coral sits in Bus 2 / Port 3)
+        self.usb_sysfs: dict[str, str] = {
+            "usb1": "1d6b:0002",
+            "usb2": "1d6b:0003",
+            "1-1": "0bda:5411",
+            "2-5": "0bda:0411",
+            "2-3": "1a6e:089a",
+        }
         self.templates: set[str] = set()
         self.container: dict[str, str] | None = None
         self.running = False
@@ -75,10 +84,25 @@ class FakeProxmox:
             self.mappings.add(argv[argv.index("--id") + 1])
             return OK
         if argv[:3] == ["pvesh", "get", "/cluster/mapping/usb"]:
-            return Result(0, json.dumps([{"id": m} for m in self.usb_mappings]), "")
-        if argv[:3] == ["pvesh", "create", "/cluster/mapping/usb"]:
-            self.usb_mappings[argv[argv.index("--id") + 1]] = argv[argv.index("--map") + 1]
+            return Result(
+                0, json.dumps([{"id": m, "map": [e]} for m, e in self.usb_mappings.items()]), ""
+            )
+        if argv[:3] in (
+            ["pvesh", "create", "/cluster/mapping/usb"],
+            ["pvesh", "set", argv[2] if len(argv) > 2 else ""],
+        ):
+            ident = argv[argv.index("--id") + 1] if "--id" in argv else argv[2].rpartition("/")[2]
+            self.usb_mappings[ident] = argv[argv.index("--map") + 1]
             return OK
+        if argv[0] == "grep" and "/sys/bus/usb/devices" in command:
+            lines = []
+            for port, ident in self.usb_sysfs.items():
+                vendor, _, product = ident.partition(":")
+                lines += [
+                    f"/sys/bus/usb/devices/{port}/idVendor:{vendor}",
+                    f"/sys/bus/usb/devices/{port}/idProduct:{product}",
+                ]
+            return Result(0, "\n".join(lines) + "\n", "")
         if argv[:2] == ["pveam", "list"]:
             return Result(0, "".join(f"{t}  300MB\n" for t in self.templates), "")
         if argv[:2] == ["pveam", "download"]:
@@ -220,7 +244,7 @@ def test_gpu_mapping_and_template_idempotent(make_context, pve: FakeProxmox) -> 
     assert second.mutating() == []
 
 
-def test_usb_mapping_pins_the_port_and_is_idempotent(make_context, pve: FakeProxmox) -> None:
+def test_usb_mapping_detects_the_port_and_is_idempotent(make_context, pve: FakeProxmox) -> None:
     first = FakeShell(pve)
     proxmox.ensure_usb_mappings(make_context(first))
     assert pve.usb_mappings == {"coral-usb": "node=hp,id=1a6e:089a,path=2-3"}
@@ -230,11 +254,51 @@ def test_usb_mapping_pins_the_port_and_is_idempotent(make_context, pve: FakeProx
     assert second.mutating() == []
 
 
-def test_usb_mapping_input_is_validated() -> None:
-    with pytest.raises(ValueError, match="pattern"):
-        UsbDevice(port_path="2-3; rm -rf /")
-    with pytest.raises(ValueError, match="pattern"):
-        UsbDevice(device_id="coral")
+def test_usb_mapping_follows_the_device_to_another_port(make_context, pve: FakeProxmox) -> None:
+    proxmox.ensure_usb_mappings(make_context(FakeShell(pve)))
+    pve.usb_sysfs.pop("2-3")
+    pve.usb_sysfs["2-9.1"] = "18d1:9302"  # moved, and already past its firmware load
+    moved = FakeShell(pve)
+    proxmox.ensure_usb_mappings(make_context(moved))
+    assert pve.usb_mappings == {"coral-usb": "node=hp,id=18d1:9302,path=2-9.1"}
+    assert len(moved.mutating()) == 1
+
+
+def test_usb_mapping_survives_the_device_being_unplugged(make_context, pve: FakeProxmox) -> None:
+    proxmox.ensure_usb_mappings(make_context(FakeShell(pve)))
+    pve.usb_sysfs.pop("2-3")
+    gone = FakeShell(pve)
+    proxmox.ensure_usb_mappings(make_context(gone))
+    assert gone.mutating() == []
+
+
+@pytest.mark.parametrize("attached", [[], ["2-3", "2-4"]], ids=["absent", "ambiguous"])
+def test_usb_mapping_needs_exactly_one_device(
+    make_context, pve: FakeProxmox, attached: list[str]
+) -> None:
+    del pve.usb_sysfs["2-3"]
+    pve.usb_sysfs.update(dict.fromkeys(attached, "1a6e:089a"))
+    with pytest.raises(ConfigurationError, match="exactly one"):
+        proxmox.ensure_usb_mappings(make_context(FakeShell(pve)))
+    assert not pve.usb_mappings
+
+
+def test_usb_scan_ignores_hubs_interfaces_and_junk() -> None:
+    scan = UsbPortScan.parse(
+        "/sys/bus/usb/devices/2-3/idVendor:1A6E\n/sys/bus/usb/devices/2-3/idProduct:089a\n"
+        "/sys/bus/usb/devices/2-5/idVendor:0bda\n"  # half a device: dropped
+        "grep: /sys/bus/usb/devices/*/idVendor: No such file or directory\n"
+    )
+    assert scan.devices == {"2-3": "1a6e:089a"}
+
+
+def test_usb_device_input_is_validated() -> None:
+    for bad in ("coral", "1a6e:08", "1a6e:089g", "1a6e:089a:00", ""):
+        with pytest.raises(ValueError, match="USB id"):
+            UsbDevice(device_ids=[bad])
+    with pytest.raises(ValueError, match="mapping_id"):
+        UsbDevice(mapping_id="Coral; rm -rf /")
+    assert UsbDevice().device_ids == ["1a6e:089a", "18d1:9302"]
 
 
 def test_plan_mode_changes_nothing(make_context, pve: FakeProxmox) -> None:

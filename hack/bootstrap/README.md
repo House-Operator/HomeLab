@@ -78,7 +78,7 @@ after updating so the new version of the tool is used. It then takes the shared 
 | Phase | What it does |
 |---|---|
 | `preflight` | tools, Proxmox reachable, both restic repos open with the given password, GitHub App can mint a token |
-| `proxmox` | `TofuProvisioner` role/user/ACL/token, PCI mapping (GPU) + USB mapping (Coral, pinned to port `2-3`; `proxmox.usb`), LXC template. **Guided** (exact commands, waits, re-checks): VLAN-aware bridge, IOMMU/vfio + reboot, ZFS ARC |
+| `proxmox` | `TofuProvisioner` role/user/ACL/token, PCI mapping (GPU) + USB mapping (Coral; the port is detected from sysfs and pinned; `proxmox.usb`), LXC template. **Guided** (exact commands, waits, re-checks): VLAN-aware bridge, IOMMU/vfio + reboot, ZFS ARC |
 | `runner` | gh-runner LXC (create / converge by VMID), packages incl. Docker, runner binary (digest-verified), root-owned job-started hook, org registration, systemd service |
 | `infrastructure` | take the R2 state lock (`state_store.py`, shared with CI) → tofu state from R2 → `plan -detailed-exitcode` → `apply` only if needed → push the state back to R2 (refused, and saved aside, if R2 changed meanwhile) and mirror it to the runner → release the lock |
 | `platform` | Gateway CRDs, Cilium, Argo CD (versions read from their Applications), repo credentials, **sealed-secrets key from restic before the root app**, project + root |

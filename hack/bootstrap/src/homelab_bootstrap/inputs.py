@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import string
 from typing import Annotated, cast
 from urllib.parse import urlparse
 
@@ -27,6 +28,9 @@ from ruamel.yaml.error import YAMLError
 from homelab_bootstrap.errors import ConfigurationError
 from homelab_bootstrap.redact import REDACTOR
 
+MAPPING_ID_MAX = 63
+USB_ID_PARTS = 2  # vendor:product
+USB_ID_DIGITS = 4  # hex digits each
 PEM = re.compile(
     r"\A-----BEGIN (?P<kind>[A-Z0-9 ]+)-----\s+(?:[A-Za-z0-9+/=\s:,.-]+)\s+"
     r"-----END (?P=kind)-----\s*\Z"
@@ -67,16 +71,52 @@ class Gpu(Strict):
     vfio_ids: str = "10de:1eb1,10de:10f8,10de:1ad8,10de:1ad9"
 
 
+_HEX = frozenset("0123456789abcdef")
+_MAPPING_CHARS = frozenset(string.ascii_lowercase + string.digits + "-")
+
+
+def _usb_id(value: str) -> str:
+    """``vendor:product`` — two 4-digit lowercase hex numbers (no regex)."""
+    parts = value.split(":")
+    if len(parts) != USB_ID_PARTS or any(
+        len(part) != USB_ID_DIGITS or not set(part) <= _HEX for part in parts
+    ):
+        raise ValueError(f"{value!r} is not a USB id like 1a6e:089a")
+    return value
+
+
 class UsbDevice(Strict):
     """USB device passed through to a VM, as a Proxmox USB resource mapping (docs/host-prep.md §5b).
 
-    The mapping pins the physical **port** (``lsusb -t`` -> Bus 2 / Port 3 = ``2-3``), not just
-    vendor:product: the Coral re-enumerates after its firmware loads (1a6e:089a -> 18d1:9302).
+    The physical port (``2-3`` = bus 2, port 3) is **detected** on the host from sysfs when the
+    mapping is created, so it only has to be plugged in; the mapping pins that port because the
+    Coral re-enumerates after its firmware loads. Every id the device can show is listed here.
     """
 
-    mapping_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,62}$")] = "coral-usb"
-    device_id: Annotated[str, Field(pattern=r"^[0-9a-f]{4}:[0-9a-f]{4}$")] = "1a6e:089a"
-    port_path: Annotated[str, Field(pattern=r"^[0-9]+-[0-9]+(\.[0-9]+)*$")] = "2-3"
+    mapping_id: str = "coral-usb"
+    # Coral USB Accelerator: 1a6e:089a before the firmware load, 18d1:9302 after.
+    device_ids: Annotated[list[str], Field(min_length=1)] = Field(
+        default_factory=lambda: ["1a6e:089a", "18d1:9302"]
+    )
+
+    @field_validator("mapping_id")
+    @classmethod
+    def _mapping_id(cls, value: str) -> str:
+        valid = (
+            0 < len(value) <= MAPPING_ID_MAX
+            and value[0] in string.ascii_lowercase
+            and set(value) <= _MAPPING_CHARS
+        )
+        if not valid:
+            raise ValueError(
+                "mapping_id must be lowercase letters, digits and '-', start with a letter"
+            )
+        return value
+
+    @field_validator("device_ids")
+    @classmethod
+    def _device_ids(cls, value: list[str]) -> list[str]:
+        return [_usb_id(item) for item in value]
 
 
 class Proxmox(Strict):
