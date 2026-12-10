@@ -284,7 +284,7 @@ data:
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "description": "Mean duration of a Proxmox API call over the last hour (attach/detach are the slow ones).",
+          "description": "Highest per-operation average duration since the controller started (attach/detach/expand are the slow ones). Not the overall average: the constant storageStatus poll would dominate that.",
           "fieldConfig": {
             "defaults": {
               "unit": "s",
@@ -340,13 +340,13 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum(rate(proxmox_api_request_duration_seconds_sum[1h])) / sum(rate(proxmox_api_request_duration_seconds_count[1h]))",
+              "expr": "max(sum by (request) (proxmox_api_request_duration_seconds_sum) / sum by (request) (proxmox_api_request_duration_seconds_count))",
               "legendFormat": "",
               "refId": "A",
               "instant": true
             }
           ],
-          "title": "Avg API latency",
+          "title": "Slowest operation (avg)",
           "type": "stat"
         },
         {
@@ -419,20 +419,21 @@ data:
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "description": "What the CSI controller asks Proxmox to do. Bursts follow PVC creates/deletes and pod moves (attach/detach).",
+          "description": "Calls per interval. Create/delete/attach/detach/expand only happen when a PVC or a pod moves; storageStatus is the controller polling the storage.",
           "fieldConfig": {
             "defaults": {
               "unit": "short",
               "custom": {
-                "drawStyle": "line",
+                "drawStyle": "bars",
                 "lineWidth": 1,
-                "fillOpacity": 10,
+                "fillOpacity": 60,
                 "showPoints": "never",
                 "spanNulls": false
               },
               "color": {
                 "mode": "palette-classic"
-              }
+              },
+              "decimals": 0
             },
             "overrides": []
           },
@@ -463,12 +464,12 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum by (request) (rate(proxmox_api_request_duration_seconds_count[5m])) * 60",
+              "expr": "sum by (request) (increase(proxmox_api_request_duration_seconds_count[$__rate_interval]))",
               "legendFormat": "{{request}}",
               "refId": "A"
             }
           ],
-          "title": "Proxmox API calls per minute, by operation",
+          "title": "Proxmox API calls, by operation",
           "type": "timeseries"
         },
         {
@@ -476,7 +477,7 @@ data:
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "description": "Average duration per operation over a 10 minute window. Gaps = no calls in that window.",
+          "description": "Average duration of the calls in each interval; a point appears only when that operation ran (no calls = no point, not zero).",
           "fieldConfig": {
             "defaults": {
               "unit": "s",
@@ -484,8 +485,9 @@ data:
                 "drawStyle": "line",
                 "lineWidth": 1,
                 "fillOpacity": 10,
-                "showPoints": "never",
-                "spanNulls": false
+                "showPoints": "always",
+                "spanNulls": true,
+                "pointSize": 6
               },
               "color": {
                 "mode": "palette-classic"
@@ -520,12 +522,12 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum by (request) (rate(proxmox_api_request_duration_seconds_sum[10m])) / sum by (request) (rate(proxmox_api_request_duration_seconds_count[10m]))",
+              "expr": "sum by (request) (increase(proxmox_api_request_duration_seconds_sum[$__rate_interval])) / sum by (request) (increase(proxmox_api_request_duration_seconds_count[$__rate_interval]))",
               "legendFormat": "{{request}}",
               "refId": "A"
             }
           ],
-          "title": "Proxmox API latency (average), by operation",
+          "title": "Proxmox API latency per call, by operation",
           "type": "timeseries"
         },
         {
@@ -533,19 +535,31 @@ data:
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "description": "95th percentile per operation; a rising attachVolume/detachVolume time is the first sign of a slow host or storage.",
+          "description": "Lifetime average per operation; always has data, resets when the controller restarts.",
           "fieldConfig": {
             "defaults": {
               "unit": "s",
-              "custom": {
-                "drawStyle": "line",
-                "lineWidth": 1,
-                "fillOpacity": 10,
-                "showPoints": "never",
-                "spanNulls": false
+              "min": 0,
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 5
+                  },
+                  {
+                    "color": "red",
+                    "value": 15
+                  }
+                ]
               },
               "color": {
-                "mode": "palette-classic"
+                "mode": "thresholds"
               }
             },
             "overrides": []
@@ -556,20 +570,21 @@ data:
             "x": 0,
             "y": 12
           },
-          "id": 9,
           "options": {
-            "legend": {
-              "displayMode": "table",
-              "placement": "bottom",
+            "displayMode": "gradient",
+            "orientation": "horizontal",
+            "showUnfilled": true,
+            "reduceOptions": {
               "calcs": [
-                "lastNotNull",
-                "max"
-              ]
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
             },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
+            "minVizHeight": 16,
+            "minVizWidth": 8,
+            "namePlacement": "auto",
+            "valueMode": "color"
           },
           "targets": [
             {
@@ -577,13 +592,87 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "histogram_quantile(0.95, sum by (le, request) (rate(proxmox_api_request_duration_seconds_bucket[10m])))",
+              "expr": "sum by (request) (proxmox_api_request_duration_seconds_sum) / sum by (request) (proxmox_api_request_duration_seconds_count)",
               "legendFormat": "{{request}}",
-              "refId": "A"
+              "refId": "A",
+              "instant": true
             }
           ],
-          "title": "Proxmox API latency p95, by operation",
-          "type": "timeseries"
+          "title": "Average API latency per operation (since controller start)",
+          "type": "bargauge",
+          "id": 13
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "description": "Lifetime 95th percentile per operation (bucket resolution); always has data, resets when the controller restarts.",
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0,
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 5
+                  },
+                  {
+                    "color": "red",
+                    "value": 15
+                  }
+                ]
+              },
+              "color": {
+                "mode": "thresholds"
+              }
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 12
+          },
+          "options": {
+            "displayMode": "gradient",
+            "orientation": "horizontal",
+            "showUnfilled": true,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "minVizHeight": 16,
+            "minVizWidth": 8,
+            "namePlacement": "auto",
+            "valueMode": "color"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "histogram_quantile(0.95, sum by (le, request) (proxmox_api_request_duration_seconds_bucket))",
+              "legendFormat": "{{request}}",
+              "refId": "A",
+              "instant": true
+            }
+          ],
+          "title": "p95 API latency per operation (since controller start)",
+          "type": "bargauge",
+          "id": 14
         },
         {
           "datasource": {
@@ -610,8 +699,8 @@ data:
           "gridPos": {
             "h": 8,
             "w": 12,
-            "x": 12,
-            "y": 12
+            "x": 0,
+            "y": 20
           },
           "id": 10,
           "options": {
@@ -679,7 +768,7 @@ data:
           "gridPos": {
             "h": 8,
             "w": 12,
-            "x": 0,
+            "x": 12,
             "y": 20
           },
           "id": 11,
@@ -738,9 +827,9 @@ data:
           },
           "gridPos": {
             "h": 8,
-            "w": 12,
-            "x": 12,
-            "y": 20
+            "w": 24,
+            "x": 0,
+            "y": 28
           },
           "id": 12,
           "options": {
@@ -799,5 +888,5 @@ data:
       "timezone": "browser",
       "title": "CSI / Proxmox API",
       "uid": "csi-proxmox",
-      "version": 1
+      "version": 2
     }
