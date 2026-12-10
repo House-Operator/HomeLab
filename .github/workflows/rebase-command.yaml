@@ -1,0 +1,47 @@
+name: rebase-command
+
+# `/rebase` as a comment on a pull request, by the owner only:
+#   - the owner's own PR     -> dispatches update-branch.yaml (merge main in, safe conflicts only)
+#   - a Renovate PR          -> dispatches renovate.yaml (Renovate rebases its own branch). This is the
+#                               way for a CONFLICTING Renovate PR: GitHub runs no pull_request
+#                               workflow for a PR with a merge conflict, so ticking Renovate's
+#                               "rebase/retry" box (automerge.yaml renovate-rerun) cannot work there.
+#
+# GitHub-hosted on purpose: the self-hosted runner's job-started hook refuses every issue_comment
+# job on a PR (it cannot see the head repo), and nothing here needs Vault or the lab. The workflow
+# token can only dispatch and comment. issue_comment runs the workflow file from main, so a PR
+# cannot change what runs; the `if` below is the owner check, hack/ci/rebase_command.py the policy.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  actions: write # dispatch update-branch / renovate
+  pull-requests: write # the reply
+
+concurrency:
+  group: rebase-command-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # 20031065 = owner (ogizhelev). Plain issues, other users and other comments never run it.
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.id == 20031065 &&
+      startsWith(github.event.comment.body, '/rebase')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: hack/ci # only the helper; nothing is built from it
+          persist-credentials: false
+
+      - name: Route the request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: python3 hack/ci/rebase_command.py

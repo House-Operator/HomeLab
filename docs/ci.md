@@ -188,12 +188,14 @@ merge to main ──▶ GitHub push webhook ──▶ https://argocd.ogizhelev.c
 
 Comment `/rebase` on one of **your own** PRs (or run `update-branch` by hand with the PR number) and
 [`update-branch.yaml`](../.github/workflows/update-branch.yaml) brings the branch up to date with
-`main`. [`hack/ci/update_branch.py`](../hack/ci/update_branch.py) merges `main` into the branch (the PR
+`main`. The comment is handled by [`rebase-command.yaml`](../.github/workflows/rebase-command.yaml) on a
+GitHub-hosted runner (the self-hosted runner's hook refuses every PR comment) which only dispatches
+`update-branch` (or `renovate` for a Renovate PR). [`hack/ci/update_branch.py`](../hack/ci/update_branch.py) merges `main` into the branch (the PR
 is squash-merged, so history does not matter) and pushes a fast-forward as the GitHub App; the result
 is a comment on the PR. Conflicts are resolved only by a `ConflictRule` (today: `uv.lock` is taken
 from `main` and regenerated with `uv lock --no-build`, without the token). Any other conflicting file, or a failing rule, changes
 **nothing** and the comment lists the files. Not done on purpose: Renovate PRs (a foreign commit makes
-Renovate stop updating its branch: tick its "rebase/retry" box), PRs from other authors, and anything
+Renovate stop updating its branch: comment `/rebase` there and Renovate rebases it itself), PRs from other authors, and anything
 automatic — it only runs when you ask. Limits: the commits are unsigned (only `main` requires
 signatures; the squash commit is signed by GitHub), pushes that touch `.github/workflows` need the
 App's `workflows` permission, and a new commit makes CI run again.
@@ -310,7 +312,7 @@ is green**. Requires repo setting **Allow auto-merge** (on).
 | `owner-automerge` | **your** PR into `main` is opened (non-draft) or marked *Ready for review* | dispatches `enqueue.yaml` (auto-merge as the App). **Opt out:** open as a draft, or add the **`no-automerge`** label (disables it; removing the label re-enables). Converting back to draft disables it. |
 | `renovate-approved` | **you approve** a Renovate PR (`renovate/*` → `main`) | dispatches `enqueue.yaml` for the approved commit (`--match-head-commit`). Other reviewers / PRs: no-op. |
 | `renovate-new-commit` | a **new commit** lands on a Renovate PR (new version, rebase, lockfile refresh) | turns auto-merge **off** unless you approved that exact head — so only a commit you approved merges. Re-approve to re-queue. |
-| `renovate-rerun` | **you tick** the *rebase/retry* box on a Renovate PR | dispatches `renovate.yaml` on `main` immediately instead of waiting for the schedule. |
+| `renovate-rerun` | **you tick** the *rebase/retry* box on a Renovate PR | dispatches `renovate.yaml` on `main` immediately instead of waiting for the schedule. **Not for a conflicting PR**: GitHub runs no `pull_request` workflow for a PR with a merge conflict, so the tick does nothing there; comment `/rebase` instead ([rebase-command.yaml](../.github/workflows/rebase-command.yaml), also hosted, works with conflicts). |
 
 **Merge queue — no more *Update branch*.** `main` requires a **merge queue** (ruleset rule
 `merge_queue`: squash, `ALLGREEN`, ≤5 PRs per group, 60 min check timeout). When a PR's checks pass,
