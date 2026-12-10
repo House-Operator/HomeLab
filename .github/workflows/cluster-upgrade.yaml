@@ -50,6 +50,8 @@ jobs:
         with:
           fetch-depth: 2
       - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           file=tofu/clusters/prod/talos_cluster.auto.tfvars
           # the two version VALUES, ignoring whitespace and trailing comments (tofu fmt realigns)
@@ -58,12 +60,20 @@ jobs:
               | grep -E '^[[:space:]]*(talos|kubernetes)_version[[:space:]]*=' \
               | sed -E 's/#.*$//; s/[[:space:]]+//g'
           }
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] || [ "$(versions HEAD^)" != "$(versions HEAD)" ]; then
-            echo "upgrade=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "upgrade=false" >> "${GITHUB_OUTPUT}"
-            echo "No talos_version / kubernetes_version change: nothing to upgrade."
+          # Compare with the commit main pointed at BEFORE this push, not with HEAD^: two merge-queue
+          # entries landing within seconds arrive as ONE push of two commits, and HEAD^ would only
+          # show the last of them (a version bump merged just before another PR was missed that way).
+          upgrade=true
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [[ "${BEFORE}" =~ ^[0-9a-f]{40}$ ]] \
+              && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ] \
+              && git fetch --no-tags --depth=1 origin "${BEFORE}" 2>/dev/null \
+              && [ "$(versions "${BEFORE}")" = "$(versions HEAD)" ]; then
+            upgrade=false
           fi
+          # Anything unknown (manual run, new branch, a `before` that cannot be fetched) upgrades:
+          # the tool compares with the live cluster and the environment asks for approval first.
+          echo "upgrade=${upgrade}" >> "${GITHUB_OUTPUT}"
+          [ "${upgrade}" = "true" ] || echo "No talos_version / kubernetes_version change in this push: nothing to upgrade."
 
   upgrade:
     needs: changed
