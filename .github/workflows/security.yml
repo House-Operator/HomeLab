@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: trufflesecurity/trufflehog@f0e85943d890fd2dd7752fa050cad4749bf4a954 # main
+      - uses: trufflesecurity/trufflehog@f90c7909ae8a20565345396b9e142d427161bd82 # main
         with:
           # The action derives the range itself for push/pull_request only; for
           # merge_group give it the queue's exact range (else: full-history scan).
