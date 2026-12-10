@@ -193,8 +193,8 @@ No step of that workflow is inline shell: the signature gate
 ([`pr_gate.py`](../hack/ci/pr_gate.py)), the merge and the result comment
 ([`pr_report.py`](../hack/ci/pr_report.py)) are stdlib Python classes with tests. Security rules they
 share: inputs are validated before use (PR number, branch, commit id, `github.com` URL); the token is
-only in an `Authorization` header or git's env config (never argv or a URL), is masked with its
-base64 form, redirects are not followed, children get an allow-listed environment, and file names,
+only in an `Authorization` header or git's env config (never argv or a URL), is never printed (the
+sanitizer also removes it and its base64 form from anything shown), redirects are not followed, children get an allow-listed environment, and file names,
 git output and earlier step outputs are sanitised (control characters, `::` workflow commands,
 markdown/@mentions, length) before they reach a log, an output or a comment.
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import os
 import secrets
-import sys
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -82,17 +81,6 @@ class WorkflowOutput:
 
     def error(self, text: str) -> None:
         print(f"::error::{self._sanitizer.line(text)}")  # noqa: T201
-
-    def add_mask(self, value: str) -> None:
-        """Ask the runner to hide `value` in every later log line (derived secrets, e.g. base64)."""
-        if value:
-            self._command("add-mask", value)
-
-    @staticmethod
-    def _command(name: str, value: str) -> None:
-        """Write one workflow command to the runner. Only `add-mask` carries a secret on purpose:
-        that line is how the runner is told to HIDE it (it is consumed, not shown in the log)."""
-        sys.stdout.write(f"::{name}::{value}\n")
 
     def _append(self, text: str) -> None:
         if self._file:

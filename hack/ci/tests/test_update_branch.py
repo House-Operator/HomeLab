@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import update_branch as ub
 from gitcli import Git
-from report import Sanitizer, WorkflowOutput
+from report import Sanitizer
 
 ENV = {**ub.IDENTITY, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0"}
 URL = "https://github.com/House-Operator/HomeLab.git"
@@ -227,18 +227,15 @@ def test_git_errors_never_echo_the_token(world, tmp_path):
     assert sanitizer.line(f"remote: bad credentials {token}") == "remote: bad credentials ***"
 
 
-def test_the_token_and_its_base64_form_are_masked_everywhere(capsys, tmp_path):
+def test_the_token_and_its_base64_form_are_masked_everywhere(capsys):
     credentials = ub.Credentials("ghs_secrettoken123")
     sanitizer = Sanitizer(credentials.secrets())
-    output = WorkflowOutput(sanitizer, str(tmp_path / "out"))
     for secret in credentials.secrets():
-        output.add_mask(secret)
-    printed = capsys.readouterr().out
-    assert all(f"::add-mask::{secret}" in printed for secret in credentials.secrets())
-    header = credentials.header()
-    assert sanitizer.line(header) == "AUTHORIZATION: basic ***"
-    environment = credentials.environment()
-    assert "ghs_secrettoken123" not in "".join(environment.values())
+        assert secret not in sanitizer.line(f"git said {secret}")
+    assert sanitizer.line(credentials.header()) == "AUTHORIZATION: basic ***"
+    assert "ghs_secrettoken123" not in "".join(credentials.environment().values())
+    assert "ghs_secrettoken123" not in repr(credentials)
+    assert capsys.readouterr().out == ""  # nothing is ever echoed, not even to mask it
 
 
 class RecordingGit:
@@ -339,5 +336,4 @@ def test_main_reports_an_invalid_request_without_raising(tmp_path, capsys):
         del os.environ["GITHUB_OUTPUT"]
     text = target.read_text()
     assert text.startswith("status=failed\nmessage<<EOF_")
-    shown = [ln for ln in capsys.readouterr().out.splitlines() if not ln.startswith("::add-mask::")]
-    assert "ghs_x_token" not in text + "\n".join(shown)  # only the mask command may carry it
+    assert "ghs_x_token" not in text + capsys.readouterr().out

@@ -288,11 +288,9 @@ class BranchUpdater:
         return Outcome("conflicts", message, conflicted)
 
 
-def run(env: Mapping[str, str], output: WorkflowOutput, sanitizer: Sanitizer) -> Outcome:
+def run(env: Mapping[str, str], sanitizer: Sanitizer) -> Outcome:
     credentials = Credentials(env.get("GH_TOKEN", ""))
     sanitizer.register(*credentials.secrets())
-    for secret in credentials.secrets():
-        output.add_mask(secret)
     request = UpdateRequest.from_environment(env)
     with tempfile.TemporaryDirectory(prefix="update-branch-") as work:
         git = Git(Path(work), credentials.environment())
@@ -306,7 +304,7 @@ def main(env: Mapping[str, str] | None = None) -> int:
     sanitizer = Sanitizer()
     output = WorkflowOutput(sanitizer)
     try:
-        outcome = run(values, output, sanitizer)
+        outcome = run(values, sanitizer)
     except (GitError, OSError) as error:
         outcome = Outcome("failed", f"Could not update the branch: {sanitizer.code(str(error))}")
     output.set("status", outcome.status)
