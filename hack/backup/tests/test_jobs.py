@@ -346,11 +346,13 @@ def test_a_job_waits_for_the_lock_instead_of_failing(env, repo, lock_bucket):
 def test_a_job_gives_up_after_five_minutes_and_leaves_the_other_lock_alone(env, repo, lock_bucket):
     held_by_someone_else(lock_bucket)
     vault, runner = FakeVault(), FakeRunner(environ={})
-    with (
-        pytest.raises(StateLockedError, match="300s"),
-        session_for(config.ROLE_APPS, env, repo, vault, runner),
-    ):
-        raise AssertionError("the job must not run without the lock")
+
+    def job() -> None:
+        with session_for(config.ROLE_APPS, env, repo, vault, runner):
+            pytest.fail("the job must not run without the lock")
+
+    with pytest.raises(StateLockedError, match="300s"):
+        job()
     assert sum(lock_bucket.clock.sleeps) == 300
     assert json.loads(lock_bucket.get(LOCK_KEY).body)["owner"] == "github-run-1-1"
     assert vault.revoked  # the Vault token is still revoked
@@ -359,11 +361,13 @@ def test_a_job_gives_up_after_five_minutes_and_leaves_the_other_lock_alone(env, 
 
 def test_the_lock_is_released_when_the_job_fails(env, repo, lock_bucket):
     vault, runner = FakeVault(), FakeRunner(environ={})
-    with (
-        pytest.raises(BootstrapError),
-        session_for(config.ROLE_CLUSTER, env, repo, vault, runner),
-    ):
-        raise BootstrapError("boom")
+
+    def failing_job() -> None:
+        with session_for(config.ROLE_CLUSTER, env, repo, vault, runner):
+            raise BootstrapError("boom")
+
+    with pytest.raises(BootstrapError):
+        failing_job()
     assert lock_bucket.get(LOCK_KEY) is None
 
 

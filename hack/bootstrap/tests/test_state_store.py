@@ -131,9 +131,14 @@ def test_an_inner_lock_does_not_release_the_outer_one() -> None:
 
 def test_hold_releases_the_lock_even_when_the_work_fails() -> None:
     bucket = MemoryStore()
-    with pytest.raises(RuntimeError), store_for(bucket, "a").hold():
-        assert LOCK in bucket.objects
-        raise RuntimeError("boom")
+
+    def failing_work() -> None:
+        with store_for(bucket, "a").hold():
+            assert LOCK in bucket.objects
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        failing_work()
     assert LOCK not in bucket.objects
 
 
