@@ -54,7 +54,7 @@ class UpdateGate:
             return Decision(
                 False,
                 "Only the owner's PRs are updated here. "
-                'For a Renovate PR tick its "rebase/retry" box instead.',
+                "For a Renovate PR comment `/rebase`: Renovate then rebases its own PR.",
             )
         if not (is_branch_name(pr.head_ref) and is_commit_id(pr.head_sha)):
             return Decision(False, "The PR branch name or head is not acceptable — nothing to do.")

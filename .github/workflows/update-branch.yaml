@@ -1,21 +1,21 @@
 name: update-branch
 
 # On request: bring an OWNER pull-request branch up to date with main. Comment `/rebase` on the PR
-# (owner only) or run this workflow by hand with the PR number. The logic is hack/ci/update_branch.py:
+# (owner only: rebase-command.yaml relays it here) or run this workflow by hand with the PR number.
+# The logic is hack/ci/update_branch.py:
 # it MERGES main into the branch (the PR is squash-merged, so the history is irrelevant), resolves
 # only the conflicts that have a safe rule (generated files such as uv.lock, regenerated), pushes
 # a fast-forward, and otherwise changes nothing and comments the conflicting files.
 #
-# Renovate PRs are refused on purpose: a foreign commit makes Renovate stop updating its branch.
-# Tick the "rebase/retry" box there instead (automerge.yaml `renovate-rerun` starts Renovate).
+# Renovate PRs are refused on purpose: a foreign commit makes Renovate stop updating its branch
+# (`/rebase` on such a PR starts Renovate instead, see rebase-command.yaml).
 #
-# issue_comment always runs the workflow file from main, so a PR cannot change what runs. Like
-# enqueue.yaml it runs on the self-hosted runner to read the GitHub App from Vault (role
+# Dispatch only: the self-hosted runner's job-started hook refuses every issue_comment job on a PR
+# (scripts/runner-job-started-hook.sh), so the comment is handled on a GitHub-hosted runner and
+# only dispatches this workflow. Like enqueue.yaml it reads the GitHub App from Vault (role
 # house-operator, bound to refs/heads/main), pushes with an App token, and the App token is only
 # fetched for a PR that passed the checks below. Commits are not signed (only main requires it).
 on:
-  issue_comment:
-    types: [created]
   workflow_dispatch:
     inputs:
       pr:
@@ -29,20 +29,18 @@ permissions:
   pull-requests: write # the result comment
 
 concurrency:
-  group: update-branch-${{ github.event.issue.number || inputs.pr }}
+  group: update-branch-${{ inputs.pr }}
   cancel-in-progress: false
 
 jobs:
   update:
     runs-on: [self-hosted, homelab]
     timeout-minutes: 15
-    # 20031065 = owner (ogizhelev). Comments on issues and by anyone else never start a runner job.
+    # 20031065 = owner (ogizhelev), 41898282 = github-actions[bot] (rebase-command.yaml dispatches
+    # with the workflow token, and only for a comment by the owner).
     if: >-
       github.ref == 'refs/heads/main' &&
-      github.actor_id == '20031065' &&
-      (github.event_name == 'workflow_dispatch' ||
-        (github.event.issue.pull_request && github.event.comment.user.id == 20031065 &&
-         startsWith(github.event.comment.body, '/rebase')))
+      contains(fromJSON('["20031065", "41898282"]'), github.actor_id)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -59,7 +57,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.issue.number || inputs.pr }}
+          PR: ${{ inputs.pr }}
         run: python3 hack/ci/pr_gate.py
 
       - name: Fetch GitHub App creds from Vault
@@ -108,7 +106,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.issue.number || inputs.pr }}
+          PR: ${{ inputs.pr }}
           STATUS: ${{ steps.update.outputs.status }}
           MESSAGE: ${{ steps.update.outputs.message }}
           NOTE: ${{ steps.check.outputs.note }}

@@ -16,7 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from gitcli import NAME_CHARS, is_commit_id
+from gitcli import NAME_CHARS, is_branch_name, is_commit_id
 
 API = "https://api.github.com"
 TIMEOUT = 30.0
@@ -169,6 +169,18 @@ class GitHubClient:
         )
         verification = _mapping(_mapping(raw.get("commit"), "commit").get("verification"), "check")
         return verification.get("verified") is True
+
+    def dispatch(self, workflow: str, ref: str, inputs: Mapping[str, str] | None = None) -> None:
+        """Start a workflow_dispatch run. `workflow` is a file name, `ref` a branch name."""
+        if not (workflow.endswith(".yaml") and set(workflow[:-5]) <= NAME_CHARS):
+            raise GitHubError("the workflow must be a plain file name")
+        if not is_branch_name(ref):
+            raise GitHubError("the ref is not acceptable")
+        self._transport.request(
+            "POST",
+            f"/repos/{self._repository}/actions/workflows/{workflow}/dispatches",
+            {"ref": ref, "inputs": dict(inputs or {})},
+        )
 
     def comment(self, number: int, body: str) -> None:
         self._transport.request(
