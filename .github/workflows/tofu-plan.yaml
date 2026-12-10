@@ -52,13 +52,11 @@ jobs:
       - name: Require a verified-signed commit before Vault
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           # On pull_request, github.sha is the ephemeral merge commit — check the
           # PR HEAD commit (the author's real commit) so an unsigned commit fails.
-          COMMIT_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: |
-          v=$(gh api "repos/${{ github.repository }}/commits/${COMMIT_SHA}" --jq '.commit.verification.verified')
-          [ "$v" = "true" ] || { echo "::error::Commit ${COMMIT_SHA} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
-          echo "Commit signature verified ($COMMIT_SHA)."
+          SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: python3 hack/ci/signed_commit.py
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0

@@ -37,13 +37,17 @@ jobs:
     # Needs Docker for renovatebot/github-action (installed on the runner).
     runs-on: [self-hosted, homelab]
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: hack/ci # only the gate script; nothing is built from it
+          persist-credentials: false
+
       - name: Require a verified-signed commit before Vault
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          v=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}" --jq '.commit.verification.verified')
-          [ "$v" = "true" ] || { echo "::error::Commit ${{ github.sha }} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
-          echo "Commit signature verified."
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 hack/ci/signed_commit.py
 
       - name: Fetch GitHub App creds from Vault
         id: secrets
