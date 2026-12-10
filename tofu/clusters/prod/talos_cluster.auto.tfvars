@@ -17,8 +17,8 @@ cluster = {
   # renovate: datasource=github-releases depName=siderolabs/talos
   talos_version = "v1.14.8" # latest stable (2026-11-24); matches talosctl in .mise.toml + the image
   # renovate: datasource=github-releases depName=kubernetes/kubernetes
-  kubernetes_version = "v1.37.4" # within Talos 1.14's supported range; Talos derives component images from this
-  cilium_version     = "1.20.5"  # latest stable (2026-11-17); installed in the bootstrap phase, not by tofu
+  kubernetes_version = "v1.34.13" # ONE minor per upgrade (v1.33 -> 1.34 -> 1.35 ...); Renovate proposes each next minor; Talos 1.14 supports up to 1.37
+  cilium_version     = "1.20.5"   # latest stable (2026-11-17); installed in the bootstrap phase, not by tofu
 
   pod_cidr     = "10.244.0.0/16"
   service_cidr = "10.96.0.0/12"
