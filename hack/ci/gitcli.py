@@ -8,6 +8,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+HEX = frozenset("0123456789abcdef")
+COMMIT_ID_LENGTH = 40
+NO_COMMIT = "0" * COMMIT_ID_LENGTH  # what GitHub sends as `before` for a new branch
+
+
+def is_commit_id(value: str) -> bool:
+    """A full lower-case hex commit id (never an abbreviation, a ref or an option)."""
+    return len(value) == COMMIT_ID_LENGTH and set(value) <= HEX
+
 
 class GitError(Exception):
     """A git command failed; the message is short and safe to show in a log."""

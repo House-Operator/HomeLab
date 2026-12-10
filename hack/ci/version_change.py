@@ -14,17 +14,14 @@ Output: `upgrade=true|false` in $GITHUB_OUTPUT; the reason goes to the log.
 from __future__ import annotations
 
 import os
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from gitcli import Git, GitError
+from gitcli import NO_COMMIT, Git, GitError, is_commit_id
 
 TFVARS = "tofu/clusters/prod/talos_cluster.auto.tfvars"
-NO_COMMIT = "0" * 40
-SHA = re.compile(r"[0-9a-f]{40}")
 
 
 @dataclass(frozen=True)
@@ -74,11 +71,22 @@ class VersionFile:
     @classmethod
     def _parse(cls, text: str) -> dict[str, str]:
         found: dict[str, str] = {}
-        for key in cls.KEYS:
-            match = re.search(rf'^\s*{key}\s*=\s*"([^"]*)"', text, re.MULTILINE)
-            if match:
-                found[key] = match.group(1)
+        for line in text.splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key.strip() in cls.KEYS:
+                parsed = cls._quoted(value)
+                if parsed is not None:
+                    found[key.strip()] = parsed
         return found
+
+    @staticmethod
+    def _quoted(value: str) -> str | None:
+        """The text of a leading "quoted string"; None if the value is not one (a comment line)."""
+        value = value.strip()
+        if not value.startswith('"'):
+            return None
+        end = value.find('"', 1)
+        return value[1:end] if end > 0 else None
 
     def complete(self) -> bool:
         return set(self.versions) == set(self.KEYS)
@@ -94,7 +102,7 @@ class ChangeDetector:
             return Decision(
                 True, f"{event or 'manual'} run: the tool compares with the live cluster"
             )
-        if not SHA.fullmatch(before) or before == NO_COMMIT:
+        if not is_commit_id(before) or before == NO_COMMIT:
             return Decision(True, "no previous commit to compare with (new branch?)")
         if not self.source.fetch(before):
             return Decision(True, f"previous commit {before[:8]} cannot be fetched")

@@ -24,13 +24,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gitcli import Git, GitError
+from gitcli import Git, GitError, is_commit_id
 
 BASE = "main"
 ALNUM = frozenset(string.ascii_letters + string.digits)
 BRANCH_CHARS = ALNUM | frozenset("._/-")
-HEX = frozenset("0123456789abcdef")
-COMMIT_ID_LENGTH = 40
 IDENTITY = {
     "GIT_AUTHOR_NAME": "houseoperatorapp[bot]",
     "GIT_AUTHOR_EMAIL": "364831651+houseoperatorapp[bot]@users.noreply.github.com",
@@ -75,10 +73,6 @@ SAFE_RULES: dict[str, Rule] = {"uv.lock": regenerate_uv_lock}
 def is_branch_name(value: str) -> bool:
     """Plain ref characters only, starting with a letter or digit (never an option or a path)."""
     return bool(value) and value[0] in ALNUM and set(value) <= BRANCH_CHARS and ".." not in value
-
-
-def is_commit_id(value: str) -> bool:
-    return len(value) == COMMIT_ID_LENGTH and set(value) <= HEX
 
 
 def validate(branch: str, expected_head: str) -> None:
