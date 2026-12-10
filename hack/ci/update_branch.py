@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import base64
 import os
-import re
 import secrets
+import string
 import subprocess
 import sys
 import tempfile
@@ -25,8 +25,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 BASE = "main"
-BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
+ALNUM = frozenset(string.ascii_letters + string.digits)
+BRANCH_CHARS = ALNUM | frozenset("._/-")
+HEX = frozenset("0123456789abcdef")
+COMMIT_ID_LENGTH = 40
 IDENTITY = {
     "GIT_AUTHOR_NAME": "houseoperatorapp[bot]",
     "GIT_AUTHOR_EMAIL": "364831651+houseoperatorapp[bot]@users.noreply.github.com",
@@ -92,10 +94,19 @@ def regenerate_uv_lock(git: Git) -> None:
 SAFE_RULES: dict[str, Rule] = {"uv.lock": regenerate_uv_lock}
 
 
+def is_branch_name(value: str) -> bool:
+    """Plain ref characters only, starting with a letter or digit (never an option or a path)."""
+    return bool(value) and value[0] in ALNUM and set(value) <= BRANCH_CHARS and ".." not in value
+
+
+def is_commit_id(value: str) -> bool:
+    return len(value) == COMMIT_ID_LENGTH and set(value) <= HEX
+
+
 def validate(branch: str, expected_head: str) -> None:
-    if not BRANCH_PATTERN.fullmatch(branch) or ".." in branch:
+    if not is_branch_name(branch):
         raise UpdateError("the branch name is not acceptable")
-    if not SHA_PATTERN.fullmatch(expected_head):
+    if not is_commit_id(expected_head):
         raise UpdateError("expected_head must be a 40-hex commit")
 
 
