@@ -19,7 +19,10 @@ requires = ["uv_build>=0.13.13,<0.14"]
 build-backend = "uv_build"
 
 [tool.uv]
-required-version = ">=0.11.16,<0.12"  # also selects the uv that setup-uv installs in CI
+# Also selects the uv that setup-uv installs in CI. The upper bound must include the uv that Renovate
+# ships (lock file maintenance runs `uv lock` with it and uv refuses to run outside this range:
+# "Required uv version ... does not match the running version"), and matches the uv_build range above.
+required-version = ">=0.11.16,<0.14"
 
 [tool.uv.workspace]
 members = ["hack/bootstrap", "hack/backup"]
