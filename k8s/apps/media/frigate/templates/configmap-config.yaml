@@ -496,6 +496,22 @@ data:
       # TEMPORARY: saves the plate crops OCR sees to /media/frigate/clips/lpr (never auto-deleted)
       # while we investigate missed plates on garage_ramp. Turn off and clean the folder afterwards.
       debug_save_plates: true
+      # The OCR model can read the blurry start of a plate as a Chinese province character
+      # (seen: "皖EA6919AE" for EA6919AE, "皖B6175TK" for CB6175TK). Valid plates here are
+      # 1-2 letters + 4 digits + 1-2 letters. Rules run in order, before known_plates matching:
+      # (1) CJK char before a 2-letter region -> extra, drop it;
+      # (2) CJK char before A/B + 4 digits -> it replaced the C of CA/CB (Sofia);
+      # (3) CJK char before 4 digits -> it replaced a one-letter region "C";
+      # (4) drop anything that is not A-Z/0-9 (spaces, stray symbols).
+      replace_rules:
+        - pattern: '^[\u4e00-\u9fff](?=[A-Z]{2}\d{4})'
+          replacement: ""
+        - pattern: '^[\u4e00-\u9fff](?=[AB]\d{4})'
+          replacement: "C"
+        - pattern: '^[\u4e00-\u9fff](?=\d{4})'
+          replacement: "C"
+        - pattern: '[^A-Z0-9]'
+          replacement: ""
       detection_threshold: 0.2
       device: GPU
       enabled: true
