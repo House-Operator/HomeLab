@@ -62,6 +62,9 @@ livenessprobe:
 
 
 # -- Prometheus metrics
+# Only adds prometheus.io/* pod annotations (chart 0.5.17 has no other mode), which the Prometheus
+# Operator does NOT scrape. The PodMonitor + the "CSI / Proxmox API" dashboard live in
+# k8s/infra/monitoring/proxmox-csi-metrics.
 metrics:
   # -- Enable Prometheus metrics.
   enabled: true
