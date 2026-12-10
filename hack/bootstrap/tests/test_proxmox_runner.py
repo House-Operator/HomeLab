@@ -14,6 +14,7 @@ from conftest import SECRETS, FakeRunner, FakeShell
 from homelab_bootstrap import proxmox, runner_lxc
 from homelab_bootstrap.errors import DestructiveActionError
 from homelab_bootstrap.github import GitHubClient
+from homelab_bootstrap.inputs import UsbDevice
 from homelab_bootstrap.proc import Result
 from homelab_bootstrap.redact import scrub
 
@@ -29,6 +30,7 @@ class FakeProxmox:
         self.acls: set[tuple[str, str, str]] = set()
         self.tokens: set[str] = set()
         self.mappings: set[str] = set()
+        self.usb_mappings: dict[str, str] = {}
         self.templates: set[str] = set()
         self.container: dict[str, str] | None = None
         self.running = False
@@ -71,6 +73,11 @@ class FakeProxmox:
             return Result(0, json.dumps([{"id": m} for m in self.mappings]), "")
         if argv[:3] == ["pvesh", "create", "/cluster/mapping/pci"]:
             self.mappings.add(argv[argv.index("--id") + 1])
+            return OK
+        if argv[:3] == ["pvesh", "get", "/cluster/mapping/usb"]:
+            return Result(0, json.dumps([{"id": m} for m in self.usb_mappings]), "")
+        if argv[:3] == ["pvesh", "create", "/cluster/mapping/usb"]:
+            self.usb_mappings[argv[argv.index("--id") + 1]] = argv[argv.index("--map") + 1]
             return OK
         if argv[:2] == ["pveam", "list"]:
             return Result(0, "".join(f"{t}  300MB\n" for t in self.templates), "")
@@ -213,13 +220,33 @@ def test_gpu_mapping_and_template_idempotent(make_context, pve: FakeProxmox) -> 
     assert second.mutating() == []
 
 
+def test_usb_mapping_pins_the_port_and_is_idempotent(make_context, pve: FakeProxmox) -> None:
+    first = FakeShell(pve)
+    proxmox.ensure_usb_mappings(make_context(first))
+    assert pve.usb_mappings == {"coral-usb": "node=hp,id=1a6e:089a,path=2-3"}
+    assert len(first.mutating()) == 1
+    second = FakeShell(pve)
+    proxmox.ensure_usb_mappings(make_context(second))
+    assert second.mutating() == []
+
+
+def test_usb_mapping_input_is_validated() -> None:
+    with pytest.raises(ValueError, match="pattern"):
+        UsbDevice(port_path="2-3; rm -rf /")
+    with pytest.raises(ValueError, match="pattern"):
+        UsbDevice(device_id="coral")
+
+
 def test_plan_mode_changes_nothing(make_context, pve: FakeProxmox) -> None:
     shell = FakeShell(pve)
     ctx = make_context(shell, plan=True)
     proxmox.ensure_api_token(ctx)
     proxmox.ensure_gpu_mapping(ctx)
+    proxmox.ensure_usb_mappings(ctx)
     proxmox.ensure_template(ctx)
-    assert not (pve.roles or pve.users or pve.tokens or pve.mappings or pve.templates)
+    assert not (
+        pve.roles or pve.users or pve.tokens or pve.mappings or pve.usb_mappings or pve.templates
+    )
 
 
 def fake_github(online: Callable[[], bool]) -> GitHubClient:

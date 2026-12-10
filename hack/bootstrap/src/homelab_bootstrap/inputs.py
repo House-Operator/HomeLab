@@ -67,6 +67,18 @@ class Gpu(Strict):
     vfio_ids: str = "10de:1eb1,10de:10f8,10de:1ad8,10de:1ad9"
 
 
+class UsbDevice(Strict):
+    """USB device passed through to a VM, as a Proxmox USB resource mapping (docs/host-prep.md §5b).
+
+    The mapping pins the physical **port** (``lsusb -t`` -> Bus 2 / Port 3 = ``2-3``), not just
+    vendor:product: the Coral re-enumerates after its firmware loads (1a6e:089a -> 18d1:9302).
+    """
+
+    mapping_id: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,62}$")] = "coral-usb"
+    device_id: Annotated[str, Field(pattern=r"^[0-9a-f]{4}:[0-9a-f]{4}$")] = "1a6e:089a"
+    port_path: Annotated[str, Field(pattern=r"^[0-9]+-[0-9]+(\.[0-9]+)*$")] = "2-3"
+
+
 class Proxmox(Strict):
     host: str
     ssh_port: Annotated[int, Field(ge=1, le=65535)] = 22
@@ -79,6 +91,8 @@ class Proxmox(Strict):
     template_storage: str = "local"
     api_token: SecretStr | None = None  # `user@realm!id=uuid`; created on an empty host
     gpu: Gpu | None = Field(default_factory=Gpu)  # null = no passthrough mapping
+    # Google Coral USB Accelerator for Frigate by default; [] = no USB mappings.
+    usb: list[UsbDevice] = Field(default_factory=lambda: [UsbDevice()])
     zfs_arc_max_bytes: Annotated[int, Field(ge=0)] = 6_719_275_008  # 0 = leave as is
 
     @field_validator("host")

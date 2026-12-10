@@ -145,6 +145,30 @@ def ensure_gpu_mapping(ctx: Context) -> None:
     )  # fmt: skip
 
 
+def ensure_usb_mappings(ctx: Context) -> None:
+    """Proxmox USB resource mappings (e.g. the Coral), pinned to the physical port."""
+    devices = ctx.inputs.proxmox.usb
+    if not devices:
+        log.info("skip: no USB passthrough configured")
+        return
+    existing = {
+        m.get("id")
+        for m in _json(
+            ctx.shell.sh("pvesh", "get", "/cluster/mapping/usb", "--output-format", "json").stdout
+        )
+    }
+    node = ctx.inputs.proxmox.node
+    for device in devices:
+        if device.mapping_id in existing:
+            log.info("ok: USB mapping %s", device.mapping_id)
+            continue
+        mapping = f"node={node},id={device.device_id},path={device.port_path}"
+        ctx.shell.sh(
+            "pvesh", "create", "/cluster/mapping/usb", "--id", device.mapping_id, "--map", mapping,
+            mutating=True,
+        )  # fmt: skip
+
+
 def ensure_template(ctx: Context) -> None:
     storage, _, volume = ctx.inputs.runner.template.partition(":")
     name = volume.removeprefix("vztmpl/")

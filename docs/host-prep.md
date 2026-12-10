@@ -77,7 +77,7 @@ pvesh create /cluster/mapping/usb --id coral-usb --map "node=hp,id=1a6e:089a,pat
 ```
 Referenced from `usb_mappings` in `tofu/clusters/prod/talos_nodes.auto.tfvars`; usable by the
 `tofu@pve` token via `Mapping.Use`. Create it **before** merging the PR that references it, or the
-apply fails. If PVE re-matches by id after the firmware load, set the mapping to path only.
+apply fails. `house-operator run` creates this mapping for you (input `proxmox.usb`; default = the Coral on `2-3`). If PVE re-matches by id after the firmware load, set the mapping to path only.
 
 ## 6. VLAN-4 addressing
 No DHCP changes needed: cluster node IPs (`.10–.22`) and LB VIPs (`.60–.90`) are below the
