@@ -111,6 +111,18 @@ jobs:
           PROXMOX_HOST: ${{ steps.secrets.outputs.PROXMOX_HOST }}
         run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
+      - name: Take the HomeLab lock in R2 (waits up to 5 minutes)
+        # Every run that reads or changes the lab holds the one R2 lock, a plan included: it must
+        # not read a state an apply, a cluster-upgrade or a backup is in the middle of changing.
+        id: lock
+        working-directory: .
+        env:
+          R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state lock
+
       - name: Pull state from R2 (single source of truth)
         id: state
         working-directory: .
@@ -122,7 +134,7 @@ jobs:
         run: |
           set -euo pipefail
           # R2 is the only source of truth: the runner never keeps state between jobs. pull wipes
-          # and recreates a fresh per-job directory. A plan only reads, so it takes no lock.
+          # and recreates a fresh per-job directory, after the lock so the baseline is current.
           state_dir="${RUNNER_TEMP}/tfstate"
           echo "TF_STATE_DIR=${state_dir}" >> "${GITHUB_ENV}"
           uv run --no-sync --package homelab-bootstrap homelab-bootstrap state pull "${state_dir}"
@@ -148,3 +160,13 @@ jobs:
         working-directory: .
         run: |
           if [ -n "${TF_STATE_DIR:-}" ]; then rm -rf "${TF_STATE_DIR}"; fi
+
+      - name: Release the HomeLab lock
+        if: always() && steps.lock.outcome == 'success'
+        working-directory: .
+        env:
+          R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state unlock

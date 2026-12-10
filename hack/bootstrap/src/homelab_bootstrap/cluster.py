@@ -33,6 +33,7 @@ API_WAIT_SECONDS = 300
 MAX_DIFF_LINES = 60
 OUTCOME_WORDS = ("reboot", "applied configuration", "dry run")
 MAX_ERROR_CHARS = 800
+READ_ONLY_TOKEN = "unused-only-outputs-are-read"  # noqa: S105 - required variable; no provider call is made
 PLAN_FILE = "tfplan"  # inside the private tofu copy, which is shredded when the session ends
 
 
@@ -55,7 +56,14 @@ def prepare_tofu(ctx: Context) -> Path:
     return destination / "clusters" / "prod"
 
 
-def tofu_env(ctx: Context) -> dict[str, str]:
+def tofu_env(ctx: Context, *, read_only: bool = False) -> dict[str, str]:
+    """The tofu environment. `read_only` (only outputs are read) needs no Proxmox credentials."""
+    if read_only:
+        return {
+            "TF_VAR_proxmox_api_token": READ_ONLY_TOKEN,
+            "TF_VAR_tf_state_passphrase": ctx.inputs.tofu.state_passphrase.get_secret_value(),
+            "TF_IN_AUTOMATION": "1",
+        }
     if ctx.api_token is None:
         raise ConfigurationError(
             "no Proxmox API token: add 'proxmox.api_token' to the input file, or run the "
@@ -79,7 +87,9 @@ class TofuSession:
     state: Path
 
 
-def open_tofu(ctx: Context, store: StateStore | None = None) -> TofuSession:
+def open_tofu(
+    ctx: Context, store: StateStore | None = None, *, read_only: bool = False
+) -> TofuSession:
     """Pull the state from R2 (the source of truth), copy the tree and `tofu init`."""
     run = ctx.runner
     state_dir = ctx.workdir / "state"
@@ -88,7 +98,7 @@ def open_tofu(ctx: Context, store: StateStore | None = None) -> TofuSession:
     if not state.is_file():
         log.info("no tofu state in R2: this is a first-ever install")
     workdir = prepare_tofu(ctx)
-    env = tofu_env(ctx)
+    env = tofu_env(ctx, read_only=read_only)
     run.run(
         "tofu", "init", "-input=false", "-no-color", f"-backend-config=path={state}",
         cwd=workdir, env=env,
