@@ -66,21 +66,31 @@ misconfigurations:
       Threadfin buffers stream data to its working filesystem at runtime; a
       read-only rootfs on the main container breaks buffering.
 
-  - id: AVD-KSV-0022
+  - id: AVD-KSV-0017
     paths:
       - k8s/apps/media/frigate/templates/deployment.yaml
     statement: >-
-      Frigate drops ALL capabilities and adds back only the minimal set
-      s6-overlay (PID 1) needs to chown runtime dirs and drop privileges to
-      service users. KSV-0022 flags the add-back; the set is intentionally minimal.
+      Frigate runs privileged ONLY to open the Google Coral USB Accelerator: libedgetpu
+      talks to /dev/bus/usb directly, a plain hostPath mount does not grant the container's
+      device cgroup access (open() fails with EPERM), and the Coral re-enumerates after its
+      firmware loads (1a6e:089a -> 18d1:9302, a new device node), so one node cannot be
+      allow-listed. Scoped to this one container in the privileged `frigate` namespace, pinned to
+      the one node that owns the Coral (nodeSelector coral.ai/edgetpu). Follow-up: a USB device
+      plugin instead of privileged.
 
-  - id: AVD-KSV-0119
+  - id: AVD-KSV-0001
     paths:
       - k8s/apps/media/frigate/templates/deployment.yaml
     statement: >-
-      NET_RAW is required for Frigate's per-interface network-stats collector
-      (opens pcap handlers); without it Frigate logs "Error opening pcap handlers
-      for all devices". Scoped to this one container on the trusted pod network.
+      Implied by privileged (see KSV-0017): a privileged container cannot set
+      allowPrivilegeEscalation=false (the API rejects the combination).
+
+  - id: AVD-KSV-0023
+    paths:
+      - k8s/apps/media/frigate/templates/deployment.yaml
+    statement: >-
+      hostPath /dev/bus/usb (the USB device tree, so the Coral's node follows its
+      re-enumeration). Read-write because libedgetpu opens the device node. See KSV-0017.
 
   - id: AVD-KSV-0109
     paths:

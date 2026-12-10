@@ -22,6 +22,7 @@ spec:
     spec:
       nodeSelector:
         nvidia.com/gpu: "nvidia-rtx-4000"
+        coral.ai/edgetpu: "usb" # the node that owns the Google Coral USB Accelerator
       tolerations:
         - key: nvidia.com/gpu.present
           operator: Exists
@@ -77,18 +78,14 @@ spec:
         - name: frigate
           image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
           securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              # s6-overlay (PID 1) chowns runtime dirs, fixes perms, and drops
-              # privileges to service users; NET_RAW lets Frigate open pcap
-              # handlers for per-interface network stats. Minimal set after drop
-              # ALL. Frigate stays root (runAsNonRoot/readOnlyRootFilesystem
-              # accepted in .trivyignore.yaml).
-              drop: ["ALL"]
-              add:
-                ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "NET_RAW", "SETGID", "SETUID", "SETPCAP"]
-            seccompProfile:
-              type: RuntimeDefault
+            # Privileged ONLY for the Coral: libedgetpu opens the USB device straight from
+            # /dev/bus/usb, and a plain hostPath mount does not grant the container's device
+            # cgroup access to it (open() fails with EPERM). The Coral also re-enumerates after
+            # its firmware loads (1a6e:089a -> 18d1:9302, new device node), so a single device
+            # node cannot be listed. privileged implies every capability s6-overlay / NET_RAW
+            # needed before, so the capability list is gone. Follow-up hardening: a USB device
+            # plugin that grants the cgroup rule instead. (.trivyignore.yaml)
+            privileged: true
           envFrom:
             - secretRef:
                 name: frigate-credentials
@@ -120,6 +117,8 @@ spec:
               mountPath: /media/frigate
             - name: shm
               mountPath: /dev/shm
+            - name: usb
+              mountPath: /dev/bus/usb
           livenessProbe:
             httpGet:
               path: /api/version
@@ -148,3 +147,7 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 2Gi
+        - name: usb
+          hostPath:
+            path: /dev/bus/usb # the whole tree: the Coral's device node changes when it re-enumerates
+            type: Directory
