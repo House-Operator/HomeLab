@@ -21,7 +21,7 @@ merge (version bump) ──▶  cluster-upgrade (self-hosted) roll Talos + Kuber
 | [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
 | [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual (any branch) | self-hosted | real `tofu plan` vs. Proxmox via the **`house-operator-pr`** Vault role (owner `actor_id`, self-hosted runner, any branch, plan secrets only; signed-commit gated); **advisory** (not a required check — lab-dependent). |
 | [tofu-apply](../.github/workflows/tofu-apply.yaml) | manual (`workflow_dispatch`) | self-hosted | `tofu apply -auto-approve`, behind the `homelab` environment (required reviewers); Vault role **`house-operator-deploy`** |
-| [cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) | push to `main` that changes `talos_version` / `kubernetes_version`, or manual (optionally read-only) | self-hosted | rolls the **live** cluster to the versions in the tfvars: Talos node by node, then Kubernetes (`homelab-bootstrap cluster-upgrade`, see [Talos + Kubernetes upgrades](#talos--kubernetes-upgrades)); behind the `homelab` environment, role `house-operator-deploy` |
+| [cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) | push to `main` that changes `talos_version` / `kubernetes_version`, or manual (optionally read-only) | self-hosted | rolls the **live** cluster to the versions in the tfvars: Talos node by node, then Kubernetes (`homelab-bootstrap cluster-upgrade`), then `tofu apply` to align the stored configs (see [Talos + Kubernetes upgrades](#talos--kubernetes-upgrades)); behind the `homelab` environment, role `house-operator-deploy` |
 
 **CodeQL** runs via GitHub **default setup** (`languages: actions`, extended) — there is deliberately no CodeQL workflow in-repo (advanced + default setup conflict). `kubeconform` runs strict with **no** `-ignore-missing-schemas`; unresolved custom kinds fail — vendor their schema under `hack/crd-schemas/` (see `scripts/gen-crd-schemas.sh`).
 
@@ -244,9 +244,14 @@ Run it read-only first with *Run workflow → plan* (shows the node list, versio
 workflow (`configure-auth.yaml`), the cluster's talosconfig/kubeconfig come from the tofu state in R2
 and are deleted at the end of the job.
 
-Afterwards run **tofu-apply**: it only aligns the stored machine configs (installer image, component
-versions) with what is now running, no node is touched. A node created by tofu (a new worker) is
-installed at the repo's `talos_version` from the start.
+5. **in the same run**, once the nodes run the new versions: `tofu apply` (the same apply as
+   tofu-apply, with the Proxmox credentials from Vault), which only aligns the stored machine configs
+   (installer image, component versions, DNS, kubeconfig) with what is now running, no node is
+   rebooted. The state goes back to R2 (`state push`, If-Match) and the lock is released afterwards.
+   *Run workflow → plan* runs `tofu plan` instead and pushes nothing. If the upgrade fails, the apply
+   does not run. One `homelab` approval covers both parts; tofu-apply stays for manual infra changes.
+
+A node created by tofu (a new worker) is installed at the repo's `talos_version` from the start.
 
 Renovate runs **self-hosted** ([renovate.yaml](../.github/workflows/renovate.yaml), every 6h +
 manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`.
