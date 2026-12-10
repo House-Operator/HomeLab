@@ -9,4 +9,8 @@ spec:
   storageClassName: nvme
   resources:
     requests:
-      storage: 10Gi
+      # Sized for 2 days of alerts/detections/motion footage at full (main-stream) quality; Frigate
+      # needs about one hour of bandwidth (~10 GB across the cameras) free on top, and deletes the
+      # oldest recordings first once less is left (see record: in configmap-config.yaml). Grown
+      # online (StorageClass nvme allows expansion; ZFS-backed on rpool) — it cannot be shrunk.
+      storage: 250Gi
