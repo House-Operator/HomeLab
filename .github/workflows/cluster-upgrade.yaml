@@ -47,33 +47,14 @@ jobs:
       upgrade: ${{ steps.diff.outputs.upgrade }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
+      # hack/ci/version_change.py: compares the pushed range with where main pointed BEFORE the push
+      # (merge-queue entries landing together are one push of several commits). Anything it cannot
+      # establish counts as "upgrade needed": the tool checks the live cluster and approval is asked.
       - id: diff
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
-        run: |
-          file=tofu/clusters/prod/talos_cluster.auto.tfvars
-          # the two version VALUES, ignoring whitespace and trailing comments (tofu fmt realigns)
-          versions() {
-            git show "$1:${file}" 2>/dev/null \
-              | grep -E '^[[:space:]]*(talos|kubernetes)_version[[:space:]]*=' \
-              | sed -E 's/#.*$//; s/[[:space:]]+//g'
-          }
-          # Compare with the commit main pointed at BEFORE this push, not with HEAD^: two merge-queue
-          # entries landing within seconds arrive as ONE push of two commits, and HEAD^ would only
-          # show the last of them (a version bump merged just before another PR was missed that way).
-          upgrade=true
-          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [[ "${BEFORE}" =~ ^[0-9a-f]{40}$ ]] \
-              && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ] \
-              && git fetch --no-tags --depth=1 origin "${BEFORE}" 2>/dev/null \
-              && [ "$(versions "${BEFORE}")" = "$(versions HEAD)" ]; then
-            upgrade=false
-          fi
-          # Anything unknown (manual run, new branch, a `before` that cannot be fetched) upgrades:
-          # the tool compares with the live cluster and the environment asks for approval first.
-          echo "upgrade=${upgrade}" >> "${GITHUB_OUTPUT}"
-          [ "${upgrade}" = "true" ] || echo "No talos_version / kubernetes_version change in this push: nothing to upgrade."
+        run: python3 hack/ci/version_change.py
 
   upgrade:
     needs: changed

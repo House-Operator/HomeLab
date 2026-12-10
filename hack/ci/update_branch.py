@@ -24,6 +24,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from gitcli import Git, GitError
+
 BASE = "main"
 BRANCH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
@@ -35,7 +37,7 @@ IDENTITY = {
 }
 
 
-class UpdateError(Exception):
+class UpdateError(GitError):
     """Something went wrong that is not a merge conflict (message is safe to show)."""
 
 
@@ -44,30 +46,6 @@ class Outcome:
     status: str  # up-to-date | updated | conflicts | failed
     message: str
     conflicts: tuple[str, ...] = field(default_factory=tuple)
-
-
-@dataclass
-class Git:
-    """git in one directory; credentials only through the environment."""
-
-    directory: Path
-    env: Mapping[str, str]
-
-    def run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-        done = subprocess.run(  # noqa: S603
-            ["git", *args],  # noqa: S607
-            cwd=self.directory,
-            env={**os.environ, **self.env},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if check and done.returncode != 0:
-            raise UpdateError(f"git {args[0]} failed: {done.stderr.strip()[:500]}")
-        return done
-
-    def out(self, *args: str) -> str:
-        return self.run(*args).stdout.strip()
 
 
 Rule = Callable[[Git], None]
@@ -132,7 +110,7 @@ def update_branch(
                 rules[path](git)
                 git.run("add", "--", path)
                 resolved.append(path)
-        except UpdateError as error:
+        except GitError as error:
             git.run("merge", "--abort", check=False)
             return Outcome(
                 "conflicts",
@@ -201,7 +179,7 @@ def main() -> int:
             git.run("init", "-q")
             git.run("remote", "add", "origin", url)
             outcome = update_branch(git, branch, head)
-    except (KeyError, UpdateError) as error:
+    except (KeyError, GitError) as error:
         outcome = Outcome("failed", f"Could not update the branch: {error}")
     write_output(outcome)
     return 1 if outcome.status == "failed" else 0  # conflicts are reported, not an error
