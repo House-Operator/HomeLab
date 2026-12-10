@@ -133,7 +133,7 @@ def test_other_prs_are_not_touched(kwargs):
 
 def test_a_foreign_author_is_pointed_to_the_renovate_box():
     decision = decide(author=1)
-    assert not decision.go and "rebase/retry" in decision.note
+    assert not decision.go and "comment `/rebase`" in decision.note
 
 
 @pytest.mark.parametrize("kwargs", [{"ref": "-evil"}, {"ref": "a b"}, {"sha": "abc"}])
