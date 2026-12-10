@@ -33,6 +33,13 @@ from ruamel.yaml import YAML
 
 from homelab_bootstrap import cluster_upgrade, gpg, inputs, phases, prereqs, r2, ssh
 from homelab_bootstrap.checkout import ensure_latest_main
+from homelab_bootstrap.completion import (
+    DIRECTORIES,
+    GPG_FILES,
+    TFVARS_FILES,
+    YAML_FILES,
+    complete_with,
+)
 from homelab_bootstrap.console import (
     ask,
     ask_hidden,
@@ -345,19 +352,25 @@ def parser() -> argparse.ArgumentParser:
     secrets = commands.add_parser("secrets", help="create or check the encrypted input file")
     secrets_sub = secrets.add_subparsers(dest="action", required=True)
     init = secrets_sub.add_parser("init", help="interactively build and encrypt the input file")
-    init.add_argument("output")
+    complete_with(init.add_argument("output"), GPG_FILES)
     init.set_defaults(func=cmd_init)
     validate = secrets_sub.add_parser("validate", help="decrypt and validate (no network)")
-    validate.add_argument("input")
+    complete_with(validate.add_argument("input"), GPG_FILES)
     validate.set_defaults(func=cmd_validate)
 
     kube = commands.add_parser(
         "kubeconfig", help="save the cluster's kubeconfig (from the R2 state) for kubectl"
     )
-    kube.add_argument("input", help="the GPG-encrypted input file")
-    kube.add_argument("--output", default=str(DEFAULT_DESTINATION), help="where to write it")
-    kube.add_argument("--workdir", default=str(DEFAULT_WORKDIR))
-    kube.add_argument("--repo", help="HomeLab checkout (default: the one this tool lives in)")
+    complete_with(kube.add_argument("input", help="the GPG-encrypted input file"), GPG_FILES)
+    complete_with(
+        kube.add_argument("--output", default=str(DEFAULT_DESTINATION), help="where to write it"),
+        YAML_FILES,
+    )
+    complete_with(kube.add_argument("--workdir", default=str(DEFAULT_WORKDIR)), DIRECTORIES)
+    complete_with(
+        kube.add_argument("--repo", help="HomeLab checkout (default: the one this tool lives in)"),
+        DIRECTORIES,
+    )
     kube.set_defaults(func=cmd_kubeconfig, plan=False, phase=None, allow_destructive=None)
 
     completion = commands.add_parser(
@@ -370,7 +383,7 @@ def parser() -> argparse.ArgumentParser:
     state_sub = state.add_subparsers(dest="action", required=True)
     for name, text in (("pull", "download a fresh copy"), ("push", "upload if R2 is unchanged")):
         sub = state_sub.add_parser(name, help=text)
-        sub.add_argument("directory")
+        complete_with(sub.add_argument("directory"), DIRECTORIES)
         sub.set_defaults(func=cmd_state)
     for name, text in (("lock", "take the exclusive lock"), ("unlock", "release our lock")):
         state_sub.add_parser(name, help=text).set_defaults(func=cmd_state)
@@ -380,18 +393,24 @@ def parser() -> argparse.ArgumentParser:
     )
     upgrade.add_argument("--talosconfig", required=True)
     upgrade.add_argument("--kubeconfig", required=True)
-    upgrade.add_argument("--tfvars", required=True, help="talos_cluster.auto.tfvars")
+    complete_with(
+        upgrade.add_argument("--tfvars", required=True, help="talos_cluster.auto.tfvars"),
+        TFVARS_FILES,
+    )
     upgrade.add_argument("--plan", action="store_true", help="observe only; change nothing")
     upgrade.add_argument("--skip-kubernetes", action="store_true", help="Talos only")
     upgrade.set_defaults(func=cmd_cluster_upgrade)
 
     run = commands.add_parser("run", help="bring the lab up (idempotent)")
-    run.add_argument("input", help="the GPG-encrypted input file")
+    complete_with(run.add_argument("input", help="the GPG-encrypted input file"), GPG_FILES)
     run.add_argument("--plan", action="store_true", help="observe only; change nothing")
     run.add_argument("--phase", action="append", choices=phases.PHASE_NAMES, help="run only this")
     run.add_argument("--allow-destructive", action="append", choices=DESTRUCTIVE)
-    run.add_argument("--workdir", default=str(DEFAULT_WORKDIR))
-    run.add_argument("--repo", help="HomeLab checkout (default: the one this tool lives in)")
+    complete_with(run.add_argument("--workdir", default=str(DEFAULT_WORKDIR)), DIRECTORIES)
+    complete_with(
+        run.add_argument("--repo", help="HomeLab checkout (default: the one this tool lives in)"),
+        DIRECTORIES,
+    )
     run.set_defaults(func=cmd_run)
     return root
 

@@ -140,3 +140,42 @@ def test_tab_completion_offers_the_subcommands_and_phases(
         timeout=60,
     )
     assert wanted in answer.read_text().split()
+
+
+def complete(line: str, cwd: Path, answer: Path) -> list[str]:
+    import subprocess
+    import sys
+
+    env = {
+        **os.environ,
+        "_ARGCOMPLETE": "1",
+        "_ARGCOMPLETE_IFS": "\n",
+        "COMP_LINE": line,
+        "COMP_POINT": str(len(line)),
+    }
+    subprocess.run(
+        ["bash", "-c", f'"{sys.executable}" -m homelab_bootstrap.cli 8>"{answer}" 9>/dev/null'],
+        env=env, cwd=cwd, check=True, capture_output=True, timeout=60,
+    )  # fmt: skip
+    return answer.read_text().split()
+
+
+def test_the_input_argument_completes_gpg_files_and_directories_only(tmp_path: Path) -> None:
+    work = tmp_path / "w"
+    work.mkdir()
+    for name in ("in.yaml.gpg", "notes.txt", "other.yaml", "README.md"):
+        (work / name).write_text("x")
+    (work / "sub").mkdir()
+    for command in ("run", "kubeconfig", "secrets validate"):
+        offered = complete(f"house-operator {command} ", work, tmp_path / "answer")
+        assert "in.yaml.gpg" in offered and "sub/" in offered
+        assert not {"notes.txt", "other.yaml", "README.md"} & set(offered)
+
+
+def test_directory_options_complete_directories_only(tmp_path: Path) -> None:
+    work = tmp_path / "w"
+    work.mkdir()
+    (work / "plain.txt").write_text("x")
+    (work / "dir").mkdir()
+    offered = complete("house-operator run in.gpg --workdir ", work, tmp_path / "answer")
+    assert "dir/" in offered and "plain.txt" not in offered
