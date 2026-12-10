@@ -34,7 +34,7 @@ from k3d_ci.yamlio import (
     write_documents,
 )
 
-GPU_PRESENT_LABEL = "nvidia.com/gpu"
+GPU_PRESENT_LABEL = "nvidia.com/gpu.present"
 # Root token of the CI-only dev-mode Vault: a mock, but still never shown in a log.
 VAULT_DEV_ROOT_TOKEN = SecretStr("ci-root")
 

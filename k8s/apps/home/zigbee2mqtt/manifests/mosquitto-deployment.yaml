@@ -30,7 +30,7 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: nvidia.com/gpu
+                  - key: nvidia.com/gpu.present
                     operator: DoesNotExist
       initContainers:
         # Copy the passwd from the (root-owned, 0644) Secret mount into an

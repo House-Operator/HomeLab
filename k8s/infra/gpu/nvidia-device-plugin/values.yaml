@@ -9,7 +9,7 @@ image:
 
 # Only schedule onto the GPU node (labeled by the Talos machine config).
 nodeSelector:
-  nvidia.com/gpu: "nvidia-rtx-4000"
+  nvidia.com/gpu.present: "true"
 
 # GPU node carries nvidia.com/gpu.present:NoExecute (set by Talos KubeNodeConfig).
 # The device plugin must tolerate it to schedule on that node and register resources.

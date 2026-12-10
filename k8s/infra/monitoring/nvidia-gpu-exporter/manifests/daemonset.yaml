@@ -26,7 +26,7 @@ spec:
       runtimeClassName: nvidia
       hostPID: true
       nodeSelector:
-        nvidia.com/gpu: "nvidia-rtx-4000"
+        nvidia.com/gpu.present: "true"
       tolerations:
         - key: nvidia.com/gpu.present
           operator: Exists

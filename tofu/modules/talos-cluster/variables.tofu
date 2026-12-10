@@ -6,12 +6,14 @@ variable "talos_nodes" {
     gpu          = optional(bool, false)
     # Proxmox USB resource-mapping names to pass through (usb0, usb1, …), e.g. ["coral-usb"].
     usb_mappings = optional(list(string), [])
-    ip           = string
-    mac_address  = string
-    vm_id        = number
-    cpu          = number
-    ram          = number # MiB
-    disk         = number # GiB
+    # Extra Kubernetes node labels (KubeNodeConfig), e.g. which node owns a USB accelerator.
+    node_labels = optional(map(string), {})
+    ip          = string
+    mac_address = string
+    vm_id       = number
+    cpu         = number
+    ram         = number # MiB
+    disk        = number # GiB
   }))
 }
 
