@@ -16,3 +16,12 @@ kind: KubeNodeConfig
 labels:
   topology.kubernetes.io/region: ${region}
   topology.kubernetes.io/zone: ${zone}
+---
+apiVersion: v1alpha1
+kind: ResolverConfig
+# Without this Talos falls back to its built-in public resolvers (1.1.1.1 / 8.8.8.8), which the
+# firewall blocks. `cluster.dns_servers` only reached the Proxmox VM's cloud-init, never Talos.
+nameservers:
+%{ for server in nameservers ~}
+  - address: ${server}
+%{ endfor ~}
