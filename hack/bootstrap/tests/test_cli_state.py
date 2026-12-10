@@ -1,4 +1,4 @@
-"""`homelab-bootstrap state …`: what CI calls."""
+"""`house-operator state …`: what CI calls."""
 
 from __future__ import annotations
 

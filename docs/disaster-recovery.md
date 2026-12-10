@@ -77,9 +77,9 @@ the GitHub App, the runner's network settings) and pulls everything else from th
 
 1. Install Proxmox; have the offline copy of `secrets.yaml.gpg` on the operator machine
    (a local, **non-OneDrive** disk; no plaintext copy is ever written). No file yet?
-   `uv run --package homelab-bootstrap homelab-bootstrap secrets init secrets.yaml.gpg` builds and encrypts one.
-2. `uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --plan` — observes only and prints what would
-   change. Then `uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg`. It:
+   `uv run --package homelab-bootstrap house-operator secrets init secrets.yaml.gpg` builds and encrypts one.
+2. `uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg --plan` — observes only and prints what would
+   change. Then `uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg`. It:
    - configures the Proxmox host (API token, GPU mapping, template; shows exact commands and waits
      for the edits that can lock you out: VLAN-aware bridge, IOMMU/vfio + reboot, ARC);
    - creates and registers the **gh-runner** LXC;
@@ -103,7 +103,7 @@ the GitHub App, the runner's network settings) and pulls everything else from th
 Once Vault is back, the normal `tofu-apply` workflow works again; re-running the tool is always safe.
 
 > **Cluster-only rebuild** (Vault KV intact, e.g. you re-ran `tofu apply` on a wiped
-> cluster): `homelab-bootstrap run … --phase platform` restores the sealed-secrets key
+> cluster): `house-operator run … --phase platform` restores the sealed-secrets key
 > automatically from `restic-cluster` before the controller starts — no bundle needed.
 
 ---

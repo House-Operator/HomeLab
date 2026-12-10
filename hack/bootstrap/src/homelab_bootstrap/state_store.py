@@ -13,7 +13,7 @@ adds what is missing with S3 conditional writes, which R2 evaluates atomically:
   refuses (412). Our version is then saved under `prod.tfstate.conflict-*` so nothing is lost and
   the other writer is never overwritten.
 
-The same code serves the CI workflows (`homelab-bootstrap state …`) and the bootstrap tool.
+The same code serves the CI workflows (`house-operator state …`) and the bootstrap tool.
 """
 
 from __future__ import annotations

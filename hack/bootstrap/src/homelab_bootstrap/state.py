@@ -40,7 +40,7 @@ def locked(workdir: Path) -> Generator[None]:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise ConfigurationError("another homelab-bootstrap run is in progress") from None
+            raise ConfigurationError("another house-operator run is in progress") from None
         yield
     finally:
         handle.close()

@@ -30,9 +30,9 @@ See [`docs/architecture.md`](docs/architecture.md) for the full design and diagr
 mise install                 # install pinned toolchain (talosctl, tofu, kubeseal, ...)
 uv sync --locked
 # Empty Proxmox -> runner -> cluster -> Argo CD -> Vault, from one encrypted input file:
-uv run --package homelab-bootstrap homelab-bootstrap secrets init secrets.yaml.gpg   # once; keep an offline backup
-uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --plan     # observe only
-uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg            # idempotent; re-run any time
+uv run --package homelab-bootstrap house-operator secrets init secrets.yaml.gpg   # once; keep an offline backup
+uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg --plan     # observe only
+uv run --package homelab-bootstrap house-operator run secrets.yaml.gpg            # idempotent; re-run any time
 # details: hack/bootstrap/README.md, k8s/bootstrap/README.md
 ```
 

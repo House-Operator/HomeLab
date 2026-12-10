@@ -121,7 +121,7 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state lock
+        run: uv run --no-sync --package homelab-bootstrap house-operator state lock
 
       - name: Pull state from R2 (single source of truth)
         id: state
@@ -137,7 +137,7 @@ jobs:
           # and recreates a fresh per-job directory, after the lock so the baseline is current.
           state_dir="${RUNNER_TEMP}/tfstate"
           echo "TF_STATE_DIR=${state_dir}" >> "${GITHUB_ENV}"
-          uv run --no-sync --package homelab-bootstrap homelab-bootstrap state pull "${state_dir}"
+          uv run --no-sync --package homelab-bootstrap house-operator state pull "${state_dir}"
 
       - name: Init
         env:
@@ -169,4 +169,4 @@ jobs:
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
-        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state unlock
+        run: uv run --no-sync --package homelab-bootstrap house-operator state unlock

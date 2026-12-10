@@ -95,3 +95,48 @@ def test_every_prompted_field_exists_in_the_schema() -> None:
             node = node[key]
     assert Inputs.model_validate(document)
     assert os.environ  # sanity
+
+
+def test_the_command_is_house_operator(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.COMMAND == "house-operator"
+    assert cli.parser().prog == "house-operator"
+    with pytest.raises(SystemExit):
+        cli.parser().parse_args(["-h"])
+    assert "usage: house-operator" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("shell", cli.SHELLS)
+def test_completion_prints_code_for_the_command(
+    shell: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["completion", shell]) == 0
+    assert "house-operator" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("line", "wanted"),
+    [("house-operator ku", "kubeconfig"), ("house-operator run x.gpg --phase pl", "platform")],
+)
+def test_tab_completion_offers_the_subcommands_and_phases(
+    tmp_path: Path, line: str, wanted: str
+) -> None:
+    """Drive the real program the way a shell does (argcomplete answers on file descriptor 8)."""
+    import subprocess
+    import sys
+
+    answer = tmp_path / "answer"
+    env = {
+        **os.environ,
+        "_ARGCOMPLETE": "1",
+        "_ARGCOMPLETE_IFS": "\n",
+        "COMP_LINE": line,
+        "COMP_POINT": str(len(line)),
+    }
+    subprocess.run(
+        ["bash", "-c", f'"{sys.executable}" -m homelab_bootstrap.cli 8>"{answer}" 9>/dev/null'],
+        env=env,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    assert wanted in answer.read_text().split()
