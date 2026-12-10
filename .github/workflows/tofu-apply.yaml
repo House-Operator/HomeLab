@@ -40,6 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+        working-directory: ${{ github.workspace }} # the job default is tofu/clusters/prod
         run: python3 hack/ci/signed_commit.py
 
       - name: Install pinned tools from .mise.toml
