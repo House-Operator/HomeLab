@@ -2,33 +2,41 @@
 
 Run by .github/workflows/update-branch.yaml (a `/rebase` comment from the owner). The branch is
 updated with a MERGE of main (the PR is squash-merged anyway, so history does not matter) and the
-result is pushed as a fast-forward of the branch. Conflicts are resolved only by the rules in
-SAFE_RULES (generated files that can be regenerated); anything else leaves the branch untouched
-and is reported, so a human never finds a branch silently changed in a way nobody read.
+result is pushed as a fast-forward of the branch. Conflicts are resolved only by a `ConflictRule`
+(generated files that can be regenerated); anything else leaves the branch untouched and is
+reported, so a human never finds a branch silently changed in a way nobody read.
 
 Inputs (environment, never argv): BRANCH, EXPECTED_HEAD (the head the workflow validated),
 REPO_URL, GH_TOKEN (App installation token, sent as an HTTP header via git's env config).
 Output: `status` and `message` (markdown) in $GITHUB_OUTPUT.
+
+Security (OWASP A01/A03/A09): every input is validated before use; the token is only ever in the
+environment of the git children, is masked together with its base64 form, and never reaches
+`uv`; every untrusted string that ends up in a log or a comment goes through `Sanitizer`.
 """
 
 from __future__ import annotations
 
 import base64
 import os
-import secrets
-import string
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
+from urllib.parse import urlsplit
 
-from gitcli import Git, GitError, is_commit_id
+from gitcli import Git, GitError, child_environment, is_commit_id
+from report import Sanitizer, WorkflowOutput
 
 BASE = "main"
-ALNUM = frozenset(string.ascii_letters + string.digits)
-BRANCH_CHARS = ALNUM | frozenset("._/-")
+ALNUM = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+NAME_CHARS = ALNUM | frozenset("._-")
+BRANCH_CHARS = NAME_CHARS | frozenset("/")
+MAX_LISTED_FILES = 20
+GITHUB_HOST = "github.com"
 IDENTITY = {
     "GIT_AUTHOR_NAME": "houseoperatorapp[bot]",
     "GIT_AUTHOR_EMAIL": "364831651+houseoperatorapp[bot]@users.noreply.github.com",
@@ -41,152 +49,284 @@ class UpdateError(GitError):
     """Something went wrong that is not a merge conflict (message is safe to show)."""
 
 
+def is_branch_name(value: str) -> bool:
+    """Plain ref characters only, starting with a letter or digit (never an option or a path)."""
+    return (
+        bool(value)
+        and value[0] in ALNUM
+        and set(value) <= BRANCH_CHARS
+        and ".." not in value
+        and "//" not in value
+        and not value.endswith(("/", ".lock", "."))
+    )
+
+
+def is_github_repo_url(value: str) -> bool:
+    """`https://github.com/<owner>/<repo>.git` and nothing else (no userinfo, port, query)."""
+    parts = urlsplit(value)
+    if parts.scheme != "https" or parts.netloc != GITHUB_HOST or parts.query or parts.fragment:
+        return False
+    segments = parts.path.split("/")
+    if len(segments) != 3 or segments[0] != "" or not segments[2].endswith(".git"):  # noqa: PLR2004
+        return False
+    owner, repo = segments[1], segments[2].removesuffix(".git")
+    return all(name and set(name) <= NAME_CHARS for name in (owner, repo))
+
+
+@dataclass(frozen=True)
+class UpdateRequest:
+    """What to update. Invalid values cannot be constructed."""
+
+    branch: str
+    expected_head: str
+    repo_url: str
+
+    def __post_init__(self) -> None:
+        if not is_branch_name(self.branch):
+            raise UpdateError("the branch name is not acceptable")
+        if not is_commit_id(self.expected_head):
+            raise UpdateError("EXPECTED_HEAD must be a full 40-hex commit id")
+        if not is_github_repo_url(self.repo_url):
+            raise UpdateError("REPO_URL must be https://github.com/<owner>/<repo>.git")
+
+    @classmethod
+    def from_environment(cls, env: Mapping[str, str]) -> UpdateRequest:
+        values: list[str] = []
+        for name in ("BRANCH", "EXPECTED_HEAD", "REPO_URL"):
+            if not env.get(name):
+                raise UpdateError(f"{name} is not set")
+            values.append(env[name])
+        return cls(*values)
+
+
+@dataclass(frozen=True)
+class Credentials:
+    """The App token and everything derived from it, so all of it can be masked."""
+
+    token: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.token:
+            raise UpdateError("GH_TOKEN is not set")
+
+    def _basic(self) -> str:
+        return base64.b64encode(f"x-access-token:{self.token}".encode()).decode()
+
+    def secrets(self) -> tuple[str, str]:
+        """Every form the token can take in a log line."""
+        return (self.token, self._basic())
+
+    def header(self) -> str:
+        return f"AUTHORIZATION: basic {self._basic()}"
+
+    def environment(self) -> dict[str, str]:
+        """git's http.extraheader through GIT_CONFIG_*: in no argv and no file."""
+        return {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"http.https://{GITHUB_HOST}/.extraheader",
+            "GIT_CONFIG_VALUE_0": self.header(),
+            "GIT_TERMINAL_PROMPT": "0",
+            **IDENTITY,
+        }
+
+
 @dataclass(frozen=True)
 class Outcome:
     status: str  # up-to-date | updated | conflicts | failed
     message: str
-    conflicts: tuple[str, ...] = field(default_factory=tuple)
+    conflicts: tuple[str, ...] = ()
 
 
-Rule = Callable[[Git], None]
+class ConflictRule(Protocol):
+    """Resolves the conflict of one generated file in the working tree (it does not commit)."""
+
+    @property
+    def path(self) -> str: ...
+
+    def resolve(self, git: Git) -> None: ...
 
 
-def regenerate_uv_lock(git: Git) -> None:
-    """uv.lock is generated: take main's copy, then re-resolve against the merged pyproject."""
-    git.run("checkout", f"origin/{BASE}", "--", "uv.lock")
-    done = subprocess.run(
-        ["uv", "lock"],  # noqa: S607
-        cwd=git.directory,
-        env={**os.environ},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode != 0:
-        raise UpdateError(f"uv lock failed: {done.stderr.strip()[:300]}")
+@dataclass(frozen=True)
+class UvLockRule:
+    """uv.lock is generated: take main's copy, then re-resolve against the merged pyproject.
 
+    uv runs WITHOUT the token and without the runner's environment, and `--no-build` means no
+    package's build code runs during resolution.
+    """
 
-# file -> how to resolve its conflict. Add a generated file here, never a hand-written one.
-SAFE_RULES: dict[str, Rule] = {"uv.lock": regenerate_uv_lock}
+    path: str = "uv.lock"
+    command: tuple[str, ...] = ("uv", "lock", "--no-build")
+    timeout: float = 300.0
 
-
-def is_branch_name(value: str) -> bool:
-    """Plain ref characters only, starting with a letter or digit (never an option or a path)."""
-    return bool(value) and value[0] in ALNUM and set(value) <= BRANCH_CHARS and ".." not in value
-
-
-def validate(branch: str, expected_head: str) -> None:
-    if not is_branch_name(branch):
-        raise UpdateError("the branch name is not acceptable")
-    if not is_commit_id(expected_head):
-        raise UpdateError("expected_head must be a 40-hex commit")
-
-
-def update_branch(
-    git: Git, branch: str, expected_head: str, rules: Mapping[str, Rule] = SAFE_RULES
-) -> Outcome:
-    validate(branch, expected_head)
-    git.run("fetch", "--no-tags", "origin", f"+refs/heads/{BASE}:refs/remotes/origin/{BASE}",
-            f"+refs/heads/{branch}:refs/remotes/origin/{branch}")  # fmt: skip
-    head = git.out("rev-parse", f"origin/{branch}")
-    if head != expected_head:
-        return Outcome(
-            "failed",
-            f"`{branch}` moved to `{head[:8]}` since the request (expected `{expected_head[:8]}`); "
-            "nothing was changed. Comment `/rebase` again.",
-        )
-    if git.run("merge-base", "--is-ancestor", f"origin/{BASE}", head, check=False).returncode == 0:
-        return Outcome("up-to-date", f"`{branch}` already contains `{BASE}`; nothing to do.")
-
-    git.run("checkout", "-q", "-B", "work", head)
-    merged = git.run("merge", "--no-ff", "--no-commit", f"origin/{BASE}", check=False)
-    conflicted = tuple(sorted(git.out("diff", "--name-only", "--diff-filter=U").splitlines()))
-    resolved: list[str] = []
-    if merged.returncode != 0:
-        if not conflicted:
-            git.run("merge", "--abort", check=False)
-            raise UpdateError(f"git merge failed: {merged.stderr.strip()[:500]}")
-        unsafe = tuple(path for path in conflicted if path not in rules)
-        if unsafe:
-            git.run("merge", "--abort", check=False)
-            return conflict_outcome(branch, conflicted, unsafe)
+    def resolve(self, git: Git) -> None:
+        git.run("checkout", f"origin/{BASE}", "--", self.path)
         try:
-            for path in conflicted:
-                rules[path](git)
-                git.run("add", "--", path)
-                resolved.append(path)
-        except GitError as error:
-            git.run("merge", "--abort", check=False)
+            done = subprocess.run(  # noqa: S603
+                self.command,
+                cwd=git.directory,
+                env=child_environment(),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=self.timeout,
+            )
+        except subprocess.TimeoutExpired:
+            raise UpdateError(f"{self.command[0]} lock timed out") from None
+        if done.returncode != 0:
+            detail = " ".join(done.stderr.split())[:300]
+            raise UpdateError(f"{self.command[0]} lock failed: {detail}")
+
+
+class BranchUpdater:
+    """Merges main into one branch of one request and pushes the result."""
+
+    def __init__(
+        self,
+        git: Git,
+        sanitizer: Sanitizer,
+        rules: Sequence[ConflictRule] = (UvLockRule(),),
+        base: str = BASE,
+    ) -> None:
+        self._git = git
+        self._sanitizer = sanitizer
+        self._rules = {rule.path: rule for rule in rules}
+        self._base = base
+
+    def update(self, request: UpdateRequest) -> Outcome:
+        branch = request.branch
+        self._fetch(branch)
+        head = self._git.out("rev-parse", f"origin/{branch}")
+        if head != request.expected_head:
             return Outcome(
-                "conflicts",
-                f"`{branch}` conflicts with `{BASE}` in {', '.join(f'`{p}`' for p in conflicted)} "
-                f"and the automatic fix failed ({error}). Update the branch by hand.",
-                conflicted,
+                "failed",
+                f"`{branch}` moved to `{head[:8]}` since the request (expected "
+                f"`{request.expected_head[:8]}`); nothing was changed. Comment `/rebase` again.",
             )
-    note = f"\n\nAutomatically regenerated: {', '.join(resolved)}" if resolved else ""
-    git.run("-c", "commit.gpgsign=false", "commit", "-q", "-m", f"Merge {BASE} into {branch}{note}")
-    pushed = git.run("push", "origin", f"HEAD:refs/heads/{branch}", check=False)
-    if pushed.returncode != 0:
-        return Outcome(
-            "failed",
-            f"Could not push to `{branch}`: {pushed.stderr.strip()[:400]}. "
-            "(Changes under `.github/workflows` need the App's `workflows` permission.)",
+        if self._contains_base(head):
+            return Outcome("up-to-date", f"`{branch}` already contains `{self._base}`.")
+        self._git.run("checkout", "-q", "-B", "work", head)
+        merged = self._git.run(
+            "merge", "--no-ff", "--no-commit", f"origin/{self._base}", check=False
         )
-    fixed = f" Regenerated {', '.join(f'`{p}`' for p in resolved)}." if resolved else ""
-    return Outcome("updated", f"Merged `{BASE}` into `{branch}`.{fixed} CI runs again.")
+        resolved: tuple[str, ...] = ()
+        if merged.returncode != 0:
+            conflicted = self._git.names("diff", "--name-only", "-z", "--diff-filter=U")
+            if not conflicted:
+                self._abort()
+                detail = self._sanitizer.code(merged.stderr)
+                raise UpdateError(f"git merge failed: {detail}")
+            blocked = self._blocked(conflicted)
+            if blocked:
+                self._abort()
+                return self._conflicts(branch, conflicted, blocked, "")
+            try:
+                resolved = self._resolve(conflicted)
+            except GitError as error:
+                self._abort()
+                return self._conflicts(branch, conflicted, (), str(error))
+        return self._publish(branch, resolved)
 
-
-def conflict_outcome(branch: str, conflicted: tuple[str, ...], unsafe: tuple[str, ...]) -> Outcome:
-    listing = "\n".join(
-        f"- `{path}`" + ("" if path in unsafe else " (auto-fixable)") for path in conflicted
-    )
-    return Outcome(
-        "conflicts",
-        f"`{branch}` conflicts with `{BASE}`; nothing was changed. Files:\n\n{listing}\n\n"
-        "Resolve locally: `git fetch origin && git switch "
-        f"{branch} && git merge origin/{BASE}`, fix the files, push.",
-        conflicted,
-    )
-
-
-def auth_env(token: str) -> dict[str, str]:
-    """git's http.extraheader through GIT_CONFIG_* so the token is in no argv and no file."""
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
-        "GIT_TERMINAL_PROMPT": "0",
-        **IDENTITY,
-    }
-
-
-def write_output(outcome: Outcome) -> None:
-    path = os.environ.get("GITHUB_OUTPUT")
-    if path:
-        marker = (
-            f"EOF_{secrets.token_hex(8)}"  # the message holds git output: unguessable end marker
+    def _fetch(self, branch: str) -> None:
+        self._git.run(
+            "fetch",
+            "--no-tags",
+            "origin",
+            f"+refs/heads/{self._base}:refs/remotes/origin/{self._base}",
+            f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
         )
-        with Path(path).open("a", encoding="utf-8") as handle:
-            handle.write(
-                f"status={outcome.status}\nmessage<<{marker}\n{outcome.message}\n{marker}\n"
+
+    def _contains_base(self, head: str) -> bool:
+        done = self._git.run(
+            "merge-base", "--is-ancestor", f"origin/{self._base}", head, check=False
+        )
+        return done.returncode == 0
+
+    def _blocked(self, conflicted: tuple[str, ...]) -> tuple[str, ...]:
+        """Conflicted files no rule may fix. One such file stops every automatic fix."""
+        return tuple(path for path in conflicted if path not in self._rules)
+
+    def _resolve(self, conflicted: tuple[str, ...]) -> tuple[str, ...]:
+        for path in conflicted:
+            self._rules[path].resolve(self._git)
+            self._git.run("add", "--", path)
+        return conflicted
+
+    def _abort(self) -> None:
+        self._git.run("merge", "--abort", check=False)
+
+    def _publish(self, branch: str, resolved: tuple[str, ...]) -> Outcome:
+        note = f"\n\nAutomatically regenerated: {', '.join(resolved)}" if resolved else ""
+        self._git.run(
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            f"Merge {self._base} into {branch}{note}",
+        )
+        pushed = self._git.run("push", "origin", f"HEAD:refs/heads/{branch}", check=False)
+        if pushed.returncode != 0:
+            return Outcome(
+                "failed",
+                f"Could not push to `{branch}`: {self._sanitizer.code(pushed.stderr)} "
+                "(changes under `.github/workflows` need the App's `workflows` permission).",
             )
-    print(f"{outcome.status}: {outcome.message}")  # noqa: T201
+        fixed = f" Regenerated {self._listing(resolved)}." if resolved else ""
+        return Outcome("updated", f"Merged `{self._base}` into `{branch}`.{fixed} CI runs again.")
+
+    def _listing(self, paths: Sequence[str]) -> str:
+        shown = ", ".join(self._sanitizer.code(path) for path in paths[:MAX_LISTED_FILES])
+        extra = len(paths) - MAX_LISTED_FILES
+        return shown + (f", … and {extra} more" if extra > 0 else "")
+
+    def _conflicts(
+        self, branch: str, conflicted: tuple[str, ...], blocked: tuple[str, ...], failure: str
+    ) -> Outcome:
+        lines = [
+            f"- {self._sanitizer.code(path)}"
+            + ("" if path in blocked or failure else " (auto-fixable)")
+            for path in conflicted[:MAX_LISTED_FILES]
+        ]
+        if len(conflicted) > MAX_LISTED_FILES:
+            lines.append(f"- … and {len(conflicted) - MAX_LISTED_FILES} more")
+        why = (
+            f" The automatic fix failed: {self._sanitizer.code(failure)}."
+            if failure
+            else " Nothing was changed."
+        )
+        message = (
+            f"`{branch}` conflicts with `{self._base}`.{why} Files:\n\n"
+            + "\n".join(lines)
+            + f"\n\nResolve locally: `git fetch origin && git switch {branch} "
+            f"&& git merge origin/{self._base}`, fix the files, push."
+        )
+        return Outcome("conflicts", message, conflicted)
 
 
-def main() -> int:
+def run(env: Mapping[str, str], output: WorkflowOutput, sanitizer: Sanitizer) -> Outcome:
+    credentials = Credentials(env.get("GH_TOKEN", ""))
+    sanitizer.register(*credentials.secrets())
+    for secret in credentials.secrets():
+        output.add_mask(secret)
+    request = UpdateRequest.from_environment(env)
+    with tempfile.TemporaryDirectory(prefix="update-branch-") as work:
+        git = Git(Path(work), credentials.environment())
+        git.run("init", "-q")
+        git.run("remote", "add", "origin", request.repo_url)
+        return BranchUpdater(git, sanitizer).update(request)
+
+
+def main(env: Mapping[str, str] | None = None) -> int:
+    values = os.environ if env is None else env
+    sanitizer = Sanitizer()
+    output = WorkflowOutput(sanitizer)
     try:
-        branch, head = os.environ["BRANCH"], os.environ["EXPECTED_HEAD"]
-        url, token = os.environ["REPO_URL"], os.environ["GH_TOKEN"]
-        validate(branch, head)
-        with tempfile.TemporaryDirectory(prefix="update-branch-") as work:
-            git = Git(Path(work), auth_env(token))
-            git.run("init", "-q")
-            git.run("remote", "add", "origin", url)
-            outcome = update_branch(git, branch, head)
-    except (KeyError, GitError) as error:
-        outcome = Outcome("failed", f"Could not update the branch: {error}")
-    write_output(outcome)
+        outcome = run(values, output, sanitizer)
+    except (GitError, OSError) as error:
+        outcome = Outcome("failed", f"Could not update the branch: {sanitizer.code(str(error))}")
+    output.set("status", outcome.status)
+    output.set_text("message", outcome.message)
+    output.notice(f"{outcome.status}: {outcome.message}")
     return 1 if outcome.status == "failed" else 0  # conflicts are reported, not an error
 
 

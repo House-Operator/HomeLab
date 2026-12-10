@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from gitcli import NO_COMMIT, Git, GitError, is_commit_id
+from report import Sanitizer, WorkflowOutput
 
 TFVARS = "tofu/clusters/prod/talos_cluster.auto.tfvars"
 
@@ -124,25 +126,21 @@ class ChangeDetector:
         return parsed if parsed is not None and parsed.complete() else None
 
 
-def write_output(decision: Decision) -> None:
-    target = os.environ.get("GITHUB_OUTPUT")
-    if target:
-        with Path(target).open("a", encoding="utf-8") as handle:
-            handle.write(f"upgrade={'true' if decision.upgrade else 'false'}\n")
-    verdict = "needed" if decision.upgrade else "not needed"
-    print(f"::notice::cluster-upgrade {verdict}: {decision.reason}")  # noqa: T201
-
-
-def main() -> int:
+def main(env: Mapping[str, str] | None = None) -> int:
+    environment = os.environ if env is None else env
+    output = WorkflowOutput(Sanitizer())
     try:
-        source = GitSource(Git(Path.cwd(), {}), os.environ.get("REMOTE", "origin"))
-        decision = ChangeDetector(source, os.environ.get("TFVARS", TFVARS)).decide(
-            os.environ.get("EVENT_NAME", ""), os.environ.get("BEFORE", "")
+        source = GitSource(Git(Path.cwd()), environment.get("REMOTE", "origin"))
+        decision = ChangeDetector(source, environment.get("TFVARS", TFVARS)).decide(
+            environment.get("EVENT_NAME", ""), environment.get("BEFORE", "")
         )
     except (GitError, OSError) as error:
         decision = Decision(True, f"could not compare ({error})")
-        print(f"::warning::{decision.reason}")  # noqa: T201
-    write_output(decision)
+        output.warning(decision.reason)
+    output.set("upgrade", "true" if decision.upgrade else "false")
+    output.notice(
+        f"cluster-upgrade {'needed' if decision.upgrade else 'not needed'}: {decision.reason}"
+    )
     return 0
 
 
