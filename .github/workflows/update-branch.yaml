@@ -51,11 +51,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          v=$(gh api "repos/$GH_REPO/commits/$SHA" --jq '.commit.verification.verified')
-          [ "$v" = "true" ] || { echo "::error::Commit $SHA is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
-          echo "Commit signature verified."
+        run: python3 hack/ci/signed_commit.py
 
       # Decide with the read-only GITHUB_TOKEN BEFORE touching Vault.
       - name: Check the PR may be updated
@@ -64,19 +60,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.issue.number || inputs.pr }}
-        run: |
-          set -euo pipefail
-          [[ "$PR" =~ ^[0-9]{1,7}$ ]] || { echo "::error::pr must be a number"; exit 1; }
-          pr=$(gh api "repos/$GH_REPO/pulls/$PR" --jq '{state, author: .user.id, head: .head.sha, ref: .head.ref, repo: .head.repo.full_name, base: .base.ref}')
-          echo "PR #$PR: $pr"
-          note() { printf '%s' "$1" > "$RUNNER_TEMP/note"; echo "go=false" >>"$GITHUB_OUTPUT"; echo "note=$RUNNER_TEMP/note" >>"$GITHUB_OUTPUT"; exit 0; }
-          jq -e --arg repo "$GH_REPO" '.state == "open" and .repo == $repo and .base == "main"' <<<"$pr" >/dev/null \
-            || note "Not an open, same-repo PR into main — nothing to do."
-          author=$(jq -r .author <<<"$pr"); ref=$(jq -r .ref <<<"$pr")
-          if [ "$author" != "20031065" ]; then
-            note "Only the owner's PRs are updated here. For a Renovate PR tick its \"rebase/retry\" box instead."
-          fi
-          { echo "go=true"; echo "head=$(jq -r .head <<<"$pr")"; echo "ref=$ref"; } >>"$GITHUB_OUTPUT"
+        run: python3 hack/ci/pr_gate.py
 
       - name: Fetch GitHub App creds from Vault
         if: steps.check.outputs.go == 'true'
@@ -127,9 +111,5 @@ jobs:
           PR: ${{ github.event.issue.number || inputs.pr }}
           STATUS: ${{ steps.update.outputs.status }}
           MESSAGE: ${{ steps.update.outputs.message }}
-          NOTE_FILE: ${{ steps.check.outputs.note }}
-        run: |
-          set -euo pipefail
-          if [ -n "${NOTE_FILE:-}" ] && [ -f "$NOTE_FILE" ]; then body=$(cat "$NOTE_FILE"); else body="${MESSAGE:-The update did not finish; see the workflow run.}"; fi
-          printf '**/rebase** (%s): %s\n\n[workflow run](%s/%s/actions/runs/%s)\n' "${STATUS:-skipped}" "$body" "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID" \
-            | gh pr comment "$PR" --body-file -
+          NOTE: ${{ steps.check.outputs.note }}
+        run: python3 hack/ci/pr_report.py

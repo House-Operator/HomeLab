@@ -47,23 +47,14 @@ jobs:
       upgrade: ${{ steps.diff.outputs.upgrade }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
+      # hack/ci/version_change.py: compares the pushed range with where main pointed BEFORE the push
+      # (merge-queue entries landing together are one push of several commits). Anything it cannot
+      # establish counts as "upgrade needed": the tool checks the live cluster and approval is asked.
       - id: diff
-        run: |
-          file=tofu/clusters/prod/talos_cluster.auto.tfvars
-          # the two version VALUES, ignoring whitespace and trailing comments (tofu fmt realigns)
-          versions() {
-            git show "$1:${file}" 2>/dev/null \
-              | grep -E '^[[:space:]]*(talos|kubernetes)_version[[:space:]]*=' \
-              | sed -E 's/#.*$//; s/[[:space:]]+//g'
-          }
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] || [ "$(versions HEAD^)" != "$(versions HEAD)" ]; then
-            echo "upgrade=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "upgrade=false" >> "${GITHUB_OUTPUT}"
-            echo "No talos_version / kubernetes_version change: nothing to upgrade."
-          fi
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: python3 hack/ci/version_change.py
 
   upgrade:
     needs: changed
@@ -77,10 +68,9 @@ jobs:
       - name: Require a verified-signed commit before Vault
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          v=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}" --jq '.commit.verification.verified')
-          [ "$v" = "true" ] || { echo "::error::Commit ${{ github.sha }} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
-          echo "Commit signature verified."
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 hack/ci/signed_commit.py
 
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0

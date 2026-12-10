@@ -47,16 +47,17 @@ jobs:
     # refs/heads/main as well, so a dispatch on another branch gets no secrets.
     if: github.ref == 'refs/heads/main'
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: hack/ci # only the gate script; nothing is built from it
+          persist-credentials: false
+
       - name: Require a verified-signed commit before Vault
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          v=$(gh api "repos/$GH_REPO/commits/$SHA" --jq '.commit.verification.verified')
-          [ "$v" = "true" ] || { echo "::error::Commit $SHA is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
-          echo "Commit signature verified."
+        run: python3 hack/ci/signed_commit.py
 
       # Decide with GITHUB_TOKEN (read-only) BEFORE touching Vault: an ineligible
       # PR never gets the App key fetched.
