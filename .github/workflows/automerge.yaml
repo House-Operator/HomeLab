@@ -23,7 +23,7 @@ name: automerge
 #                     it queued for pushes by writers like the bot, and approvals
 #                     aren't required by the ruleset — so only an approved head
 #                     ever merges. Re-approve the new commit to re-queue it.
-#  renovate-rerun     Owner ticks Renovate's "rebase/retry" box -> dispatch
+#  renovate-rerun     Owner ticks OR unticks Renovate's "rebase/retry" box -> dispatch
 #                     renovate.yaml on main now instead of at the next 6h run.
 
 # Trigger: pull_request (NOT pull_request_target). GitHub blocks
@@ -204,7 +204,7 @@ jobs:
           echo "::notice::PR #$PR got new commit $head (owner approved ${approved:-nothing}) — auto-merge DISABLED. Re-approve to merge."
 
   renovate-rerun:
-    name: renovate rerun (rebase box ticked)
+    name: renovate rerun (rebase box toggled)
     if: >-
       github.event_name == 'pull_request' &&
       github.event.action == 'edited' &&
@@ -212,8 +212,7 @@ jobs:
       github.event.pull_request.user.id == 364831651 &&
       startsWith(github.event.pull_request.head.ref, 'renovate/') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.changes.body != null &&
-      contains(github.event.pull_request.body, '[x] <!-- rebase-check -->')
+      github.event.changes.body != null
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -222,18 +221,20 @@ jobs:
     permissions:
       actions: write # gh workflow run
     steps:
-      - name: Dispatch renovate.yaml on main if the box was just ticked
+      - name: Dispatch renovate.yaml on main if the box was just toggled
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           OLD_BODY: ${{ github.event.changes.body.from }}
+          NEW_BODY: ${{ github.event.pull_request.body }}
         run: |
           set -euo pipefail
-          # Only a fresh tick (unchecked -> checked), not other edits of a PR
-          # whose box is already ticked.
-          if printf '%s' "$OLD_BODY" | grep -qiF '[x] <!-- rebase-check -->'; then
-            echo "Rebase box was already ticked before this edit — nothing to do."
+          # Only a change of the box itself (ticked <-> unticked, either way), not other edits of
+          # the PR body. Renovate's own edits never get here (the job is owner-only).
+          box() { if printf '%s' "$1" | grep -qiF '[x] <!-- rebase-check -->'; then echo ticked; else echo unticked; fi; }
+          if [ "$(box "$OLD_BODY")" = "$(box "$NEW_BODY")" ]; then
+            echo "The rebase box did not change — nothing to do."
             exit 0
           fi
           gh workflow run renovate.yaml --ref main
