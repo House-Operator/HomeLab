@@ -15,6 +15,7 @@ from pathlib import Path
 
 MASK = "***"
 LINE_LIMIT = 300
+BLOCK_LIMIT = 4000
 
 
 class Sanitizer:
@@ -39,6 +40,15 @@ class Sanitizer:
         if collapsed.startswith("::"):  # would be read as a workflow command at line start
             collapsed = "\u200b" + collapsed
         return collapsed[:limit] + ("…" if len(collapsed) > limit else "")
+
+    def block(self, text: str, limit: int = BLOCK_LIMIT) -> str:
+        """Several lines for a PR comment; control characters and secrets removed."""
+        lines = [
+            "".join(ch if ch.isprintable() else " " for ch in self.mask(raw)).rstrip()
+            for raw in text.splitlines()
+        ]
+        joined = "\n".join(lines).strip()
+        return joined[:limit] + ("…" if len(joined) > limit else "")
 
     def code(self, text: str) -> str:
         """A markdown code span that cannot be closed early, mention anybody or render HTML."""
@@ -68,6 +78,9 @@ class WorkflowOutput:
 
     def warning(self, text: str) -> None:
         print(f"::warning::{self._sanitizer.line(text)}")  # noqa: T201
+
+    def error(self, text: str) -> None:
+        print(f"::error::{self._sanitizer.line(text)}")  # noqa: T201
 
     def add_mask(self, value: str) -> None:
         """Ask the runner to hide `value` in every later log line (derived secrets, e.g. base64)."""

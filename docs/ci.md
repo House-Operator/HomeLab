@@ -180,13 +180,23 @@ Comment `/rebase` on one of **your own** PRs (or run `update-branch` by hand wit
 [`update-branch.yaml`](../.github/workflows/update-branch.yaml) brings the branch up to date with
 `main`. [`hack/ci/update_branch.py`](../hack/ci/update_branch.py) merges `main` into the branch (the PR
 is squash-merged, so history does not matter) and pushes a fast-forward as the GitHub App; the result
-is a comment on the PR. Conflicts are resolved only by rules in `SAFE_RULES` (today: `uv.lock` is taken
-from `main` and regenerated with `uv lock`). Any other conflicting file, or a failing rule, changes
+is a comment on the PR. Conflicts are resolved only by a `ConflictRule` (today: `uv.lock` is taken
+from `main` and regenerated with `uv lock --no-build`, without the token). Any other conflicting file, or a failing rule, changes
 **nothing** and the comment lists the files. Not done on purpose: Renovate PRs (a foreign commit makes
 Renovate stop updating its branch: tick its "rebase/retry" box), PRs from other authors, and anything
 automatic — it only runs when you ask. Limits: the commits are unsigned (only `main` requires
 signatures; the squash commit is signed by GitHub), pushes that touch `.github/workflows` need the
 App's `workflows` permission, and a new commit makes CI run again.
+
+No step of that workflow is inline shell: the signature gate
+([`signed_commit.py`](../hack/ci/signed_commit.py)), the PR eligibility check
+([`pr_gate.py`](../hack/ci/pr_gate.py)), the merge and the result comment
+([`pr_report.py`](../hack/ci/pr_report.py)) are stdlib Python classes with tests. Security rules they
+share: inputs are validated before use (PR number, branch, commit id, `github.com` URL); the token is
+only in an `Authorization` header or git's env config (never argv or a URL), is masked with its
+base64 form, redirects are not followed, children get an allow-listed environment, and file names,
+git output and earlier step outputs are sanitised (control characters, `::` workflow commands,
+markdown/@mentions, length) before they reach a log, an output or a comment.
 
 ## Renovate
 

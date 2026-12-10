@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 HEX = frozenset("0123456789abcdef")
+ALNUM = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+NAME_CHARS = ALNUM | frozenset("._-")
+BRANCH_CHARS = NAME_CHARS | frozenset("/")
 COMMIT_ID_LENGTH = 40
 NO_COMMIT = "0" * COMMIT_ID_LENGTH  # what GitHub sends as `before` for a new branch
 INHERITED_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TERM")
@@ -24,6 +27,18 @@ ERROR_LIMIT = 300
 def is_commit_id(value: str) -> bool:
     """A full lower-case hex commit id (never an abbreviation, a ref or an option)."""
     return len(value) == COMMIT_ID_LENGTH and set(value) <= HEX
+
+
+def is_branch_name(value: str) -> bool:
+    """Plain ref characters only, starting with a letter or digit (never an option or a path)."""
+    return (
+        bool(value)
+        and value[0] in ALNUM
+        and set(value) <= BRANCH_CHARS
+        and ".." not in value
+        and "//" not in value
+        and not value.endswith(("/", ".lock", "."))
+    )
 
 
 def child_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:

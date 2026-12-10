@@ -28,13 +28,10 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from gitcli import Git, GitError, child_environment, is_commit_id
+from gitcli import NAME_CHARS, Git, GitError, child_environment, is_branch_name, is_commit_id
 from report import Sanitizer, WorkflowOutput
 
 BASE = "main"
-ALNUM = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
-NAME_CHARS = ALNUM | frozenset("._-")
-BRANCH_CHARS = NAME_CHARS | frozenset("/")
 MAX_LISTED_FILES = 20
 GITHUB_HOST = "github.com"
 IDENTITY = {
@@ -47,18 +44,6 @@ IDENTITY = {
 
 class UpdateError(GitError):
     """Something went wrong that is not a merge conflict (message is safe to show)."""
-
-
-def is_branch_name(value: str) -> bool:
-    """Plain ref characters only, starting with a letter or digit (never an option or a path)."""
-    return (
-        bool(value)
-        and value[0] in ALNUM
-        and set(value) <= BRANCH_CHARS
-        and ".." not in value
-        and "//" not in value
-        and not value.endswith(("/", ".lock", "."))
-    )
 
 
 def is_github_repo_url(value: str) -> bool:
