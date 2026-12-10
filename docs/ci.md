@@ -100,10 +100,17 @@ implementation: `tofu-plan` and `tofu-apply` call `homelab-bootstrap state pull|
 (uv-synced from `uv.lock`, like the backup workflows) and the bootstrap tool's `infrastructure` phase
 uses the same class, so a manual run and a CI apply lock each other out.
 
+The lock is **the** HomeLab operation lock, not only the state's: `tofu-apply`, `cluster-upgrade`
+(not its read-only `plan`), `backup-apps`, `backup-cluster` and a whole `homelab-bootstrap run` (not
+`--plan`) all take it, so none of them overlaps another. A run that finds it held **waits up to
+5 minutes** and then fails naming the holder (a run that long, e.g. a node upgrade, makes the
+nightly backup fail once; the next night's run is unaffected). `cluster-upgrade` therefore needs no
+`actions: read` to look for a running apply.
+
 | Step | What it guarantees |
 | --- | --- |
 | `pull` | fresh copy of `prod.tfstate` plus its ETag as the baseline. If R2 cannot be read the job fails instead of continuing with an empty state; only a genuinely absent object (first run) starts empty |
-| `lock` | exclusive lock object `prod.tfstate.lock` (`owner`, `created`), created with `If-None-Match: *` (exactly one creator wins) and read back. A second writer waits up to 15 min, then fails naming the holder. A lock older than 2 h is abandoned and replaced with `If-Match: <its etag>` (exactly one taker wins). `tofu-plan` only reads and takes no lock |
+| `lock` | exclusive lock object `prod.tfstate.lock` (`owner`, `created`), created with `If-None-Match: *` (exactly one creator wins) and read back. A second writer waits up to 5 min, then fails naming the holder. A lock older than 2 h is abandoned and replaced with `If-Match: <its etag>` (exactly one taker wins). `tofu-plan` only reads and takes no lock |
 | `push` | requires the lock; uploads with `If-Match: <baseline etag>`, so R2 itself refuses (412) if anyone wrote in between. The job's state is then saved as `prod.tfstate.conflict-<time>` (nothing is lost, the other writer is not overwritten) and the job fails. The previous version is first copied to `state-backups/` (newest 20, only if it is still the version we pulled) and the upload is verified by downloading it again |
 | `unlock` | releases the lock only if this job holds it; always runs |
 

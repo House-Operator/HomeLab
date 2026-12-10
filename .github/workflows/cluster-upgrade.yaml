@@ -28,10 +28,10 @@ on:
 permissions:
   id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
-  actions: read # to see whether a tofu-apply is running
 
-# Its own group: a queued tofu-plan must never cancel a pending upgrade. Overlap with tofu-apply is
-# refused by a step below instead.
+# Its own group: a queued tofu-plan must never cancel a pending upgrade. Overlap with tofu-apply,
+# the backups and the bootstrap tool is prevented by the shared R2 lock (a step below): the run
+# waits up to 5 minutes for it instead of failing.
 concurrency:
   group: cluster-upgrade
   cancel-in-progress: false
@@ -82,13 +82,6 @@ jobs:
           [ "$v" = "true" ] || { echo "::error::Commit ${{ github.sha }} is not a verified-signed commit — refusing to fetch Vault secrets."; exit 1; }
           echo "Commit signature verified."
 
-      - name: Refuse to overlap a tofu-apply
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          running=$(gh run list --workflow tofu-apply.yaml --status in_progress --json databaseId --jq 'length')
-          [ "${running}" = "0" ] || { echo "::error::a tofu-apply is running; start the upgrade when it has finished."; exit 1; }
-
       - name: Install pinned tools from .mise.toml
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
@@ -118,6 +111,18 @@ jobs:
             house-operator/data/r2 bucket | R2_BUCKET ;
             house-operator/data/r2 access_key_id | R2_ACCESS_KEY_ID ;
             house-operator/data/r2 secret_access_key | R2_SECRET_ACCESS_KEY
+
+      - name: Take the HomeLab lock in R2 (waits up to 5 minutes)
+        # The same lock tofu-apply, the backups and the bootstrap tool take: nothing else
+        # changes the lab while nodes reboot. A read-only plan changes nothing and takes none.
+        id: lock
+        if: ${{ !inputs.plan }}
+        env:
+          R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state lock
 
       - name: Pull the state from R2 (read-only, only the outputs are used)
         env:
@@ -152,6 +157,15 @@ jobs:
           [ "${PLAN_ONLY}" = "true" ] && args+=(--plan)
           uv run --no-sync --package homelab-bootstrap homelab-bootstrap cluster-upgrade "${args[@]}"
           echo "Done. Now run tofu-apply so the stored machine configs match what is running."
+
+      - name: Release the HomeLab lock
+        if: always() && steps.lock.outcome == 'success'
+        env:
+          R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state unlock
 
       - name: Remove the credentials and the state copy
         if: always()

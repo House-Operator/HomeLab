@@ -1,5 +1,9 @@
 """The OpenTofu state in R2: pull, lock, guarded push, unlock.
 
+The lock is also THE HomeLab operation lock: every run that must not overlap another (tofu-apply,
+cluster-upgrade, the bootstrap tool, both nightly backups) takes it and waits for it for a few
+minutes instead of failing straight away.
+
 R2 is the single source of truth for `prod.tfstate` but offers no locking to tofu, so this module
 adds what is missing with S3 conditional writes, which R2 evaluates atomically:
 
@@ -17,9 +21,10 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,14 +38,14 @@ from botocore.exceptions import (  # pyright: ignore[reportMissingTypeStubs]
 )
 
 from homelab_bootstrap.console import log
-from homelab_bootstrap.errors import BootstrapError
+from homelab_bootstrap.errors import BootstrapError, ConfigurationError
 
 STATE_KEY = "prod.tfstate"
 LOCK_KEY = f"{STATE_KEY}.lock"
 BACKUP_PREFIX = "state-backups/"
 BASELINE_FILE = ".r2-baseline"
 DEFAULT_LOCK_TTL = 2 * 60 * 60  # a lock older than this is treated as abandoned
-DEFAULT_LOCK_WAIT = 15 * 60
+DEFAULT_LOCK_WAIT = 5 * 60  # how long a run waits for another one to finish
 DEFAULT_POLL = 15
 KEEP_BACKUPS = 20
 HTTP_NOT_FOUND = 404
@@ -247,6 +252,7 @@ class StateStore:
         self.keep_backups = keep_backups
         self._clock = clock
         self._sleep = sleep
+        self._depth = 0  # nested lock() calls by this object; the last unlock() releases
 
     # ── pull ──────────────────────────────────────────────────────────────────────
 
@@ -301,10 +307,10 @@ class StateStore:
                 if holder == self.owner:
                     return True
                 if age <= self.lock_ttl:
-                    log.info("the state is locked by %s (%ds); waiting", holder, int(age))
+                    log.info("the HomeLab lock is held by %s (for %ds); waiting", holder, int(age))
                     return False
                 log.warning(
-                    "taking over an abandoned state lock held by %s for %ds (> %ds)",
+                    "taking over an abandoned HomeLab lock held by %s for %ds (> %ds)",
                     holder, int(age), int(self.lock_ttl),
                 )  # fmt: skip
                 self.store.put(LOCK_KEY, self._lock_body(), if_match=held.etag)
@@ -313,25 +319,51 @@ class StateStore:
         return self._is_mine()  # read it back: never trust a write we did not see land
 
     def lock(self) -> None:
-        deadline = self._clock() + self.lock_wait
+        """Take the lock, waiting up to `lock_wait` seconds for whoever holds it.
+
+        Re-entrant for this object: an inner lock()/unlock() pair leaves the outer hold in place.
+        """
+        if self._depth:
+            self._depth += 1
+            return
+        started = self._clock()
+        deadline = started + self.lock_wait
         while not self._try_take():
             if self._clock() >= deadline:
                 held = self.store.get(LOCK_KEY)
                 who = self._lock_info(held.body)[0] if held else "unknown"
                 raise StateLockedError(
-                    f"could not take the state lock within {int(self.lock_wait)}s (held by "
-                    f"{who}). If that run is dead, delete {LOCK_KEY} in the bucket."
+                    f"could not take the HomeLab lock within {int(self.lock_wait)}s (held by "
+                    f"{who}). Run again when that run has finished; if it is dead, delete "
+                    f"{LOCK_KEY} in the bucket."
                 )
             self._sleep(self.poll)
-        log.info("holding the state lock as %s", self.owner)
+        self._depth = 1
+        waited = int(self._clock() - started)
+        log.info(
+            "holding the HomeLab lock as %s%s", self.owner, f" (waited {waited}s)" if waited else ""
+        )
 
     def unlock(self) -> None:
-        """Release the lock if, and only if, this owner holds it."""
+        """Release the lock if, and only if, this owner holds it (the outermost call releases)."""
+        if self._depth > 1:
+            self._depth -= 1
+            return
+        self._depth = 0
         if self._is_mine():
             self.store.delete(LOCK_KEY)
-            log.info("released the state lock")
+            log.info("released the HomeLab lock")
         else:
-            log.info("the state lock is not held by %s; leaving it alone", self.owner)
+            log.info("the HomeLab lock is not held by %s; leaving it alone", self.owner)
+
+    @contextlib.contextmanager
+    def hold(self) -> Generator[None]:
+        """`with store.hold():` — wait for the lock, run, always release."""
+        self.lock()
+        try:
+            yield
+        finally:
+            self.unlock()
 
     # ── push ──────────────────────────────────────────────────────────────────────
 
@@ -396,3 +428,17 @@ class StateStore:
             self._prune_backups()
         except StateError as error:  # a failed backup must not stop the state being saved
             log.warning("could not keep the previous state under %s: %s", BACKUP_PREFIX, error)
+
+
+def state_owner_from_env(env: Mapping[str, str] | None = None) -> str:
+    """Who holds the lock for this process: STATE_OWNER, else the GitHub Actions run."""
+    env = os.environ if env is None else env
+    owner = env.get("STATE_OWNER")
+    if owner:
+        return owner
+    run_id = env.get("GITHUB_RUN_ID")
+    if run_id:
+        return f"github-run-{run_id}-{env.get('GITHUB_RUN_ATTEMPT', '1')}"
+    raise ConfigurationError(
+        "set STATE_OWNER (or run inside GitHub Actions) to name the lock holder"
+    )

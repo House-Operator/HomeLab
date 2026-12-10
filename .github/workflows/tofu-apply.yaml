@@ -87,9 +87,9 @@ jobs:
           PROXMOX_HOST: ${{ steps.secrets.outputs.PROXMOX_HOST }}
         run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
-      - name: Lock the state in R2
+      - name: Take the HomeLab lock in R2 (waits up to 5 minutes)
         # R2 has no locking: the state tool takes an exclusive lock object so a manual
-        # `homelab-bootstrap` run (or any other writer) cannot apply at the same time.
+        # `homelab-bootstrap` run, a cluster-upgrade or a backup cannot run at the same time.
         id: lock
         working-directory: .
         env:
@@ -148,7 +148,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
         run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state push "${TF_STATE_DIR}"
 
-      - name: Release the state lock
+      - name: Release the HomeLab lock
         if: always() && steps.lock.outcome == 'success'
         working-directory: .
         env:

@@ -44,6 +44,11 @@ uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg       
 uv run --package homelab-bootstrap homelab-bootstrap run secrets.yaml.gpg --phase platform --phase vault
 ```
 
+`run` only ever deploys `origin/main`: it fetches first, asks before leaving another branch (`main` is
+then fast-forwarded), refuses a `main` with unpushed commits or edited tracked files, and stops once
+after updating so the new version of the tool is used. It then takes the shared R2 lock (waiting up to
+5 minutes for a backup, an apply or a cluster-upgrade) for the whole run; `--plan` takes none.
+
 | Phase | What it does |
 |---|---|
 | `preflight` | tools, Proxmox reachable, both restic repos open with the given password, GitHub App can mint a token |

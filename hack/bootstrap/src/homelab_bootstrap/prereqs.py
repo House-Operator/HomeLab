@@ -21,7 +21,7 @@ from homelab_bootstrap.proc import Runner
 
 MISE_TOOLS = ("tofu", "kubectl", "helm", "restic")
 SSH_TOOLS = ("ssh", "ssh-keyscan", "ssh-keygen", "ssh-agent", "ssh-add")
-SYSTEM_TOOLS = ("gpg", *SSH_TOOLS, "openssl")
+SYSTEM_TOOLS = ("gpg", "git", *SSH_TOOLS, "openssl")
 REQUIRED_TOOLS = (*SYSTEM_TOOLS, *MISE_TOOLS)
 
 # tool -> package, per package manager
