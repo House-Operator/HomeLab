@@ -11,7 +11,11 @@ name: cluster-upgrade
 # the `homelab` environment, exactly like tofu-apply; or run it by hand (Actions → Run workflow),
 # optionally as a read-only plan. Secrets come from Vault via OIDC as step outputs (exportEnv:
 # false). talosconfig/kubeconfig are taken from the tofu state in R2 and deleted at the end.
-# After it, run tofu-apply: that only aligns the stored machine configs with what is running.
+#
+# The run is the WHOLE upgrade: after the nodes run the new versions it applies the tofu config
+# (the same `tofu apply` as tofu-apply.yaml) so the stored machine configs, the installer image and
+# the kubeconfig match what is running; the state goes back to R2 and the lock is released. One
+# approval covers both. A read-only plan shows the upgrade plan and `tofu plan`, changes nothing.
 
 on:
   push:
@@ -96,6 +100,9 @@ jobs:
           jwtGithubAudience: https://github.com/House-Operator
           exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
+            house-operator/data/proxmox/hp provider_api_token | PROXMOX_API_TOKEN ;
+            house-operator/data/proxmox/hp host | PROXMOX_HOST ;
+            house-operator/data/proxmox/hp ssh_private_key | PROXMOX_SSH_PRIVATE_KEY ;
             house-operator/data/tofu state_passphrase | TF_STATE_PASSPHRASE ;
             house-operator/data/r2 s3_api | R2_S3_API ;
             house-operator/data/r2 bucket | R2_BUCKET ;
@@ -114,7 +121,8 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
         run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state lock
 
-      - name: Pull the state from R2 (read-only, only the outputs are used)
+      - name: Pull the state from R2
+        id: state
         env:
           R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
           R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
@@ -138,6 +146,7 @@ jobs:
           tofu output -raw kubeconfig > "${WORK_DIR}/kubeconfig"
 
       - name: Upgrade Talos and Kubernetes to the versions in the repo
+        id: upgrade
         env:
           PLAN_ONLY: ${{ inputs.plan }}
         run: |
@@ -146,7 +155,45 @@ jobs:
                 --tfvars tofu/clusters/prod/talos_cluster.auto.tfvars)
           [ "${PLAN_ONLY}" = "true" ] && args+=(--plan)
           uv run --no-sync --package homelab-bootstrap homelab-bootstrap cluster-upgrade "${args[@]}"
-          echo "Done. Now run tofu-apply so the stored machine configs match what is running."
+
+      # From here on it is tofu-apply.yaml's job: the nodes now run the declared versions, so apply
+      # the config that says so. Skipped when the upgrade failed (no step runs after a failure).
+      - name: Start SSH agent (bpg needs SSH to the PVE node)
+        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
+        with:
+          ssh-private-key: ${{ steps.secrets.outputs.PROXMOX_SSH_PRIVATE_KEY }}
+
+      - name: Trust the PVE host key
+        env:
+          PROXMOX_HOST: ${{ steps.secrets.outputs.PROXMOX_HOST }}
+        run: ssh-keyscan -H "$PROXMOX_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Align the stored machine configs with what is running (tofu ${{ inputs.plan && 'plan' || 'apply' }})
+        id: apply
+        working-directory: tofu/clusters/prod
+        env:
+          TF_VAR_tf_state_passphrase: ${{ steps.secrets.outputs.TF_STATE_PASSPHRASE }}
+          TF_VAR_proxmox_api_token: ${{ steps.secrets.outputs.PROXMOX_API_TOKEN }}
+          PLAN_ONLY: ${{ inputs.plan }}
+        run: |
+          set -o pipefail
+          if [ "${PLAN_ONLY}" = "true" ]; then action=(plan); else action=(apply -auto-approve); fi
+          # Redact every IPv4 address so no node/VIP/subnet IPs land in the CI log.
+          tofu "${action[@]}" -input=false -no-color 2>&1 \
+            | sed -u -E 's#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g'
+
+      - name: Push state to R2
+        id: push
+        # Also after a failed/partial apply: tofu writes state as it goes. Uploads only if R2 still
+        # holds the version we pulled (If-Match), keeps the previous one under state-backups/ and
+        # verifies the upload. Never reached without a pull; nothing to save for a read-only plan.
+        if: always() && steps.state.outcome == 'success' && steps.apply.outcome != 'skipped' && !inputs.plan
+        env:
+          R2_S3_API: ${{ steps.secrets.outputs.R2_S3_API }}
+          R2_BUCKET: ${{ steps.secrets.outputs.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ steps.secrets.outputs.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ steps.secrets.outputs.R2_SECRET_ACCESS_KEY }}
+        run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state push "${WORK_DIR}/state"
 
       - name: Release the HomeLab lock
         if: always() && steps.lock.outcome == 'success'
@@ -158,6 +205,13 @@ jobs:
         run: uv run --no-sync --package homelab-bootstrap homelab-bootstrap state unlock
 
       - name: Remove the credentials and the state copy
+        # The state copy stays when its upload failed: it is then the only copy of what the apply
+        # changed. The talosconfig and kubeconfig never stay.
         if: always()
         run: |
-          if [ -n "${WORK_DIR:-}" ]; then rm -rf "${WORK_DIR}"; fi
+          if [ -n "${WORK_DIR:-}" ]; then
+            rm -f "${WORK_DIR}/talosconfig" "${WORK_DIR}/kubeconfig"
+            if [ "${PUSH_OUTCOME}" != "failure" ]; then rm -rf "${WORK_DIR}"; fi
+          fi
+        env:
+          PUSH_OUTCOME: ${{ steps.push.outcome }}
