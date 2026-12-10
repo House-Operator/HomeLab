@@ -126,9 +126,12 @@ class ConflictRule(Protocol):
     """Resolves the conflict of one generated file in the working tree (it does not commit)."""
 
     @property
-    def path(self) -> str: ...
+    def path(self) -> str:
+        """The repository-relative file this rule resolves."""
+        raise NotImplementedError
 
-    def resolve(self, git: Git) -> None: ...
+    def resolve(self, git: Git) -> None:
+        """Rewrite the file in the working tree so it no longer conflicts."""
 
 
 @dataclass(frozen=True)

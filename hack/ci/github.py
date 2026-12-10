@@ -60,7 +60,8 @@ def repository_name(text: str) -> str:
 
 
 class Transport(Protocol):
-    def request(self, method: str, path: str, payload: object = None) -> object: ...
+    def request(self, method: str, path: str, payload: object = None) -> object:
+        """Send one API request and return the decoded JSON body."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
