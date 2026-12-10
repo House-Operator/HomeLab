@@ -1,3 +1,4 @@
+{{- $detector := include "frigate.detector" . -}}
 apiVersion: v1
 data:
   config.yaml: |
@@ -393,6 +394,18 @@ data:
     detect:
       enabled: true
 
+    # Object detection: ONE detector type (Frigate cannot mix them), chosen by values.yaml `detector`.
+{{- if eq $detector "coral" }}
+    # Google Coral USB Accelerator (passed through Proxmox -> the GPU worker, tofu usb_mappings).
+    # No `model:` block: the image's bundled EdgeTPU model (/edgetpu_model.tflite, SSDLite
+    # MobileNet v2, 320x320) and its labelmap are the defaults.
+    detectors:
+      coral:
+        type: edgetpu
+        device: usb
+{{- else }}
+    # TensorRT/ONNX on the RTX 4000: the model file comes from values.yaml `models` (downloaded by
+    # the init container); keep `model.path` equal to the one active entry there.
     detectors:
       nvidia0:
         type: onnx
@@ -407,6 +420,7 @@ data:
       input_pixel_format: rgb
       input_dtype: float
       labelmap_path: /labelmap/coco-80.txt
+{{- end }}
 
     face_recognition:
       enabled: true
