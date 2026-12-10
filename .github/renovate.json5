@@ -248,6 +248,9 @@
       matchPackageNames: ["kubernetes/kubernetes"],
       allowedVersions: "<1.38.0",
       addLabels: ["cluster-upgrade"],
+      // Kubernetes may only move ONE minor per upgrade (the upgrade tool refuses to skip one): with
+      // several minors available Renovate proposes the next one now and the following ones after it.
+      separateMultipleMinor: true,
     },
     {
       matchPackageNames: ["kubernetes/kubernetes"],
