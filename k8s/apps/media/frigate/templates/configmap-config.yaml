@@ -538,24 +538,25 @@ data:
       track:
         - license_plate
 
-    # Retention is bounded by the frigate-media volume (pvc-media.yaml, 250Gi), not by these days:
-    # the ten cameras record ~6-10 GB/hour at full quality, so every category is kept 2 days. If
-    # the volume fills first, Frigate deletes the oldest footage first. Raise the days only
-    # together with the volume.
+    # Retention is bounded by the frigate-media volume (pvc-media.yaml, 2Ti on the HDD pool): the ten
+    # cameras record ~6-10 GB/hour at full quality, so 7 days of motion footage is ~1.1 TB. If the
+    # volume fills first, Frigate deletes the oldest footage first. Raise the days only together
+    # with the volume (and the zfs quota on hdd/k8s/prod). Continuous (non-motion) recording would
+    # add ~0.5 TB for the same 7 days.
     record:
       alerts:
         retain:
-          days: 2
+          days: 7
           mode: motion
       continuous:
         days: 0
       detections:
         retain:
-          days: 2
+          days: 7
           mode: active_objects
       enabled: true
       motion:
-        days: 2
+        days: 7
 
     semantic_search:
       enabled: false
