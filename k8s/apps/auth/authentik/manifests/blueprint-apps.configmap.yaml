@@ -24,6 +24,8 @@ data:
           invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
           signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
           client_id: kubernetes
+          # 2026.11 default is NO grant type at all (every authorize request fails with invalid_request).
+          grant_types: [authorization_code, refresh_token]
           # kubelogin is a public client (authorization code + PKCE): there is no secret to leak into ~/.kube/config.
           client_type: public
           redirect_uris:
@@ -58,6 +60,8 @@ data:
           invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
           signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
           client_id: argocd
+          # 2026.11 default is NO grant type at all (every authorize request fails with invalid_request).
+          grant_types: [authorization_code, refresh_token]
           client_type: confidential
           client_secret: !Env ARGOCD_CLIENT_SECRET
           redirect_uris:
@@ -91,6 +95,8 @@ data:
           invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
           signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
           client_id: vault
+          # 2026.11 default is NO grant type at all (every authorize request fails with invalid_request).
+          grant_types: [authorization_code, refresh_token]
           client_type: confidential
           client_secret: !Env VAULT_CLIENT_SECRET
           redirect_uris:
@@ -124,6 +130,8 @@ data:
           invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
           signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
           client_id: grafana
+          # 2026.11 default is NO grant type at all (every authorize request fails with invalid_request).
+          grant_types: [authorization_code, refresh_token]
           client_type: confidential
           client_secret: !Env GRAFANA_CLIENT_SECRET
           redirect_uris:
