@@ -1,5 +1,5 @@
 # Grafana — public via Cloudflare (grafana.ogizhelev.com) + LAN via Pi-hole
-# (grafana.lan). Auth is Dex SSO (dex.ogizhelev.com). Grafana has a single
+# (grafana.lan). Auth is authentik SSO (auth.ogizhelev.com). Grafana has a single
 # root_url (= the public host), so browser SSO + sessions work on the public
 # host; grafana.lan stays reachable on the LAN but login canonicalizes to public.
 apiVersion: gateway.networking.k8s.io/v1

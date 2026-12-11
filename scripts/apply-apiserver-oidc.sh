@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# Configure kube-apiserver OIDC (Dex) via Talos machine config.
+# Configure kube-apiserver OIDC (authentik) via Talos machine config.
 # Talos 1.14 does NOT accept oidc-* as kube-apiserver extraArgs — it requires
-# the structured KubeAuthenticationConfig document. Dex is public at
-# https://dex.ogizhelev.com/dex (Cloudflare, publicly-valid cert), so the
+# the structured KubeAuthenticationConfig document. authentik is public at
+# https://auth.ogizhelev.com (Cloudflare, publicly-valid cert), so the
 # apiserver trusts the issuer via system roots — no certificateAuthority needed.
+#
+# CUTOVER ORDER: run this LAST, after logging in to Argo CD / Grafana / Vault through authentik and after
+# checking the issuer string below against `curl .../.well-known/openid-configuration` ("issuer" must be
+# identical, trailing slash included). The admin client-certificate kubeconfig does not depend on OIDC and
+# keeps working whatever happens here. Do not run while a workflow is applying.
 #
 # Requires: talosctl configured (~/.talos/config), kubectl to the cluster.
 set -euo pipefail
 
 CP_NODE_IP="${CP_NODE_IP:-10.10.4.11}"
-ISSUER="${ISSUER:-https://dex.ogizhelev.com/dex}"
+ISSUER="${ISSUER:-https://auth.ogizhelev.com/application/o/kubernetes/}"
 CLIENT_ID="${CLIENT_ID:-kubernetes}"
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "$WORKDIR"' EXIT

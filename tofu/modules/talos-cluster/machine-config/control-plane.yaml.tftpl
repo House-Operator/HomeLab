@@ -49,9 +49,9 @@ extraArgs:
   bind-address: 0.0.0.0
 %{ if oidc_issuer != "" ~}
 ---
-# OIDC via Dex (Talos 1.14 structured auth). Rendered whenever an issuer is configured;
+# OIDC via authentik (Talos 1.14 structured auth). Rendered whenever an issuer is configured;
 # certificateAuthority is added only when oidc_ca_pem is set (a private CA). A publicly
-# trusted issuer (Dex via Cloudflare) needs none. groups claim carries House-Operator:<team-slug>.
+# trusted issuer (authentik via Cloudflare) needs none. groups claim carries House-Operator:<team-slug>.
 apiVersion: v1alpha1
 kind: KubeAuthenticationConfig
 configuration:

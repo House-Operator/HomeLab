@@ -6,7 +6,7 @@ module "talos" {
   proxmox           = var.proxmox
   proxmox_api_token = var.proxmox_api_token
 
-  # Dex (OIDC issuer) is public via Cloudflare with a publicly-valid cert, so
+  # authentik (OIDC issuer) is public via Cloudflare with a publicly-valid cert, so
   # the apiserver trusts it via system roots — no CA pem needed.
   oidc_ca_pem = ""
 }

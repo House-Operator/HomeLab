@@ -25,31 +25,28 @@ configs:
     # Argo CD build the OIDC redirect_uri from the request host, so browser SSO
     # works on BOTH argocd.ogizhelev.com and argocd.lan (state/session cookies
     # are host-scoped, so each host must own its own callback). Both callbacks
-    # are registered on the Dex argocd client.
+    # are registered on the authentik argocd client (k8s/apps/auth/authentik blueprint).
     url: https://argocd.ogizhelev.com
     additionalUrls: |
       - https://argocd.lan
-    # Disable the built-in local admin account — Argo CD is public, so Dex SSO
-    # (GitHub, House-Operator:admins → role:admin) is the only login. Re-enable
-    # via git if SSO is ever unavailable (break-glass).
+    # Disable the built-in local admin account — Argo CD is public, so SSO
+    # (GitHub via authentik, House-Operator:admins → role:admin) is the only login.
+    # Break-glass if SSO is down: `argocd login --core` with the admin kubeconfig
+    # (docs/auth-audit.md) — no password hash is kept in this public repo.
     admin.enabled: "false"
-    # SSO via the cluster's central Dex (GitHub connector). Argo CD's bundled
-    # Dex stays disabled; it talks to https://dex.ogizhelev.com/dex directly. The
-    # client secret is read from the argocd-oidc-dex Secret (labelled part-of
-    # argocd). Dex is public (Cloudflare) with a valid cert — no rootCA needed.
+    # SSO via the cluster's authentik (OIDC, per-application issuer; note the trailing slash). Argo CD's bundled
+    # Dex stays disabled. The client secret is read from the argocd-oidc-authentik Secret (labelled part-of
+    # argocd). authentik is public (Cloudflare) with a valid cert — no rootCA needed. The `groups` claim comes
+    # with the `profile` scope (authentik maps groups into it), so there is no separate groups scope.
     oidc.config: |
-      name: Dex
-      issuer: https://dex.ogizhelev.com/dex
+      name: authentik
+      issuer: https://auth.ogizhelev.com/application/o/argocd/
       clientID: argocd
-      clientSecret: $argocd-oidc-dex:clientSecret
+      clientSecret: $argocd-oidc-authentik:clientSecret
       requestedScopes:
         - openid
         - profile
         - email
-        - groups
-      requestedIDTokenClaims:
-        groups:
-          essential: true
     # ArgoCD excludes both Endpoints and EndpointSlice by default to avoid
     # noise from Kubernetes-managed resources. Keep Endpoints excluded (the
     # controller auto-creates them for every Service with a selector) but
@@ -61,7 +58,7 @@ configs:
         - Endpoints
         clusters:
         - "*"
-  # SSO authorization: GitHub teams (surfaced by Dex as the group "<org>:<team-slug>") map to
+  # SSO authorization: GitHub teams (surfaced by authentik as the group "<org>:<team-slug>") map to
   # Argo CD roles. Teams not listed authenticate but receive no permissions. The mapping is
   # GENERATED from access/access.yaml (one source for k8s, Argo CD, Vault, Grafana).
   rbac:
@@ -76,8 +73,6 @@ configs:
   crds:
     keep: true
   secret:
-    argocdServerAdminPassword: "$2b$10$iLag8.jGLraLpc9LAQRXqu91dn0ug6QYecL8uFgUzDKdxx5XB451i"
-    argocdServerAdminPasswordMtime: "2026-12-03T00:00:00Z"
     # GitHub push webhook (https://argocd.ogizhelev.com/api/webhook): a merge to
     # main refreshes the tracking Applications at once (they auto-sync) instead
     # of waiting for the ~3 min poll. Only a REFERENCE lives here — the HMAC
@@ -182,7 +177,7 @@ extraObjects:
                 scheme: https
                 statusCode: 301
 
-# Minimal footprint — no SSO / notifications for a homelab.
+# Minimal footprint. Argo CD's BUNDLED Dex stays off: SSO is OIDC against authentik (see `configs.cm.oidc.config`).
 dex:
   enabled: false
 notifications:

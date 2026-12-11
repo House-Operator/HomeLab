@@ -25,10 +25,11 @@ cluster = {
   pod_cidr     = "10.244.0.0/16"
   service_cidr = "10.96.0.0/12"
 
-  # Kubernetes OIDC via Dex (public at https://dex.ogizhelev.com/dex, served
-  # through Cloudflare with a publicly-valid cert → trusted via system roots,
-  # no CA pem). Rendered into the control-plane KubeAuthenticationConfig so the
-  # generated config matches the live apiserver.
-  oidc_issuer    = "https://dex.ogizhelev.com/dex"
+  # Kubernetes OIDC via authentik (public at https://auth.ogizhelev.com, served through Cloudflare with a
+  # publicly-valid cert -> trusted via system roots, no CA pem). The issuer is authentik's PER-APPLICATION one and
+  # must match the token's `iss` EXACTLY, trailing slash included. Rendered into the control-plane
+  # KubeAuthenticationConfig so the generated config matches the live apiserver (change it together with
+  # scripts/apply-apiserver-oidc.sh; tofu-apply is manual, so merging this alone changes nothing).
+  oidc_issuer    = "https://auth.ogizhelev.com/application/o/kubernetes/"
   oidc_client_id = "kubernetes"
 }
