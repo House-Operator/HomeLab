@@ -8,7 +8,7 @@ from k3d_ci.config import ValidateTimings
 from k3d_ci.errors import ClusterError
 from k3d_ci.report import render_summary
 from k3d_ci.repository import HomelabRepository
-from k3d_ci.smoke import SmokeCheck, SmokeResult
+from k3d_ci.smoke import DEFAULT_SMOKE_CHECKS, SmokeCheck, SmokeResult
 from k3d_ci.validate import ValidationReport, Validator
 from k3d_ci.yamlio import YamlMapping
 
@@ -129,3 +129,34 @@ def test_summary_renders_the_verdict_snapshot() -> None:
         "| `frigate` | Synced | Degraded | — | — |",
         "| `argocd` | `/healthz` | ✅ 200 |",
     ]
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+# smoke check name -> (local chart directory, Service template that must define it)
+LOCAL_CHART_SMOKE = {
+    "home-assistant": ("k8s/apps/home/home-assistant", "templates/service.yaml"),
+    "code-server": ("k8s/apps/home/home-assistant", "templates/service.yaml"),
+    "esphome": ("k8s/apps/home/esphome", "templates/service.yaml"),
+    "mqtt-explorer": ("k8s/apps/home/mqtt-explorer", "templates/service.yaml"),
+    "oauth2-proxy": ("k8s/apps/auth/oauth2-proxy", "templates/service.yaml"),
+}
+
+
+def test_smoke_check_names_are_unique() -> None:
+    names = [check.name for check in DEFAULT_SMOKE_CHECKS]
+    assert len(names) == len(set(names))
+
+
+def test_every_haos_service_has_a_smoke_check() -> None:
+    # the haos tools and the oauth2-proxy front door in front of them
+    covered = {c.name for c in DEFAULT_SMOKE_CHECKS if c.namespace in ("haos", "oauth2-proxy")}
+    assert covered == set(LOCAL_CHART_SMOKE)
+
+
+def test_haos_smoke_checks_match_the_chart_services() -> None:
+    by_name = {check.name: check for check in DEFAULT_SMOKE_CHECKS}
+    for name, (chart, template) in LOCAL_CHART_SMOKE.items():
+        check = by_name[name]
+        service = (REPO_ROOT / chart / template).read_text()
+        assert f"name: {check.service}\n" in service, f"{name}: Service {check.service} missing"
+        assert f"port: {check.port}\n" in service, f"{name}: port {check.port} missing"
