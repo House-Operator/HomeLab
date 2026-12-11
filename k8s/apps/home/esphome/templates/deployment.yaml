@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: esphome
+  namespace: haos
+  labels:
+    app: esphome
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: esphome
+  template:
+    metadata:
+      labels:
+        app: esphome
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: esphome
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          # Root with the default capability set: the image runs as root, and the dashboard's
+          # reachability check pings devices (raw ICMP needs NET_RAW, part of the runtime default).
+          securityContext:
+            allowPrivilegeEscalation: false
+          env:
+            # No mDNS in the pod network: the dashboard shows device status by pinging their address.
+            - name: ESPHOME_DASHBOARD_USE_PING
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 6052
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: cache
+              mountPath: /cache
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: esphome-config
+        - name: cache
+          persistentVolumeClaim:
+            claimName: esphome-cache

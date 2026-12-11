@@ -1,0 +1,7 @@
+apiVersion: v2
+name: esphome
+description: >-
+  ESPHome Device Builder (dashboard) for the HomeLab cluster, namespace `haos`: deployment, config +
+  build-cache PVCs, service and a LAN HTTPRoute. Replaces the Home Assistant ESPHome add-on.
+type: application
+version: 0.1.0

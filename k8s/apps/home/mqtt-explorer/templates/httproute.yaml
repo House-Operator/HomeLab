@@ -1,0 +1,21 @@
+# LAN-only via Pi-hole DNS (external-dns -> shared Gateway); the broker credentials are typed in the UI.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mqtt-explorer
+  namespace: haos
+spec:
+  parentRefs:
+    - name: shared
+      namespace: gateway
+      sectionName: lan
+  hostnames:
+    - {{ .Values.lan.host }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: mqtt-explorer
+          port: 4000
