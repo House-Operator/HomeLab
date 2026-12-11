@@ -9,18 +9,26 @@ backed up with restic. Git owns the infrastructure around it.
 
 ## State of the rollout
 
-`replicas: 0` and `database.enabled: false` until the steps below are done. Nothing here touches the
-running HAOS instance (VM 106 on `pve`).
+The recorder database is declared (`database.enabled: true`, import on). Nothing here touches the running
+HAOS instance (VM 106 on `pve`).
 
-## Enabling the database (import from the old Postgres LXC)
+## The database (CloudNativePG, imported from the old Postgres LXC)
 
-1. `scripts/seal-haos-secrets.sh` (asks for the password of role `haos` on LXC `postgre`, generates the
-   code-server password, writes two SealedSecrets into `templates/`). Commit them.
-2. Set `database.enabled: true`, `database.import.enabled: true` (and `codeServer.enabled: true`).
-3. CloudNativePG creates `home-assistant-db`, imports `homeassistant_db` once (pg_dump | pg_restore), and
-   publishes the secret `home-assistant-db-app` (key `uri`). Check `kubectl -n haos get cluster`.
-   The import only runs when the Cluster is **created**: to re-import (e.g. right before the cutover),
-   delete the Cluster and its PVCs (the app is `Prune=false`), Argo recreates and re-imports.
+All credentials are SealedSecrets, nothing is generated at runtime:
+
+| Secret | Keys | Used by |
+|---|---|---|
+| `home-assistant-db-app` | `username`, `password` (basic-auth) | CNPG owner role of the new database; Home Assistant's `HA_DB_URL` |
+| `home-assistant-db-import` | `username`, `password` | CNPG, **once**, to read `homeassistant_db` from the LXC (`10.10.4.3`) |
+| `home-assistant-code-server` | `PASSWORD` | code-server sidecar (only when `codeServer.enabled`) |
+
+1. `scripts/seal-haos-secrets.sh` (asks for the password of role `haos` on the LXC, generates the other two,
+   writes `templates/{db-app,db-import,code-server}.sealedsecret.yaml`). Commit them **before** merging.
+2. CloudNativePG creates `home-assistant-db`, imports `homeassistant_db` once (pg_dump | pg_restore) and
+   serves it at `home-assistant-db-rw:5432`. Check `kubectl -n haos get cluster`.
+   The import only runs when the Cluster is **created**: to re-import (right before the cutover), delete the
+   Cluster and its PVCs (the app is `Prune=false`), Argo recreates and re-imports.
+3. Home Assistant gets `HA_DB_URL`; the migrated `configuration.yaml` uses `recorder: {db_url: !env_var HA_DB_URL}`.
 
 ## Cutover (manual, in a quiet window)
 

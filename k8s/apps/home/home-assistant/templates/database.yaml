@@ -21,6 +21,8 @@ spec:
     initdb:
       database: {{ $db.database }}
       owner: {{ $db.owner }}
+      secret:
+        name: {{ $db.appSecretName }}
       {{- if $db.import.enabled }}
       import:
         type: microservice

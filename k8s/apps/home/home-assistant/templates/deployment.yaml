@@ -35,11 +35,20 @@ spec:
             - name: TZ
               value: {{ .Values.timezone | quote }}
             {{- if .Values.database.enabled }}
-            - name: HA_DB_URL
+            # Recorder URL assembled from the sealed app secret; $(VAR) is expanded by Kubernetes from
+            # the entries above it. The password is hex (no URL-encoding needed).
+            - name: HA_DB_USER
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.database.name }}-app
-                  key: uri
+                  name: {{ .Values.database.appSecretName }}
+                  key: username
+            - name: HA_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.appSecretName }}
+                  key: password
+            - name: HA_DB_URL
+              value: "postgresql://$(HA_DB_USER):$(HA_DB_PASSWORD)@{{ .Values.database.name }}-rw:5432/{{ .Values.database.database }}?client_encoding=utf8"
             {{- end }}
           ports:
             - name: http

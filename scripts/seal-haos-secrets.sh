@@ -2,6 +2,9 @@
 #
 # Seal the secrets of the Home Assistant unit (namespace `haos`) into
 # k8s/apps/home/home-assistant/templates/:
+#   db-app.sealedsecret.yaml         home-assistant-db-app      basic-auth (username + generated password) of
+#                                    the application role of the new CloudNativePG database; also the
+#                                    source of HA's recorder URL (nothing is generated at runtime)
 #   db-import.sealedsecret.yaml      home-assistant-db-import   username + password of the role that
 #                                    CloudNativePG uses ONCE to import the recorder database from
 #                                    the old Postgres LXC (asked for interactively, hidden)
@@ -41,11 +44,20 @@ fi
 echo "==> Home Assistant secrets"
 echo "    namespace : $NS"
 echo "    seal with : $TARGET_DESC"
-echo "    output    : ${OUT_DIR#"$REPO_ROOT"/}/{db-import,code-server}.sealedsecret.yaml"
+echo "    output    : ${OUT_DIR#"$REPO_ROOT"/}/{db-app,db-import,code-server}.sealedsecret.yaml"
 echo
 read -rsp "Password of Postgres role '$DB_USER' on the old LXC (database homeassistant_db): " DB_PW
 echo
 [ -n "$DB_PW" ] || { echo "ERROR: empty password" >&2; exit 1; }
+
+# 0) application role of the new database (generated; basic-auth type as CNPG expects).
+NS="$NS" DB_USER="$DB_USER" python3 -I -c '
+import json, os, secrets
+print(json.dumps({"apiVersion": "v1", "kind": "Secret",
+                  "metadata": {"name": "home-assistant-db-app", "namespace": os.environ["NS"]},
+                  "type": "kubernetes.io/basic-auth",
+                  "stringData": {"username": os.environ["DB_USER"], "password": secrets.token_hex(24)}}))
+' | kubeseal "${SEAL_TARGET[@]}" --scope strict --format yaml > "$OUT_DIR/db-app.sealedsecret.yaml.tmp"
 
 # 1) DB import credentials (password arrives on stdin, never argv/env).
 printf '%s' "$DB_PW" | NS="$NS" DB_USER="$DB_USER" python3 -I -c '
@@ -67,12 +79,13 @@ print(json.dumps({"apiVersion": "v1", "kind": "Secret",
                   "stringData": {"PASSWORD": secrets.token_urlsafe(24)}}))
 ' | kubeseal "${SEAL_TARGET[@]}" --scope strict --format yaml > "$OUT_DIR/code-server.sealedsecret.yaml.tmp"
 
+mv -f "$OUT_DIR/db-app.sealedsecret.yaml.tmp" "$OUT_DIR/db-app.sealedsecret.yaml"
 mv -f "$OUT_DIR/db-import.sealedsecret.yaml.tmp" "$OUT_DIR/db-import.sealedsecret.yaml"
 mv -f "$OUT_DIR/code-server.sealedsecret.yaml.tmp" "$OUT_DIR/code-server.sealedsecret.yaml"
 
 echo
 echo "==> Done. Review and hand back for commit:"
 echo "    git -C \"$REPO_ROOT\" status --short -- k8s/apps/home/home-assistant/"
-echo "Then enable in values.yaml: database.enabled + database.import.enabled (+ codeServer.enabled)."
+echo "The database is already enabled in values.yaml (codeServer.enabled is a separate switch)."
 echo "Read the code-server password ONCE after it is deployed:"
 echo "    kubectl --kubeconfig \"$KUBECONFIG_FILE\" -n $NS get secret home-assistant-code-server -o jsonpath='{.data.PASSWORD}' | base64 -d; echo"
