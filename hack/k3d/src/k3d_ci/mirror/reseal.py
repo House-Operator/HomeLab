@@ -47,6 +47,8 @@ DEX_CONFIG_STUB = SecretStr(
     "  http: 0.0.0.0:5556\n"
     "enablePasswordDB: true\n"
 )
+# oauth2-proxy refuses to start with a cookie secret that is not 16/24/32 bytes (the generic stub is 25).
+OAUTH2_PROXY_COOKIE_STUB = SecretStr("ci-mock-cookie-secret-32-bytes!")
 
 
 class Sealer(Protocol):
@@ -73,7 +75,10 @@ class FakeValues(BaseModel):
     # Per-secret overrides, keyed "<namespace>/<name>/<key>": for generic key names
     # (`config.yaml`) whose stub depends on which secret they belong to.
     by_secret: dict[str, SecretStr] = Field(
-        default_factory=lambda: {"dex/dex-config/config.yaml": DEX_CONFIG_STUB}
+        default_factory=lambda: {
+            "dex/dex-config/config.yaml": DEX_CONFIG_STUB,
+            "oauth2-proxy/oauth2-proxy-secrets/cookie-secret": OAUTH2_PROXY_COOKIE_STUB,
+        }
     )
     by_suffix: tuple[tuple[str, SecretStr], ...] = (
         (".json", EMPTY_OBJECT),

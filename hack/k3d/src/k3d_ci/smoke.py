@@ -43,6 +43,7 @@ DEFAULT_SMOKE_CHECKS = (
     SmokeCheck("grafana", "monitoring", "kube-prometheus-stack-grafana", 80, "/api/health"),
     SmokeCheck("vault", "vault", "vault", 8200, "/v1/sys/health"),
     SmokeCheck("dex", "dex", "dex", 5556, "/dex/healthz"),
+    SmokeCheck("oauth2-proxy", "oauth2-proxy", "oauth2-proxy", 4180, "/ping"),
 )
 
 

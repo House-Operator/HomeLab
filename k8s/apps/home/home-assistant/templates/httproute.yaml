@@ -1,5 +1,7 @@
-# LAN-only (Pi-hole DNS via external-dns -> shared Gateway). The public apex route moves here at the
-# cutover (replacing k8s/infra/network/temp-network/manifests/homeassistant.yaml).
+# LAN-only (Pi-hole DNS via external-dns -> shared Gateway). Home Assistant itself is served on plain HTTP
+# (companion app, kiosks) and also on the HTTPS listener. The tools next to it (/code, /esphome, /mqtt) are
+# routed by k8s/apps/auth/oauth2-proxy behind Dex SSO; those prefixes are more specific and win on this host.
+# The public apex route moves here at the cutover (replacing k8s/infra/network/temp-network/manifests/homeassistant.yaml).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -10,38 +12,12 @@ spec:
     - name: shared
       namespace: gateway
       sectionName: lan
+    - name: shared
+      namespace: gateway
+      sectionName: {{ .Values.lan.tlsSection }}
   hostnames:
     - {{ .Values.lan.host }}
   rules:
-{{- if .Values.codeServer.enabled }}
-    # code-server lives under {{ .Values.lan.host }}/code (no extra DNS name). Bare /code -> /code/ so
-    # its relative redirects resolve; /code/... is forwarded with the prefix stripped (code-server serves
-    # at the root and uses relative URLs, the documented sub-path proxy setup).
-    - matches:
-        - path:
-            type: Exact
-            value: /code
-      filters:
-        - type: RequestRedirect
-          requestRedirect:
-            path:
-              type: ReplaceFullPath
-              replaceFullPath: /code/
-            statusCode: 302
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /code/
-      filters:
-        - type: URLRewrite
-          urlRewrite:
-            path:
-              type: ReplacePrefixMatch
-              replacePrefixMatch: /
-      backendRefs:
-        - name: home-assistant-code
-          port: 8443
-{{- end }}
     - matches:
         - path:
             type: PathPrefix

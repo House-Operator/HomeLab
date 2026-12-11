@@ -178,6 +178,13 @@ jobs:
         # k8s RBAC, Argo CD, Vault and Grafana mappings are GENERATED from access/access.yaml;
         # fails when one was hand-edited or access.yaml changed without re-running the generator.
         run: python3 -I hack/lint/access.py --check
+      - name: No unsealed placeholders
+        # A SealedSecret that still carries the SEALED-PLACEHOLDER marker was never sealed for the cluster
+        # (see scripts/dex-config-edit.sh); merging it would deploy a broken Secret.
+        run: |
+          if grep -rn "SEALED-PLACEHOLDER" k8s --include='*.yaml' --include='*.yml' | grep -v ':[[:space:]]*#'; then
+            echo "::error::unsealed placeholder SealedSecret(s) above - run the sealing script and commit its output"; exit 1
+          fi
 
   python:
     # The k3d-validate tooling (hack/k3d/src/k3d_ci) runs inside a required check — gate it here.

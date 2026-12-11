@@ -33,3 +33,8 @@ systems:
   grafana:
     admins: Admin
     viewonly: Viewer
+  # Teams allowed through the oauth2-proxy front door in front of the write-capable tools at
+  # hass.lan/code (code-server), /esphome and /mqtt (MQTT Explorer). ViewOnly is deliberately absent:
+  # none of these tools has a read-only mode.
+  hass-tools:
+    - admins

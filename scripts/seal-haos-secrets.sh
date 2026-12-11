@@ -8,10 +8,9 @@
 #   db-import.sealedsecret.yaml      (only with HAOS_IMPORT=1) home-assistant-db-import: username + password of the role that
 #                                    CloudNativePG uses ONCE to import the recorder database from
 #                                    the old Postgres LXC (asked for interactively, hidden)
-#   code-server.sealedsecret.yaml    home-assistant-code-server PASSWORD for code-server (generated)
 #
-# The DB password is read from the terminal (no echo) and the code-server password is generated
-# in-process; both go to kubeseal over stdin/pipes — NOTHING is written to disk or passed on argv
+# The DB password is generated in-process (the import password is read from the terminal, no echo);
+# both go to kubeseal over stdin/pipes — NOTHING is written to disk or passed on argv
 # in plaintext. Only the two SealedSecret files are written; this does NOT commit.
 #
 # Sealing target: the cluster controller via $KUBECONFIG_HOMELAB (default ~/.kube/homelab-prod.yaml),
@@ -46,7 +45,7 @@ fi
 echo "==> Home Assistant secrets"
 echo "    namespace : $NS"
 echo "    seal with : $TARGET_DESC"
-echo "    output    : ${OUT_DIR#"$REPO_ROOT"/}/{db-app,code-server}.sealedsecret.yaml${HAOS_IMPORT:+ + db-import}"
+echo "    output    : ${OUT_DIR#"$REPO_ROOT"/}/db-app.sealedsecret.yaml${HAOS_IMPORT:+ + db-import}"
 echo
 
 # 0) application role of the new database (generated; basic-auth type as CNPG expects).
@@ -73,22 +72,12 @@ print(json.dumps({"apiVersion": "v1", "kind": "Secret",
   unset DB_PW
 fi
 
-# 2) code-server password (generated).
-NS="$NS" python3 -I -c '
-import json, os, secrets
-print(json.dumps({"apiVersion": "v1", "kind": "Secret",
-                  "metadata": {"name": "home-assistant-code-server", "namespace": os.environ["NS"]},
-                  "type": "Opaque",
-                  "stringData": {"PASSWORD": secrets.token_urlsafe(24)}}))
-' | kubeseal "${SEAL_TARGET[@]}" --scope strict --format yaml > "$OUT_DIR/code-server.sealedsecret.yaml.tmp"
 
 mv -f "$OUT_DIR/db-app.sealedsecret.yaml.tmp" "$OUT_DIR/db-app.sealedsecret.yaml"
 [ "${HAOS_IMPORT:-}" = "1" ] && mv -f "$OUT_DIR/db-import.sealedsecret.yaml.tmp" "$OUT_DIR/db-import.sealedsecret.yaml"
-mv -f "$OUT_DIR/code-server.sealedsecret.yaml.tmp" "$OUT_DIR/code-server.sealedsecret.yaml"
 
 echo
 echo "==> Done. Review and hand back for commit:"
 echo "    git -C \"$REPO_ROOT\" status --short -- k8s/apps/home/home-assistant/"
 echo "The database is enabled in values.yaml and starts FRESH (database.import.enabled: false)."
-echo "Read the code-server password ONCE after it is deployed:"
-echo "    kubectl --kubeconfig \"$KUBECONFIG_FILE\" -n $NS get secret home-assistant-code-server -o jsonpath='{.data.PASSWORD}' | base64 -d; echo"
+echo "code-server has no password: log in through Dex at https://hass.lan/code/ (see k8s/apps/auth/oauth2-proxy/README.md)."
