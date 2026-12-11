@@ -35,8 +35,8 @@ Everything is one typed Python package, `k3d_ci` (`hack/k3d/src/`), run with
    (replaces `curl … install.sh | bash`).
 3. **`k3d-ci bootstrap`** — creates the cluster and installs the pieces ArgoCD expects
    to pre-exist on this runner:
-   - an `nvme` StorageClass aliased to `local-path` (so every `storageClassName:
-     nvme` PVC binds unchanged),
+   - `nvme` (default) and `hdd` StorageClasses aliased to `local-path` (so every
+     `storageClassName: nvme` or `hdd` PVC binds unchanged),
    - **nginx-gateway-fabric** as the Gateway API controller (substitute for
      Cilium's gateway; Cilium itself is skipped — see below),
    - the **sealed-secrets** controller (chart version read from the repo's

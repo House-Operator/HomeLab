@@ -2,7 +2,8 @@
 
 1. create the k3d cluster (hack/k3d/k3d.yaml)
 2. install what Argo CD expects to pre-exist on this runner:
-   - the `nvme` StorageClass aliased to local-path, so every `nvme` PVC binds unchanged
+   - the `nvme` (default) and `hdd` StorageClasses aliased to local-path, so every PVC of either
+     class binds unchanged
    - the repo's Gateway API CRDs + nginx-gateway-fabric (substitute for Cilium's gateway)
    - the sealed-secrets controller (same chart, version and name as the repo app, which then
      adopts it) and its public certificate
@@ -59,6 +60,11 @@ NVME_STORAGE_CLASS = {
     "provisioner": "rancher.io/local-path",
     "volumeBindingMode": "WaitForFirstConsumer",
     "reclaimPolicy": "Delete",
+}
+# The HDD-pool class (opt-in, not the default); on the runner it is the same local-path volume.
+HDD_STORAGE_CLASS = {
+    **NVME_STORAGE_CLASS,
+    "metadata": {"name": "hdd"},
 }
 K3S_STORAGE_CLASS = "local-path"
 KYVERNO_POLICY_CRD = "mutatingpolicies.policies.kyverno.io"
@@ -125,8 +131,9 @@ class Bootstrapper:
             self._k3d.create_cluster(self._cluster)
 
     def _install_storage_class(self, api: KubeApi) -> None:
-        with section("nvme StorageClass -> local-path (default)"):
+        with section("nvme (default) and hdd StorageClasses -> local-path"):
             self._kubectl.apply_manifest(json.dumps(NVME_STORAGE_CLASS))
+            self._kubectl.apply_manifest(json.dumps(HDD_STORAGE_CLASS))
             # k3s's bundled local-path class must not also claim to be the default.
             self._prefer(
                 lambda: api.storage_class_exists(K3S_STORAGE_CLASS),
