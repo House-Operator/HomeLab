@@ -1,0 +1,24 @@
+# CloudNativePG operator — chart cloudnative-pg 0.29.2 (operator 1.30.2).
+# Manages the PostgreSQL `Cluster` resources of the apps (first user: the Home Assistant recorder in
+# namespace `haos`). The database images themselves are set per Cluster, in the owning unit's values.yaml.
+replicaCount: 1
+
+image:
+  repository: ghcr.io/cloudnative-pg/cloudnative-pg
+  # renovate: depName=ghcr.io/cloudnative-pg/cloudnative-pg
+  tag: "1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913"
+
+# CRDs come with the chart (Cluster, Backup, ScheduledBackup, Pooler, Database, …).
+crds:
+  create: true
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
+
+# PodMonitor + dashboard are a follow-up (needs the Grafana sidecar namespace list).
+monitoring:
+  podMonitorEnabled: false
