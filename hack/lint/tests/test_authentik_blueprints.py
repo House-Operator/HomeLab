@@ -198,6 +198,20 @@ def test_every_oidc_provider_allows_the_authorization_code_flow() -> None:
         assert "authorization_code" in attrs.get("grant_types", []), attrs["client_id"]
 
 
+def test_our_brand_is_the_default_so_the_homelab_sign_in_flow_is_used() -> None:
+    """A brand only applies to hosts matching its domain or when it is the default; `authentik-default`
+    matches no host, so without default=true authentik shows the stock login (no GitHub, no passkeys)."""
+    brands = [
+        e
+        for _, d in blueprints().values()
+        for e in d["entries"]
+        if e["model"] == "authentik_brands.brand"
+    ]
+    assert len(brands) == 1
+    assert brands[0]["attrs"]["default"] is True
+    assert "flow_authentication" in brands[0]["attrs"]
+
+
 def test_oidc_clients_match_their_consumers() -> None:
     """Client ids and issuers in the consumers' configs are the ones the blueprint defines."""
     clients = {
