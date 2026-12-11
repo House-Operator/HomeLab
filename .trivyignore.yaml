@@ -18,7 +18,7 @@ misconfigurations:
     paths:
       - k8s/apps/auth/rbac/manifests/clusterrolebindings.yaml
     statement: >-
-      Intentional: maps the House-Operator:admins GitHub team (via Dex) to
+      Intentional: maps the House-Operator:admins GitHub team (via authentik) to
       cluster-admin. This binding IS the cluster's admin access model.
 
   - id: AVD-KSV-0012

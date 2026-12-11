@@ -180,7 +180,7 @@ jobs:
         run: python3 -I hack/lint/access.py --check
       - name: No unsealed placeholders
         # A SealedSecret that still carries the SEALED-PLACEHOLDER marker was never sealed for the cluster
-        # (see scripts/dex-config-edit.sh); merging it would deploy a broken Secret.
+        # (see scripts/authentik-secrets.py); merging it would deploy a broken Secret.
         run: |
           if grep -rn "SEALED-PLACEHOLDER" k8s --include='*.yaml' --include='*.yml' | grep -v ':[[:space:]]*#'; then
             echo "::error::unsealed placeholder SealedSecret(s) above - run the sealing script and commit its output"; exit 1
