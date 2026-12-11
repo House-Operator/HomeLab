@@ -21,10 +21,9 @@ nothing is generated at runtime:
 | Secret | Keys | Used by |
 |---|---|---|
 | `home-assistant-db-app` | `username`, `password` (basic-auth) | CNPG owner role of the database; Home Assistant's `HA_DB_URL` |
-| `home-assistant-code-server` | `PASSWORD` | code-server sidecar (only when `codeServer.enabled`) |
 
-1. `scripts/seal-haos-secrets.sh` generates and seals both (nothing on disk/argv in plaintext); commit the two
-   files it writes into `templates/` **before** merging a change that enables the database.
+1. `scripts/seal-haos-secrets.sh` generates and seals it (nothing on disk/argv in plaintext); commit the
+   file it writes into `templates/` **before** merging a change that enables the database.
 2. CloudNativePG creates the Cluster and serves it at `home-assistant-db-rw:5432`. Check `kubectl -n haos get cluster`.
 3. Home Assistant gets `HA_DB_URL`; the migrated `configuration.yaml` uses `recorder: {db_url: !env_var HA_DB_URL}`.
 
@@ -43,7 +42,7 @@ runs when the Cluster is created.
 4. Edit the copied config: `recorder.db_url: !env_var HA_DB_URL`; drop the `hassio` / Google Drive Backup
    entries; verify the MQTT entry; add the reverse-proxy block (without it `hass.lan` and the apex return `400 Bad Request`):
    `http: {use_x_forwarded_for: true, trusted_proxies: [10.244.0.0/16, 10.10.4.0/24]}` (pod CIDR = Cilium Gateway envoy, node range).
-5. `replicas: 1`; verify on `http://hass.lan` and `http://10.10.4.63:8123`.
+5. `replicas: 1`; verify on `https://hass.lan` (plain `http://hass.lan` redirects to it) and `http://10.10.4.63:8123` (the LoadBalancer IP, plain HTTP).
 6. Move the public apex route to the `home-assistant` Service and delete
    `k8s/infra/network/temp-network/manifests/homeassistant.yaml`; point the companion apps' internal URL at
    the new address.
@@ -56,3 +55,8 @@ The pod uses the normal pod network (decision recorded in the migration plan). m
 *new* devices, Cast discovery and Wake-on-LAN broadcasts may not work; every existing integration is
 configured by static IP. Fallback if needed: `hostNetwork` on a pinned worker in a privileged namespace
 (the `frigate` namespace shows the pattern).
+
+## code-server
+
+The sidecar has **no login of its own**. It is reached at `https://hass.lan/code/` through the Dex SSO front door
+(`k8s/apps/auth/oauth2-proxy`, admins only), and `templates/networkpolicy.yaml` lets only that proxy reach port 8443.

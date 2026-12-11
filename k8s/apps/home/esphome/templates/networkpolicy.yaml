@@ -1,0 +1,24 @@
+# Fail-closed: esphome has NO login of its own — access is Dex SSO through k8s/apps/auth/oauth2-proxy
+# (https://hass.lan/...), so this port must be reachable ONLY from that proxy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: esphome
+  namespace: haos
+spec:
+  podSelector:
+    matchLabels:
+      app: esphome
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.ssoProxy.namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: oauth2-proxy
+      ports:
+        - port: 6052
+          protocol: TCP

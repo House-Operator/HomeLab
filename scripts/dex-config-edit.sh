@@ -77,7 +77,9 @@ def seal(name, namespace, string_data, out_path):
                        input=json.dumps(doc).encode(), stdout=out, check=True)
     os.replace(tmp, out_path)
     shown = os.path.relpath(out_path)
-    print(f"sealed {namespace}/{name} -> {out_path if shown.startswith('..') else shown}")
+    if shown.startswith(".."):
+        shown = out_path
+    print(f"sealed {namespace}/{name} -> {shown}")
 
 
 def github():

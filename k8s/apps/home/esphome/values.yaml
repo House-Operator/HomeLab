@@ -24,5 +24,6 @@ cache:
   storageClassName: nvme
   size: 8Gi
 
-lan:
-  host: esphome.lan
+# Namespace of the oauth2-proxy SSO front door (k8s/apps/auth/oauth2-proxy): the only client allowed in.
+ssoProxy:
+  namespace: oauth2-proxy

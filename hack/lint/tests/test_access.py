@@ -26,6 +26,7 @@ def data() -> dict:
             "argocd": {"admins": "role:admin", "viewonly": "role:readonly"},
             "vault": {"admins": "admin", "viewonly": "viewonly"},
             "grafana": {"viewonly": "Viewer", "admins": "Admin"},
+            "hass-tools": ["admins"],
         },
     }
 
@@ -125,3 +126,16 @@ def test_validate_requires_every_system() -> None:
     d = data()
     del d["systems"]["vault"]
     assert any("systems.vault" in e for e in access.validate(d))
+
+
+def test_oauth2_proxy_allowed_groups() -> None:
+    d = data()
+    assert access.oauth2_proxy_lines(d) == ["allowedGroups:", "  - House-Operator:admins"]
+    d["systems"]["hass-tools"].append("viewonly")
+    assert access.oauth2_proxy_lines(d)[-1] == "  - House-Operator:viewonly"
+
+
+def test_validate_rejects_unknown_tool_team() -> None:
+    d = data()
+    d["systems"]["hass-tools"] = ["nobody"]
+    assert any("hass-tools" in e for e in access.validate(d))

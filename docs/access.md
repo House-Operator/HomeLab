@@ -11,13 +11,14 @@ fails if anyone edits a generated block by hand or forgets to regenerate.
 | Argo CD | `policy.csv` block in `k8s/infra/controllers/argocd/values.yaml` | `role:admin`, `role:readonly` |
 | Vault | policies + external groups/aliases block in `k8s/apps/security/vault/manifests/configure-auth.yaml` | policy name (`admin`, or `access/vault-policies/<name>.hcl`) |
 | Grafana | `role_attribute_path` in `k8s/infra/monitoring/kube-prometheus-stack/values.yaml` | `Admin`, `Editor`, `Viewer` (users in no listed team are rejected) |
+| hass.lan tools (code-server, ESPHome, MQTT Explorer) | `allowedGroups` in `k8s/apps/auth/oauth2-proxy/values.yaml` | list of teams allowed through the front door (these tools have no read-only mode, so `viewonly` is not listed) |
 
 A team that is **not** listed under a system has no access there.
 
-| Team (GitHub slug) | Kubernetes | Argo CD | Vault | Grafana |
-|---|---|---|---|---|
-| `admins` | cluster-admin | role:admin | admin | Admin |
-| `viewonly` | view (cannot read Secrets) | role:readonly | viewonly (no secret reads) | Viewer |
+| Team (GitHub slug) | Kubernetes | Argo CD | Vault | Grafana | hass.lan tools |
+|---|---|---|---|---|---|
+| `admins` | cluster-admin | role:admin | admin | Admin | allowed |
+| `viewonly` | view (cannot read Secrets) | role:readonly | viewonly (no secret reads) | Viewer | — |
 
 ## Add a GitHub team
 
@@ -39,4 +40,5 @@ Edit `access/access.yaml` (delete the line or change the role), regenerate, merg
 
 - Tool with native OIDC (like Argo CD, Grafana, Vault): add a static client with
   `scripts/dex-config-edit.sh add-client <id> <redirect-uri> <namespace> <secret-name> --out <file>`, then map groups in the tool's config.
-- Tool without OIDC: put it behind the oauth2-proxy front door (see `k8s/apps/auth/oauth2-proxy`, when present).
+- Tool without OIDC: add one entry to `services` in `k8s/apps/auth/oauth2-proxy/values.yaml` and a NetworkPolicy in the tool's chart
+  (see that README). Who may use all such tools is `systems.hass-tools` in `access/access.yaml`.

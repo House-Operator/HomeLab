@@ -138,6 +138,7 @@ LOCAL_CHART_SMOKE = {
     "code-server": ("k8s/apps/home/home-assistant", "templates/service.yaml"),
     "esphome": ("k8s/apps/home/esphome", "templates/service.yaml"),
     "mqtt-explorer": ("k8s/apps/home/mqtt-explorer", "templates/service.yaml"),
+    "oauth2-proxy": ("k8s/apps/auth/oauth2-proxy", "templates/service.yaml"),
 }
 
 
@@ -147,7 +148,8 @@ def test_smoke_check_names_are_unique() -> None:
 
 
 def test_every_haos_service_has_a_smoke_check() -> None:
-    covered = {c.name for c in DEFAULT_SMOKE_CHECKS if c.namespace == "haos"}
+    # the haos tools and the oauth2-proxy front door in front of them
+    covered = {c.name for c in DEFAULT_SMOKE_CHECKS if c.namespace in ("haos", "oauth2-proxy")}
     assert covered == set(LOCAL_CHART_SMOKE)
 
 

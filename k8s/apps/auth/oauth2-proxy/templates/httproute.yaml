@@ -1,0 +1,53 @@
+# The protected paths of {{ .Values.host }}. Served ONLY on the HTTPS listener (secure login cookie); the plain-HTTP
+# listener redirects the whole host to HTTPS (route in the home-assistant chart, which owns the host). Home Assistant's
+# own route (/) is unaffected: these prefixes are more specific, so they win on the shared host.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: oauth2-proxy
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.httpsSection }}
+  hostnames:
+    - {{ .Values.host }}
+  rules:
+    # Login/callback endpoints of the proxy itself.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /oauth2
+      backendRefs:
+        - name: oauth2-proxy
+          port: 4180
+{{- range .Values.services }}
+    # {{ .name }}: bare {{ .path }} -> {{ .path }}/ so the tool's relative URLs resolve under the prefix.
+    - matches:
+        - path:
+            type: Exact
+            value: {{ .path }}
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: {{ .path }}/
+            statusCode: 302
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .path }}/
+      {{- if .forwardedPrefix }}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Prefix
+                value: {{ .path }}
+      {{- end }}
+      backendRefs:
+        - name: oauth2-proxy
+          port: 4180
+{{- end }}

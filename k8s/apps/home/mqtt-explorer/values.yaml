@@ -18,8 +18,9 @@ config:
   storageClassName: nvme
   size: 100Mi
 
-lan:
-  host: mqtt-explorer.lan
+# Namespace of the oauth2-proxy SSO front door (k8s/apps/auth/oauth2-proxy): the only client allowed in.
+ssoProxy:
+  namespace: oauth2-proxy
 
 # The broker is mosquitto of the zigbee2mqtt unit; enter this host in the UI (user/password: the
 # existing mosquitto user). Not stored in Git.

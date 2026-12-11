@@ -43,6 +43,7 @@ DEFAULT_SMOKE_CHECKS = (
     SmokeCheck("grafana", "monitoring", "kube-prometheus-stack-grafana", 80, "/api/health"),
     SmokeCheck("vault", "vault", "vault", 8200, "/v1/sys/health"),
     SmokeCheck("dex", "dex", "dex", 5556, "/dex/healthz"),
+    SmokeCheck("oauth2-proxy", "oauth2-proxy", "oauth2-proxy", 4180, "/ping"),
     # Home Assistant stack in namespace haos (local charts under k8s/apps/home/).
     SmokeCheck("home-assistant", "haos", "home-assistant", 8123, "/manifest.json"),
     SmokeCheck("code-server", "haos", "home-assistant-code", 8443, "/healthz"),

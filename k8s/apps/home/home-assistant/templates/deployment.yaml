@@ -87,17 +87,12 @@ spec:
               drop: ["ALL"]
           args:
             - --bind-addr=0.0.0.0:8443
-            - --auth=password
+            - --auth=none
             - --disable-telemetry
             - /config
           env:
             - name: HOME
               value: /tmp/code-server
-            - name: PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: home-assistant-code-server
-                  key: PASSWORD
           ports:
             - name: code
               containerPort: 8443
