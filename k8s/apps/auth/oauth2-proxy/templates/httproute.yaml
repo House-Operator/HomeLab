@@ -1,6 +1,6 @@
 # The protected paths of {{ .Values.host }}. Served ONLY on the HTTPS listener (secure login cookie); the plain-HTTP
-# listener just redirects these paths to HTTPS. Home Assistant's own route (/) is unaffected: these prefixes are
-# more specific, so they win on the shared host.
+# listener redirects the whole host to HTTPS (route in the home-assistant chart, which owns the host). Home Assistant's
+# own route (/) is unaffected: these prefixes are more specific, so they win on the shared host.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -51,33 +51,3 @@ spec:
         - name: oauth2-proxy
           port: 4180
 {{- end }}
----
-# Plain HTTP never carries a login: redirect the protected paths to HTTPS (scoped to them, so
-# http://{{ .Values.host }}/ — Home Assistant for the companion app and kiosks — is untouched).
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: oauth2-proxy-https-redirect
-  namespace: {{ .Release.Namespace }}
-spec:
-  parentRefs:
-    - name: {{ .Values.gateway.name }}
-      namespace: {{ .Values.gateway.namespace }}
-      sectionName: {{ .Values.gateway.httpSection }}
-  hostnames:
-    - {{ .Values.host }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /oauth2
-{{- range .Values.services }}
-        - path:
-            type: PathPrefix
-            value: {{ .path }}
-{{- end }}
-      filters:
-        - type: RequestRedirect
-          requestRedirect:
-            scheme: https
-            statusCode: 302

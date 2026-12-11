@@ -1,7 +1,7 @@
 # oauth2-proxy = the single Dex SSO "front door" for tools that have no OIDC of their own.
 # Everything below is under ONE host, so one login (cookie) covers all of them:
 #   https://hass.lan/code     code-server        https://hass.lan/esphome   ESPHome Device Builder
-#   https://hass.lan/mqtt     MQTT Explorer      (Home Assistant itself stays on http://hass.lan/)
+#   https://hass.lan/mqtt     MQTT Explorer      (Home Assistant itself is https://hass.lan/)
 # Adding a tool = one entry under `services` (+ a NetworkPolicy in the tool's own chart); see README.md.
 replicas: 1
 
@@ -18,12 +18,12 @@ resources:
     memory: 128Mi
 
 host: hass.lan
-# Listeners of the shared Gateway: HTTPS (the protected paths) and plain HTTP (redirect to HTTPS only).
+# HTTPS listener of the shared Gateway that serves the protected paths (the plain-HTTP redirect for the host is in the
+# home-assistant chart).
 gateway:
   name: shared
   namespace: gateway
   httpsSection: lan-tls-hass
-  httpSection: lan
 
 dex:
   issuer: https://dex.ogizhelev.com/dex

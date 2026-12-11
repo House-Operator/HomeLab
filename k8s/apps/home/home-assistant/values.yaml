@@ -33,6 +33,7 @@ config:
 lan:
   host: hass.lan
   tlsSection: lan-tls-hass # HTTPS listener of the shared Gateway for this host
+  httpSection: lan # plain-HTTP listener: only redirects to HTTPS
   loadBalancerIP: 10.10.4.63
 
 # Namespace of the oauth2-proxy SSO front door (k8s/apps/auth/oauth2-proxy): the only client allowed to reach code-server.

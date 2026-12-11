@@ -42,7 +42,7 @@ runs when the Cluster is created.
 4. Edit the copied config: `recorder.db_url: !env_var HA_DB_URL`; drop the `hassio` / Google Drive Backup
    entries; verify the MQTT entry; add the reverse-proxy block (without it `hass.lan` and the apex return `400 Bad Request`):
    `http: {use_x_forwarded_for: true, trusted_proxies: [10.244.0.0/16, 10.10.4.0/24]}` (pod CIDR = Cilium Gateway envoy, node range).
-5. `replicas: 1`; verify on `http://hass.lan` and `http://10.10.4.63:8123`.
+5. `replicas: 1`; verify on `https://hass.lan` (plain `http://hass.lan` redirects to it) and `http://10.10.4.63:8123` (the LoadBalancer IP, plain HTTP).
 6. Move the public apex route to the `home-assistant` Service and delete
    `k8s/infra/network/temp-network/manifests/homeassistant.yaml`; point the companion apps' internal URL at
    the new address.

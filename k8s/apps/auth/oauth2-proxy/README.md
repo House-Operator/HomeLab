@@ -1,7 +1,7 @@
 # oauth2-proxy — Dex SSO front door for `hass.lan`
 
 Tools without OIDC of their own (code-server, ESPHome Device Builder, MQTT Explorer) live under **one host**, so one Dex login
-(cookie) covers all of them. Home Assistant itself stays on `http://hass.lan/` (companion app, kiosks).
+(cookie) covers all of them. Home Assistant itself is `https://hass.lan/` too.
 
 | URL | Tool |
 |---|---|
@@ -9,7 +9,7 @@ Tools without OIDC of their own (code-server, ESPHome Device Builder, MQTT Explo
 | `https://hass.lan/esphome/` | ESPHome Device Builder |
 | `https://hass.lan/mqtt/` | MQTT Explorer |
 
-`http://hass.lan/<those paths>` redirects to HTTPS (TLS listener `lan-tls-hass`, internal CA — trust it like for argocd.lan/grafana.lan).
+All of `hass.lan` is HTTPS: `http://hass.lan/...` redirects to it (route in the home-assistant chart). TLS listener `lan-tls-hass`, internal CA — trust it like for argocd.lan/grafana.lan. Clients that cannot trust the CA (e.g. the companion app) can use `http://10.10.4.63:8123` (Home Assistant's own LoadBalancer IP) as their internal URL.
 
 ## How it works
 `Gateway (hass.lan, HTTPS)` → `oauth2-proxy` (login with Dex = GitHub, group check) → strips the path prefix → tool. The tools
