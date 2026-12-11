@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import secrets
+import string
 import subprocess  # noqa: S404
 import sys
 from collections.abc import Callable
@@ -83,9 +84,18 @@ CONSUMERS = (
 Sealer = Callable[[dict[str, object]], str]
 
 
-def django_pbkdf2(password: str, iterations: int = 1_000_000) -> str:
+# authentik >= 2026.11 REFUSES to start (crash loop) when the bootstrap hash does not match its bundled Django's
+# parameters: algorithm pbkdf2_sha256, this iteration count (Django 5.2: 1,000,000) and a Django-style salt
+# (alphanumeric, 22 chars, i.e. >= 128 estimated bits). If a later authentik bumps Django, take the new count from
+# `docker run --rm -i ghcr.io/goauthentik/server:<version> hash_password` and update it here.
+PBKDF2_ITERATIONS = 1_000_000
+SALT_ALPHABET = string.ascii_letters + string.digits
+SALT_LENGTH = 22
+
+
+def django_pbkdf2(password: str, iterations: int = PBKDF2_ITERATIONS) -> str:
     """A Django-style password hash (what AUTHENTIK_BOOTSTRAP_PASSWORD_HASH expects): no plaintext in the Secret."""
-    salt = secrets.token_urlsafe(12)
+    salt = "".join(secrets.choice(SALT_ALPHABET) for _ in range(SALT_LENGTH))
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), iterations)
     return f"pbkdf2_sha256${iterations}${salt}${base64.b64encode(digest).decode()}"
 

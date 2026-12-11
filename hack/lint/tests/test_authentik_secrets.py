@@ -86,6 +86,11 @@ def test_bootstrap_password_is_stored_hashed_not_plain(run) -> None:
     assert "correct horse battery" not in json.dumps(values)
     algorithm, iterations, salt, digest = values["AUTHENTIK_BOOTSTRAP_PASSWORD_HASH"].split("$")
     assert algorithm == "pbkdf2_sha256"
+    # authentik >= 2026.11 rejects (and crash-loops on) imported hashes whose parameters differ from its
+    # bundled Django's: 1,000,000 iterations and a Django-style salt (22 alphanumerics = 131 bits >= 128).
+    assert int(iterations) == 1_000_000
+    assert len(salt) == 22
+    assert salt.isalnum()
     expected = hashlib.pbkdf2_hmac("sha256", b"correct horse battery", salt.encode(), int(iterations))
     assert base64.b64decode(digest) == expected
 

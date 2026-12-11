@@ -116,5 +116,5 @@ blueprints, users sign in with GitHub again and re-enrol passkeys. Use the break
 - The GitHub team mapping against the real org (org-approval of the OAuth app).
 - Envoy's source address against `AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` (symptom if wrong: login page loops).
 - Talos `KubeAuthenticationConfig` issuer match including the trailing slash.
-- Authentik 2026.11.0 is a fresh `.0`; the Django-style bootstrap hash format (fallback: recovery key above).
+- Authentik 2026.11.0 is a fresh `.0`. Its bootstrap password hash must match the bundled Django's parameters exactly (pbkdf2_sha256, 1,000,000 iterations, 22-char alphanumeric salt) or the server refuses to start; `scripts/authentik-secrets.py` generates that format and a test pins it. If the server crash-loops with `AUTHENTIK_BOOTSTRAP_PASSWORD_HASH does not match`, re-seal with a hash from `docker run --rm -i ghcr.io/goauthentik/server:2026.11.0 hash_password`.
 - Memory fit of 2+2 replicas on the two workers.

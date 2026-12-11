@@ -36,9 +36,12 @@ DOCKER_CONFIG_STUB = SecretStr(
 MOSQUITTO_PASSWORD_FILE_STUB = SecretStr(
     "ci:$7$101$cistubsaltstubsalt$cistubhashstubhashstubhashstubhashstubhashAA"
 )
-# authentik reads the first-start admin password as a Django-style hash: a well-formed one
-# that matches nothing.
-AUTHENTIK_BOOTSTRAP_HASH_STUB = SecretStr("pbkdf2_sha256$1$cistub$Y2ktc3R1Yi1ub3QtYS1yZWFsLWhhc2g=")
+# authentik >= 2026.11 refuses to start unless the first-start admin hash matches its bundled
+# Django's parameters (pbkdf2_sha256, 1,000,000 iterations, 22-char alphanumeric salt). This is a
+# real hash of a throwaway string: accepted, and it matches no usable password.
+AUTHENTIK_BOOTSTRAP_HASH_STUB = SecretStr(
+    "pbkdf2_sha256$1000000$ciStubSaltNotRealAAAAA$Uj6ST8GxBzMAVqB6ncuRZhYyBZnH17vTOmQC9w7Mlts="
+)
 
 
 class Sealer(Protocol):

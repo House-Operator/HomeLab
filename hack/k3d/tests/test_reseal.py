@@ -92,7 +92,10 @@ def test_authentik_bootstrap_hash_stub_is_django_shaped_and_only_for_that_secret
     stub = fake.for_key(
         "AUTHENTIK_BOOTSTRAP_PASSWORD_HASH", secret="authentik/authentik-secrets"
     ).get_secret_value()
-    assert stub.startswith("pbkdf2_sha256$") and stub.count("$") == 3
+    algorithm, iterations, salt, _digest = stub.split("$")
+    # Django 5.2's parameters, which authentik 2026.11 enforces for imported hashes.
+    assert (algorithm, int(iterations)) == ("pbkdf2_sha256", 1_000_000)
+    assert len(salt) == 22 and salt.isalnum()
     other = fake.for_key("AUTHENTIK_BOOTSTRAP_PASSWORD_HASH", secret="elsewhere/some-secret")
     assert other.get_secret_value() == "ci-mock-not-a-real-secret"
     assert fake.for_key("config.yaml", secret="kube-system/cloudflared").get_secret_value() == "{}"
