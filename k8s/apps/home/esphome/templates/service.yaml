@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: esphome
+  namespace: haos
+  labels:
+    app: esphome
+spec:
+  selector:
+    app: esphome
+  ports:
+    - name: http
+      port: 6052
+      targetPort: http
+      protocol: TCP

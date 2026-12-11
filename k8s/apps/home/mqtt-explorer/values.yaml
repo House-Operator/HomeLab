@@ -1,0 +1,28 @@
+# MQTT Explorer, browser build (namespace `haos`). Image pin = repo Renovate "Format 1".
+replicas: 1
+
+image:
+  repository: docker.io/smeagolworms4/mqtt-explorer
+  # renovate: depName=docker.io/smeagolworms4/mqtt-explorer
+  tag: "browser-1.0.3@sha256:8c8a92b9727af767d840f484e22499e852203f2987f750ad384c3fc630c8b80b"
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Saved broker connections (the credentials you type in the UI once) live here.
+config:
+  storageClassName: nvme
+  size: 100Mi
+
+lan:
+  host: mqtt-explorer.lan
+
+# The broker is mosquitto of the zigbee2mqtt unit; enter this host in the UI (user/password: the
+# existing mosquitto user). Not stored in Git.
+broker:
+  host: mosquitto.zigbee2mqtt.svc.cluster.local
+  port: 1883

@@ -85,6 +85,7 @@ flowchart TB
 | **cert-manager** | Internal CA / TLS for in-cluster services |
 | **CloudNativePG** | PostgreSQL operator (`cnpg-system`); apps declare a `Cluster` in their own namespace (first: Home Assistant recorder in `haos`) |
 | **Home Assistant** (`haos`) | HA Container + code-server sidecar, recorder on CloudNativePG, LAN IP `10.10.4.63`; replaces the HAOS VM (rolled out in steps, see `k8s/apps/home/home-assistant/README.md`) |
+| **ESPHome / MQTT Explorer** (`haos`) | ESPHome Device Builder (`esphome.lan`) and MQTT Explorer (`mqtt-explorer.lan`), LAN-only; replace the HAOS add-ons |
 | **Gateway API** | North-south routing in front of apps |
 | **cloudflared** | Outbound tunnel for external access via your domain (migrated off the old LXC) |
 | **NVIDIA device plugin** | Advertises the RTX 4000 with **time-slicing** so Frigate + Ollama share it |

@@ -141,3 +141,20 @@ misconfigurations:
     statement: >-
       Home Assistant and s6-overlay write to the root filesystem (runtime dirs, caches, pip
       installs of integration requirements); a read-only rootfs breaks startup.
+
+  - id: AVD-KSV-0012
+    paths:
+      - k8s/apps/home/esphome/templates/deployment.yaml
+      - k8s/apps/home/mqtt-explorer/templates/deployment.yaml
+    statement: >-
+      Both images run as root (ESPHome writes the root-owned config/cache PVCs and pings devices;
+      MQTT Explorer writes its settings PVC). MQTT Explorer drops every capability; ESPHome keeps the
+      runtime default set (NET_RAW for the reachability ping) with privilege escalation disabled.
+
+  - id: AVD-KSV-0014
+    paths:
+      - k8s/apps/home/esphome/templates/deployment.yaml
+      - k8s/apps/home/mqtt-explorer/templates/deployment.yaml
+    statement: >-
+      ESPHome (PlatformIO) and the Node-based MQTT Explorer write to their root filesystems
+      (toolchain/runtime caches, npm/tmp); a read-only rootfs breaks them.

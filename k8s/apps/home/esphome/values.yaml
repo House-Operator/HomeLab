@@ -1,0 +1,28 @@
+# ESPHome Device Builder (namespace `haos`). Image pin = repo Renovate "Format 1": the `# renovate:`
+# comment directly above `tag:`, tag "<tag>@sha256:<digest>".
+replicas: 1
+
+image:
+  repository: ghcr.io/esphome/esphome
+  # renovate: depName=ghcr.io/esphome/esphome
+  tag: "2026.11.2@sha256:1898bdecfa289519a5a345178f33a10b9d90fee0600d85349660733098bd1e70"
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  # Firmware compiles are CPU/RAM heavy (PlatformIO + the toolchain).
+  limits:
+    memory: 3Gi
+
+# /config = the device YAMLs + secrets.yaml (copied from the old add-on, see README);
+# /cache = PlatformIO toolchains and build artefacts (re-creatable, but slow to rebuild).
+config:
+  storageClassName: nvme
+  size: 2Gi
+cache:
+  storageClassName: nvme
+  size: 8Gi
+
+lan:
+  host: esphome.lan
