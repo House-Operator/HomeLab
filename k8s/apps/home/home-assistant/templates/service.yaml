@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: home-assistant
+  namespace: haos
+  labels:
+    app: home-assistant
+spec:
+  selector:
+    app: home-assistant
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+      protocol: TCP
+{{- if .Values.codeServer.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: home-assistant-code
+  namespace: haos
+  labels:
+    app: home-assistant
+spec:
+  selector:
+    app: home-assistant
+  ports:
+    - name: code
+      port: 8443
+      targetPort: code
+      protocol: TCP
+{{- end }}

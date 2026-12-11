@@ -1,0 +1,20 @@
+# Stable LAN address for clients that need an IP (kiosks, companion apps' internal URL, webhooks).
+# Cilium LB-IPAM pool 10.10.4.60-90, announced via L2 (see k8s/infra/network/cilium).
+apiVersion: v1
+kind: Service
+metadata:
+  name: home-assistant-lan
+  namespace: haos
+  labels:
+    app: home-assistant
+  annotations:
+    io.cilium/lb-ipam-ips: {{ .Values.lan.loadBalancerIP | quote }}
+spec:
+  type: LoadBalancer
+  selector:
+    app: home-assistant
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+      protocol: TCP

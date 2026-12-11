@@ -126,3 +126,18 @@ misconfigurations:
       Same as KSV-0109: the "sensitive" keys (api_key/password) contain only
       {FRIGATE_*} placeholders resolved at runtime from the frigate-credentials
       SealedSecret via envFrom — no literal secret material in this ConfigMap.
+
+  - id: AVD-KSV-0012
+    paths:
+      - k8s/apps/home/home-assistant/templates/deployment.yaml
+    statement: >-
+      The Home Assistant image starts under s6-overlay as root (it chowns /config and drops
+      privileges itself), and the code-server sidecar must be able to edit the root-owned files
+      on the shared /config PVC. No extra capabilities are requested for Home Assistant.
+
+  - id: AVD-KSV-0014
+    paths:
+      - k8s/apps/home/home-assistant/templates/deployment.yaml
+    statement: >-
+      Home Assistant and s6-overlay write to the root filesystem (runtime dirs, caches, pip
+      installs of integration requirements); a read-only rootfs breaks startup.

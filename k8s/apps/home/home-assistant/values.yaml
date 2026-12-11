@@ -1,0 +1,88 @@
+# Home Assistant (namespace `haos`). Image pins follow the repo's Renovate "Format 1" (see
+# .github/renovate.json5): the `# renovate:` comment sits on the line directly above its `tag:`,
+# and the tag is "<tag>@sha256:<digest>".
+
+# 0 until the cutover (docs: k8s/apps/home/home-assistant/README.md). The config PVC must be
+# populated from the old HAOS instance BEFORE the first start, and the old instance stopped:
+# two Home Assistants must never drive the same MQTT broker / ESPHome devices / bots.
+replicas: 0
+
+timezone: Europe/Sofia
+
+image:
+  repository: ghcr.io/home-assistant/home-assistant
+  # renovate: depName=ghcr.io/home-assistant/home-assistant
+  tag: "2026.11.3@sha256:24e541ddae5818bf8eb27898b9ba00d0c344a655aa5097e9e9bd4b19356be847"
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 3Gi
+
+# /config (configuration.yaml, .storage, custom_components, …). Not in Git by design: the whole
+# directory is on this PVC and is backed up by backup-apps (restic).
+config:
+  storageClassName: nvme
+  size: 20Gi
+
+# LAN exposure. `host` resolves via external-dns/Pi-hole to the shared Gateway; `loadBalancerIP`
+# is a stable VLAN-4 address for clients that need an IP (Cilium LB-IPAM pool 10.10.4.60-90;
+# .60 gateway, .61 mosquitto, .62 frigate webrtc).
+lan:
+  host: hass.lan
+  loadBalancerIP: 10.10.4.63
+
+# code-server (VS Code in the browser) as a sidecar of the same pod: it edits the same /config
+# PVC (a separate pod could not mount an RWO volume reliably). Needs the sealed secret
+# `home-assistant-code-server` (scripts/seal-haos-secrets.sh) before it is enabled.
+codeServer:
+  enabled: false
+  host: code.lan
+  image:
+    repository: ghcr.io/coder/code-server
+    # renovate: depName=ghcr.io/coder/code-server
+    tag: "4.150.0@sha256:7d9dc40e24bc3629179e3faf6902b3878b2947897e1c0ffa57e4f9b4fe201ceb"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+# Recorder database: CloudNativePG Cluster in this namespace (operator: k8s/infra/database/cloudnative-pg).
+# HA reads the generated secret `<name>-app` key `uri` via env HA_DB_URL, and configuration.yaml uses
+#   recorder:
+#     db_url: !env_var HA_DB_URL
+database:
+  enabled: false # enable together with import credentials (see import below)
+  name: home-assistant-db
+  instances: 1
+  image:
+    repository: ghcr.io/cloudnative-pg/postgresql
+    # renovate: depName=ghcr.io/cloudnative-pg/postgresql
+    tag: "17.12-standard-trixie@sha256:034bc0737e924b25221dacf499905f5775f4a5bcfc97e39558180bfad345b758"
+  database: homeassistant_db
+  owner: haos
+  storageClassName: nvme
+  size: 20Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  parameters:
+    shared_buffers: 256MB
+    max_connections: "100"
+  # One-time logical import (pg_dump | pg_restore) of the existing database from the LXC `postgre`.
+  # It only runs when the Cluster is CREATED; to re-import, delete the Cluster and its PVCs.
+  # Needs the sealed secret `home-assistant-db-import` (keys: username, password).
+  import:
+    enabled: false
+    host: 10.10.4.3
+    port: 5432
+    database: homeassistant_db
+    user: haos
+    secretName: home-assistant-db-import
