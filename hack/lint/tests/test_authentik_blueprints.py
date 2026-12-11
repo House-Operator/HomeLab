@@ -212,6 +212,18 @@ def test_our_brand_is_the_default_so_the_homelab_sign_in_flow_is_used() -> None:
     assert "flow_authentication" in brands[0]["attrs"]
 
 
+def test_github_users_are_created_internal() -> None:
+    """Source-created users default to `external`, which cannot open the authentik user portal."""
+    stages = [
+        e
+        for _, d in blueprints().values()
+        for e in d["entries"]
+        if e["model"] == "authentik_stages_user_write.userwritestage"
+    ]
+    assert stages
+    assert all(e["attrs"]["user_type"] == "internal" for e in stages)
+
+
 def test_oidc_clients_match_their_consumers() -> None:
     """Client ids and issuers in the consumers' configs are the ones the blueprint defines."""
     clients = {

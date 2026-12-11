@@ -119,6 +119,10 @@ data:
           name: homelab-source-user-write
         attrs:
           user_creation_mode: always_create
+          # Users created by a source default to `external`, and authentik's user portal (the app library at
+          # /if/user/) refuses anything but `internal` ("Interface can only be accessed by internal users").
+          # The deny policy already restricts this source to members of the GitHub org.
+          user_type: internal
       - model: authentik_stages_user_login.userloginstage
         id: source-login
         identifiers:
