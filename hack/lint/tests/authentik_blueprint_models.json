@@ -1,0 +1,453 @@
+{
+ "_source": "goauthentik/authentik blueprints/schema.json @ version/2026.11.0 (definitions model_<name>.properties, enums only). Regenerate on an authentik upgrade: see test_authentik_blueprints.py",
+ "models": {
+  "authentik_blueprints.metaapplyblueprint": {
+   "identifiers": {},
+   "required": {}
+  },
+  "authentik_brands.brand": {
+   "attributes": {},
+   "branding_custom_css": {},
+   "branding_default_flow_background": {},
+   "branding_favicon": {},
+   "branding_logo": {},
+   "branding_map_tiles": {},
+   "branding_title": {},
+   "client_certificates": {},
+   "default": {},
+   "default_application": {},
+   "domain": {},
+   "flow_authentication": {},
+   "flow_device_code": {},
+   "flow_invalidation": {},
+   "flow_lockdown": {},
+   "flow_recovery": {},
+   "flow_request": {},
+   "flow_unenrollment": {},
+   "flow_user_settings": {},
+   "flow_user_switch": {},
+   "web_certificate": {}
+  },
+  "authentik_core.application": {
+   "backchannel_providers": {},
+   "group": {},
+   "icon": {},
+   "meta_description": {},
+   "meta_hide": {},
+   "meta_icon": {},
+   "meta_launch_url": {},
+   "meta_publisher": {},
+   "name": {},
+   "open_in_new_tab": {},
+   "policy_engine_mode": {
+    "enum": [
+     "all",
+     "any"
+    ]
+   },
+   "provider": {},
+   "slug": {}
+  },
+  "authentik_core.group": {
+   "attributes": {},
+   "is_superuser": {},
+   "name": {},
+   "parents": {},
+   "roles": {},
+   "users": {}
+  },
+  "authentik_flows.flow": {
+   "authentication": {
+    "enum": [
+     "none",
+     "require_authenticated",
+     "require_unauthenticated",
+     "require_superuser",
+     "require_redirect",
+     "require_outpost",
+     "require_token"
+    ]
+   },
+   "background": {},
+   "compatibility_mode": {},
+   "denied_action": {
+    "enum": [
+     "message_continue",
+     "message",
+     "continue"
+    ]
+   },
+   "designation": {
+    "enum": [
+     "authentication",
+     "authorization",
+     "invalidation",
+     "enrollment",
+     "unenrollment",
+     "recovery",
+     "stage_configuration"
+    ]
+   },
+   "layout": {
+    "enum": [
+     "stacked",
+     "content_left",
+     "content_right",
+     "sidebar_left",
+     "sidebar_right",
+     "sidebar_left_frame_background",
+     "sidebar_right_frame_background"
+    ]
+   },
+   "name": {},
+   "policy_engine_mode": {
+    "enum": [
+     "all",
+     "any"
+    ]
+   },
+   "slug": {},
+   "title": {}
+  },
+  "authentik_flows.flowstagebinding": {
+   "evaluate_on_plan": {},
+   "invalid_response_action": {
+    "enum": [
+     "retry",
+     "restart",
+     "restart_with_context"
+    ]
+   },
+   "order": {},
+   "policy_engine_mode": {
+    "enum": [
+     "all",
+     "any"
+    ]
+   },
+   "re_evaluate_policies": {},
+   "stage": {},
+   "target": {}
+  },
+  "authentik_outposts.outpost": {
+   "config": {},
+   "managed": {},
+   "name": {},
+   "providers": {},
+   "service_connection": {},
+   "type": {
+    "enum": [
+     "proxy",
+     "ldap",
+     "radius",
+     "rac"
+    ]
+   }
+  },
+  "authentik_policies.policybinding": {
+   "dry_run": {},
+   "enabled": {},
+   "failure_result": {},
+   "group": {},
+   "negate": {},
+   "order": {},
+   "policy": {},
+   "target": {},
+   "timeout": {},
+   "user": {}
+  },
+  "authentik_policies_expression.expressionpolicy": {
+   "execution_logging": {},
+   "expression": {},
+   "name": {}
+  },
+  "authentik_providers_oauth2.oauth2provider": {
+   "access_code_validity": {},
+   "access_token_validity": {},
+   "authentication_flow": {},
+   "authorization_flow": {},
+   "client_id": {},
+   "client_secret": {},
+   "client_type": {
+    "enum": [
+     "confidential",
+     "public"
+    ]
+   },
+   "encryption_key": {},
+   "grant_types": {},
+   "include_claims_in_id_token": {},
+   "invalidation_flow": {},
+   "issuer_mode": {
+    "enum": [
+     "global",
+     "per_provider"
+    ]
+   },
+   "jwt_federation_providers": {},
+   "jwt_federation_sources": {},
+   "logout_method": {
+    "enum": [
+     "backchannel",
+     "frontchannel"
+    ]
+   },
+   "logout_uri": {},
+   "name": {},
+   "property_mappings": {},
+   "redirect_uris": {},
+   "refresh_token_reuse_grace_period": {},
+   "refresh_token_revoke_family_on_reuse": {},
+   "refresh_token_threshold": {},
+   "refresh_token_validity": {},
+   "signing_key": {},
+   "sub_mode": {
+    "enum": [
+     "hashed_user_id",
+     "user_id",
+     "user_uuid",
+     "user_username",
+     "user_email",
+     "user_upn"
+    ]
+   }
+  },
+  "authentik_providers_proxy.proxyprovider": {
+   "access_token_validity": {},
+   "authentication_flow": {},
+   "authorization_flow": {},
+   "basic_auth_enabled": {},
+   "basic_auth_password_attribute": {},
+   "basic_auth_user_attribute": {},
+   "certificate": {},
+   "cookie_domain": {},
+   "external_host": {},
+   "intercept_header_auth": {},
+   "internal_host": {},
+   "internal_host_ssl_validation": {},
+   "invalidation_flow": {},
+   "jwt_federation_providers": {},
+   "jwt_federation_sources": {},
+   "mode": {
+    "enum": [
+     "proxy",
+     "forward_single",
+     "forward_domain"
+    ]
+   },
+   "name": {},
+   "property_mappings": {},
+   "refresh_token_validity": {},
+   "skip_path_regex": {}
+  },
+  "authentik_sources_oauth.oauthsource": {
+   "access_token_url": {},
+   "additional_scopes": {},
+   "authentication_flow": {},
+   "authorization_code_auth_method": {
+    "enum": [
+     "basic_auth",
+     "post_body"
+    ]
+   },
+   "authorization_url": {},
+   "consumer_key": {},
+   "consumer_secret": {},
+   "enabled": {},
+   "enrollment_flow": {},
+   "group_matching_mode": {
+    "enum": [
+     "identifier",
+     "name_link",
+     "name_deny"
+    ]
+   },
+   "group_property_mappings": {},
+   "icon": {},
+   "name": {},
+   "oidc_jwks": {},
+   "oidc_jwks_url": {},
+   "oidc_well_known_url": {},
+   "pkce": {
+    "enum": [
+     "none",
+     "plain",
+     "S256"
+    ]
+   },
+   "policy_engine_mode": {
+    "enum": [
+     "all",
+     "any"
+    ]
+   },
+   "profile_url": {},
+   "promoted": {},
+   "provider_type": {
+    "enum": [
+     "openidconnect",
+     "apple",
+     "discord",
+     "entraid",
+     "facebook",
+     "github",
+     "gitlab",
+     "google",
+     "mailcow",
+     "okta",
+     "patreon",
+     "reddit",
+     "slack",
+     "twitch",
+     "twitter",
+     "wechat"
+    ]
+   },
+   "request_token_url": {},
+   "slug": {},
+   "user_matching_mode": {
+    "enum": [
+     "identifier",
+     "email_link",
+     "email_deny",
+     "username_link",
+     "username_deny"
+    ]
+   },
+   "user_path_template": {},
+   "user_property_mappings": {}
+  },
+  "authentik_sources_oauth.oauthsourcepropertymapping": {
+   "expression": {},
+   "managed": {},
+   "name": {}
+  },
+  "authentik_stages_authenticator_validate.authenticatorvalidatestage": {
+   "configuration_stages": {},
+   "device_classes": {},
+   "email_otp_throttling_factor": {},
+   "last_auth_threshold": {},
+   "name": {},
+   "not_configured_action": {
+    "enum": [
+     "skip",
+     "deny",
+     "configure"
+    ]
+   },
+   "sms_otp_throttling_factor": {},
+   "static_otp_throttling_factor": {},
+   "totp_otp_throttling_factor": {},
+   "webauthn_additional_accepted_origins": {},
+   "webauthn_allowed_device_types": {},
+   "webauthn_hints": {},
+   "webauthn_user_verification": {
+    "enum": [
+     "required",
+     "preferred",
+     "discouraged"
+    ]
+   }
+  },
+  "authentik_stages_authenticator_webauthn.authenticatorwebauthnstage": {
+   "additional_accepted_origins": {},
+   "authenticator_attachment": {
+    "enum": [
+     null,
+     "platform",
+     "cross-platform"
+    ]
+   },
+   "configure_flow": {},
+   "device_type_restrictions": {},
+   "friendly_name": {},
+   "hints": {},
+   "max_attempts": {},
+   "name": {},
+   "resident_key_requirement": {
+    "enum": [
+     "discouraged",
+     "preferred",
+     "required"
+    ]
+   },
+   "user_verification": {
+    "enum": [
+     "required",
+     "preferred",
+     "discouraged"
+    ]
+   }
+  },
+  "authentik_stages_identification.identificationstage": {
+   "captcha_stage": {},
+   "case_insensitive_matching": {},
+   "enable_remember_me": {},
+   "enrollment_flow": {},
+   "name": {},
+   "password_stage": {},
+   "passwordless_flow": {},
+   "pretend_user_exists": {},
+   "recovery_flow": {},
+   "show_matched_user": {},
+   "show_source_labels": {},
+   "sources": {},
+   "user_fields": {},
+   "webauthn_stage": {}
+  },
+  "authentik_stages_password.passwordstage": {
+   "allow_show_password": {},
+   "backends": {},
+   "configure_flow": {},
+   "failed_attempts_before_cancel": {},
+   "failed_attempts_before_lockout": {},
+   "last_attempt_warning_message": {},
+   "lockout_message": {},
+   "name": {}
+  },
+  "authentik_stages_user_login.userloginstage": {
+   "geoip_binding": {
+    "enum": [
+     "no_binding",
+     "bind_continent",
+     "bind_continent_country",
+     "bind_continent_country_city"
+    ]
+   },
+   "name": {},
+   "network_binding": {
+    "enum": [
+     "no_binding",
+     "bind_asn",
+     "bind_asn_network",
+     "bind_asn_network_ip"
+    ]
+   },
+   "remember_device": {},
+   "remember_me_offset": {},
+   "session_duration": {},
+   "terminate_other_sessions": {}
+  },
+  "authentik_stages_user_write.userwritestage": {
+   "create_users_as_inactive": {},
+   "create_users_group": {},
+   "name": {},
+   "user_creation_mode": {
+    "enum": [
+     "never_create",
+     "create_when_required",
+     "always_create"
+    ]
+   },
+   "user_path_template": {},
+   "user_type": {
+    "enum": [
+     "internal",
+     "external",
+     "service_account",
+     "internal_service_account"
+    ]
+   }
+  }
+ }
+}

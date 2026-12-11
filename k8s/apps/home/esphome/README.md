@@ -1,7 +1,7 @@
 # ESPHome Device Builder (namespace `haos`)
 
-LAN-only dashboard at `https://hass.lan/esphome/`, behind Dex SSO (`k8s/apps/auth/oauth2-proxy`, admins only; the dashboard has
-no login of its own, and the NetworkPolicy lets only the proxy reach it). The 11 devices keep their API keys; Home Assistant connects to them
+LAN-only dashboard at `https://esphome.hass.lan/`, behind authentik SSO (`k8s/apps/auth/authentik`, admins only; the dashboard has
+no login of its own, and the NetworkPolicy lets only the authentik server pods reach it). The 11 devices keep their API keys; Home Assistant connects to them
 by IP, so nothing changes for them when the dashboard moves.
 
 ## Migrating the device configs (once)

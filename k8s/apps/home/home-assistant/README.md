@@ -58,5 +58,5 @@ configured by static IP. Fallback if needed: `hostNetwork` on a pinned worker in
 
 ## code-server
 
-The sidecar has **no login of its own**. It is reached at `https://hass.lan/code/` through the Dex SSO front door
-(`k8s/apps/auth/oauth2-proxy`, admins only), and `templates/networkpolicy.yaml` lets only that proxy reach port 8443.
+The sidecar has **no login of its own**. It is reached at `https://code.hass.lan/` through authentik's proxy provider
+(`k8s/apps/auth/authentik`, admins only), and `templates/networkpolicy.yaml` lets only the authentik server pods reach port 8443.

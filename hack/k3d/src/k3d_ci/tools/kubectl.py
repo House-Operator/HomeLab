@@ -53,7 +53,12 @@ class Kubectl:
 
     def dump_cluster_info(self, output_dir: Path) -> bool:
         return self._kubectl(
-            "cluster-info", "dump", "--output-directory", str(output_dir), check=False
+            "cluster-info",
+            "dump",
+            "--all-namespaces",
+            "--output-directory",
+            str(output_dir),
+            check=False,
         ).ok
 
     def _kubectl(

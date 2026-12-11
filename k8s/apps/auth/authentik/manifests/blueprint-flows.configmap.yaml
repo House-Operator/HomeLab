@@ -1,0 +1,141 @@
+# authentik blueprint: sign-in page, passkeys.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-blueprints-flows
+  namespace: authentik
+data:
+  flows.yaml: |
+    # The sign-in page: GitHub button + passkeys (conditional UI / "Sign in with a passkey") + a password path that exists
+    # only for local break-glass accounts (akadmin). Own flow instead of editing the default one, which authentik resets on
+    # upgrades. The DEFAULT flow stays reachable at /if/flow/default-authentication-flow/ as a fallback.
+    version: 1
+    metadata:
+      name: HomeLab - Sign-in and passkeys
+    entries:
+      # The sign-in page offers the GitHub source: make sure it exists first.
+      - model: authentik_blueprints.metaapplyblueprint
+        attrs:
+          identifiers:
+            name: HomeLab - GitHub source
+          required: true
+      # ---- passkey enrolment (shown to users under Settings -> MFA devices) ----
+      - model: authentik_flows.flow
+        id: passkey-setup-flow
+        identifiers:
+          slug: homelab-passkey-setup
+        attrs:
+          name: homelab-passkey-setup
+          title: Add a passkey
+          designation: stage_configuration
+          authentication: require_authenticated
+      - model: authentik_stages_authenticator_webauthn.authenticatorwebauthnstage
+        id: passkey-setup
+        identifiers:
+          name: homelab-passkey-setup
+        attrs:
+          friendly_name: Passkey
+          configure_flow: !KeyOf passkey-setup-flow
+          # Discoverable credential = a real passkey, required for passwordless login and for the autofill prompt.
+          resident_key_requirement: required
+          user_verification: preferred
+      - model: authentik_flows.flowstagebinding
+        identifiers:
+          order: 0
+          stage: !KeyOf passkey-setup
+          target: !KeyOf passkey-setup-flow
+
+      # ---- sign-in flow ----
+      - model: authentik_flows.flow
+        id: authentication-flow
+        identifiers:
+          slug: homelab-authentication
+        attrs:
+          name: HomeLab - Sign-in
+          title: Sign in to HomeLab
+          designation: authentication
+          authentication: none
+      - model: authentik_stages_password.passwordstage
+        id: password
+        identifiers:
+          name: homelab-password
+        attrs:
+          backends:
+            - authentik.core.auth.InbuiltBackend
+            - authentik.core.auth.TokenBackend
+          failed_attempts_before_cancel: 5
+      - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+        id: mfa-validation
+        identifiers:
+          name: homelab-mfa-validation
+        attrs:
+          device_classes:
+            - webauthn
+            - totp
+          # Users without any second factor are not blocked (GitHub users already did GitHub's own 2FA).
+          not_configured_action: skip
+          configuration_stages:
+            - !KeyOf passkey-setup
+      - model: authentik_stages_identification.identificationstage
+        id: identification
+        identifiers:
+          name: homelab-identification
+        attrs:
+          user_fields:
+            - username
+            - email
+          # GitHub button, and the passkey prompt: webauthn_stage turns on conditional UI / passwordless.
+          sources:
+            - !Find [authentik_sources_oauth.oauthsource, [slug, github]]
+          webauthn_stage: !KeyOf mfa-validation
+          password_stage: !KeyOf password
+          show_source_labels: false
+          case_insensitive_matching: true
+      - model: authentik_stages_user_login.userloginstage
+        id: login
+        identifiers:
+          name: homelab-login
+        attrs:
+          session_duration: hours=12
+      - model: authentik_flows.flowstagebinding
+        identifiers:
+          order: 10
+          stage: !KeyOf identification
+          target: !KeyOf authentication-flow
+      - model: authentik_flows.flowstagebinding
+        id: mfa-binding
+        identifiers:
+          order: 30
+          stage: !KeyOf mfa-validation
+          target: !KeyOf authentication-flow
+      - model: authentik_flows.flowstagebinding
+        identifiers:
+          order: 100
+          stage: !KeyOf login
+          target: !KeyOf authentication-flow
+      - model: authentik_policies_expression.expressionpolicy
+        id: skip-mfa-after-passkey
+        identifiers:
+          name: homelab-skip-mfa-after-passkey
+        attrs:
+          expression: |
+            flow_plan = request.context.get("flow_plan")
+            if not flow_plan:
+                return True
+            # A passkey login is already a possession + user-verification factor: do not ask for another one.
+            return not (flow_plan.context.get("auth_method") == "auth_webauthn_pwl")
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 10
+          target: !KeyOf mfa-binding
+          policy: !KeyOf skip-mfa-after-passkey
+        attrs:
+          failure_result: true
+
+      # ---- make it the default sign-in page ----
+      - model: authentik_brands.brand
+        identifiers:
+          domain: authentik-default
+        attrs:
+          branding_title: HomeLab
+          flow_authentication: !KeyOf authentication-flow

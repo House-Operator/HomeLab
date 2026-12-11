@@ -87,17 +87,15 @@ def test_files_are_found_by_content_not_name(tmp_path: Path) -> None:
     assert mentioned.read_text() == before  # nothing to re-seal, so not rewritten
 
 
-def test_dex_config_gets_a_startable_stub_but_other_config_yaml_stays_generic() -> None:
+def test_authentik_bootstrap_hash_stub_is_django_shaped_and_only_for_that_secret() -> None:
     fake = FakeValues()
-    dex = fake.for_key("config.yaml", secret="dex/dex-config").get_secret_value()
-    assert "issuer:" in dex and "type: memory" in dex
-    assert fake.for_key("config.yaml", secret="kube-system/cloudflared").get_secret_value() == "{}"
-
-
-def test_oauth2_proxy_cookie_secret_stub_is_a_valid_length() -> None:
-    """oauth2-proxy exits unless the cookie secret is 16, 24 or 32 bytes; the generic stub is 25."""
-    fake = FakeValues()
-    cookie = fake.for_key("cookie-secret", secret="oauth2-proxy/oauth2-proxy-secrets")
-    assert len(cookie.get_secret_value().encode()) in (16, 24, 32)
-    other = fake.for_key("cookie-secret", secret="elsewhere/some-secret")
+    stub = fake.for_key(
+        "AUTHENTIK_BOOTSTRAP_PASSWORD_HASH", secret="authentik/authentik-secrets"
+    ).get_secret_value()
+    algorithm, iterations, salt, _digest = stub.split("$")
+    # Django 5.2's parameters, which authentik 2026.11 enforces for imported hashes.
+    assert (algorithm, int(iterations)) == ("pbkdf2_sha256", 1_000_000)
+    assert len(salt) == 22 and salt.isalnum()
+    other = fake.for_key("AUTHENTIK_BOOTSTRAP_PASSWORD_HASH", secret="elsewhere/some-secret")
     assert other.get_secret_value() == "ci-mock-not-a-real-secret"
+    assert fake.for_key("config.yaml", secret="kube-system/cloudflared").get_secret_value() == "{}"

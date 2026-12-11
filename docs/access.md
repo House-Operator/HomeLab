@@ -1,24 +1,35 @@
 # Access model — GitHub teams → roles, defined once
 
-Everything that authenticates through **Dex** (GitHub connector) sees a user's GitHub team membership as the OIDC group
-`<org>:<team-slug>` (e.g. `House-Operator:viewonly`). What each group may do is decided in **one file**:
-[`access/access.yaml`](../access/access.yaml). A generator writes that mapping into each system's native config, and CI
-fails if anyone edits a generated block by hand or forgets to regenerate.
+Everything that signs in goes through **authentik** (<https://auth.ogizhelev.com>, unit
+[`k8s/apps/auth/authentik`](../k8s/apps/auth/authentik/README.md)). Its GitHub source turns a user's GitHub team
+membership into the OIDC group `<org>:<team-slug>` (e.g. `House-Operator:viewonly`). What each group may do is decided
+in **one file**: [`access/access.yaml`](../access/access.yaml). A generator writes that mapping into each system's native
+config (and into authentik's own blueprints), and CI fails if anyone edits a generated block by hand or forgets to
+regenerate.
+
+Users sign in with **GitHub** or with a **passkey** they enrolled after their first GitHub login (authentik user
+settings → MFA devices → Passkey). Group membership is refreshed from GitHub **only at a GitHub login**, so a removed team
+member keeps access until their sessions/tokens expire (kept short on purpose: 1 h access tokens for the OIDC apps, 12 h
+refresh for kubectl, 4 h for the proxied tools) — to cut someone off immediately, deactivate the user in authentik too.
 
 | System | Where the mapping lands (generated) | Role values |
 |---|---|---|
 | Kubernetes (kubeconfig / kubectl) | `k8s/apps/auth/rbac/manifests/clusterrolebindings.yaml` (whole file) | ClusterRole: `cluster-admin`, `admin`, `edit`, `view` |
 | Argo CD | `policy.csv` block in `k8s/infra/controllers/argocd/values.yaml` | `role:admin`, `role:readonly` |
-| Vault | policies + external groups/aliases block in `k8s/apps/security/vault/manifests/configure-auth.yaml` | policy name (`admin`, or `access/vault-policies/<name>.hcl`) |
+| Vault | policies + external groups/aliases block in `k8s/apps/security/vault/manifests/configure-auth.yaml` (also deletes `github-*` identity groups that are no longer listed) | policy name (`admin`, or `access/vault-policies/<name>.hcl`) |
 | Grafana | `role_attribute_path` in `k8s/infra/monitoring/kube-prometheus-stack/values.yaml` | `Admin`, `Editor`, `Viewer` (users in no listed team are rejected) |
-| hass.lan tools (code-server, ESPHome, MQTT Explorer) | `allowedGroups` in `k8s/apps/auth/oauth2-proxy/values.yaml` | list of teams allowed through the front door (these tools have no read-only mode, so `viewonly` is not listed) |
+| Who may **launch** each OIDC app | `k8s/apps/auth/authentik/manifests/blueprint-access.configmap.yaml` (whole file): authentik groups + application policy bindings | derived: every team listed for that system |
+| hass.lan tools (code-server, ESPHome, MQTT Explorer) | `systems.tools` in `access/access.yaml` → `blueprint-tools.configmap.yaml` (proxy providers) and `tools-httproute.yaml` (both whole files) | list of teams per tool (none has a read-only mode, so `viewonly` is not listed) |
 
-A team that is **not** listed under a system has no access there.
+A team that is **not** listed under a system has no access there — and cannot even launch the application in authentik.
 
 | Team (GitHub slug) | Kubernetes | Argo CD | Vault | Grafana | hass.lan tools |
 |---|---|---|---|---|---|
 | `admins` | cluster-admin | role:admin | admin | Admin | allowed |
 | `viewonly` | view (cannot read Secrets) | role:readonly | viewonly (no secret reads) | Viewer | — |
+
+Anyone who is **not** a member of the GitHub org is refused at the source (policy `homelab-github-org-member`), even
+with a valid GitHub account.
 
 ## Add a GitHub team
 
@@ -26,19 +37,31 @@ A team that is **not** listed under a system has no access there.
 2. Edit `access/access.yaml`: add the slug under `teams:` and a role under each `systems:` entry that should grant access.
    A new Vault policy needs a file `access/vault-policies/<name>.hcl` (no single quotes in it).
 3. Regenerate and review the diff: `python3 -I hack/lint/access.py` (CI runs the same with `--check`).
-4. Make Dex emit the group: `scripts/dex-config-edit.sh show` (how the GitHub connector selects teams) and, if teams are filtered,
-   `scripts/dex-config-edit.sh ensure-team <slug>` — it re-seals `dex-config` (needs an admin kubeconfig; plaintext never touches disk).
-5. Commit, merge, then `kubectl -n dex rollout restart deploy/dex` (Dex does not reload its config).
-6. Vault only: the mapping is applied by the `configure-auth` hook, which runs on a **manual Sync** of the `vault` Application in Argo CD.
-7. Members sign in again (new group claims are issued at login).
+4. Commit and merge. Nothing to do in authentik itself: the source reads **all** of the user's teams in the org at login
+   and authentik re-applies its blueprints by itself when the mounted ConfigMaps change (allow a minute or two).
+5. Vault only: the mapping is applied by the `configure-auth` hook, which runs on a **manual Sync** of the `vault` Application in Argo CD.
+6. Members sign in again (new group claims are issued at login).
 
 ## Remove access / change a role
 
 Edit `access/access.yaml` (delete the line or change the role), regenerate, merge. Vault: sync the `vault` app as above.
+Already-issued tokens stay valid until they expire; a user with a live authentik session is only re-evaluated at their next
+GitHub login.
 
 ## Add a new SSO-protected tool
 
-- Tool with native OIDC (like Argo CD, Grafana, Vault): add a static client with
-  `scripts/dex-config-edit.sh add-client <id> <redirect-uri> <namespace> <secret-name> --out <file>`, then map groups in the tool's config.
-- Tool without OIDC: add one entry to `services` in `k8s/apps/auth/oauth2-proxy/values.yaml` and a NetworkPolicy in the tool's chart
-  (see that README). Who may use all such tools is `systems.hass-tools` in `access/access.yaml`.
+- **Tool without a login of its own** (the common case): add one entry under `systems.tools` in `access/access.yaml`
+  (`title`, `host: <name>.hass.lan`, in-cluster `upstream`, `teams`) and regenerate. That creates the proxy provider, the
+  application, the group binding and the HTTPRoute. Then add a NetworkPolicy in the tool's chart that admits **only** the
+  authentik server pods (copy `k8s/apps/home/esphome/templates/networkpolicy.yaml`) — without it the tool is reachable
+  around the login. `*.hass.lan` is already covered by the wildcard TLS listener (`lan-tls-hass-tools`); the LAN DNS name
+  must resolve to the Gateway.
+- **Tool with native OIDC** (like Argo CD, Grafana, Vault): add an OIDC provider + application to
+  `blueprint-apps.configmap.yaml` (client id, redirect URIs, `!Env` client secret), add the secret to
+  `scripts/authentik-secrets.py` (it seals the same value for authentik and for the tool), then map groups in the tool's
+  config. `hack/lint/tests/test_authentik_blueprints.py` fails when an `!Env` key, a secret or an access binding is missing.
+
+## If authentik is down (break-glass)
+
+See [auth-audit.md](auth-audit.md#break-glass-runbook): the Kubernetes admin client-certificate kubeconfig,
+`argocd login --core`, Vault root token / unseal keys, and authentik's own recovery key.

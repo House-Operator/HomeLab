@@ -59,7 +59,7 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
-    # TLS for argocd.lan — OIDC login via Dex requires HTTPS (secure cookies +
+    # TLS for argocd.lan — OIDC login via authentik requires HTTPS (secure cookies +
     # redirect integrity). Exact hostname so the SAN is argocd.lan, not *.lan.
     # cert-manager mints the cert from internal-ca via the gateway-wide shim.
     - name: lan-tls-argocd
@@ -75,7 +75,7 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
-    # TLS for grafana.lan — Grafana Dex SSO (generic_oauth) over HTTPS; LAN-only.
+    # TLS for grafana.lan — Grafana SSO (authentik) (generic_oauth) over HTTPS; LAN-only.
     - name: lan-tls-grafana
       protocol: HTTPS
       port: 443
@@ -89,9 +89,8 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
-    # TLS for hass.lan — the SSO-protected tools (hass.lan/code, /esphome, /mqtt behind oauth2-proxy + Dex)
-    # need a secure login cookie. Home Assistant itself stays reachable over plain HTTP as well (companion app,
-    # kiosks); only the protected paths are redirected to HTTPS (k8s/apps/auth/oauth2-proxy).
+    # TLS for hass.lan — Home Assistant itself. Plain HTTP only redirects to it (home-assistant chart); the login-protected
+    # tools live on their own hosts under the wildcard listener below.
     - name: lan-tls-hass
       protocol: HTTPS
       port: 443
@@ -102,6 +101,22 @@ spec:
           - kind: Secret
             group: ""
             name: shared-gateway-lan-tls-hass
+      allowedRoutes:
+        namespaces:
+          from: All
+    # TLS for the tools behind authentik's proxy provider: code.hass.lan, esphome.hass.lan, mqtt.hass.lan, ... One
+    # wildcard so a new tool needs no Gateway change (access/access.yaml `tools` -> k8s/apps/auth/authentik). cert-manager
+    # mints a *.hass.lan cert from internal-ca via the gateway-wide shim. The browser must trust the internal CA.
+    - name: lan-tls-hass-tools
+      protocol: HTTPS
+      port: 443
+      hostname: "*.hass.lan"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            group: ""
+            name: shared-gateway-lan-tls-hass-tools
       allowedRoutes:
         namespaces:
           from: All

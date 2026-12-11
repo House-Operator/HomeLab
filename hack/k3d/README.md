@@ -61,7 +61,7 @@ Everything is one typed Python package, `k3d_ci` (`hack/k3d/src/`), run with
      cert, so the real seal→unseal path runs. No real secret ever exists.
    - `patches.py` applies the git-content patches, in order: every `HomeLab.git`
      source → the mirror branch, Vault dev mode (+ its prod-only PostSync hook
-     removed), dex single replica, GPU nodeSelector strips, Gateway class
+     removed), authentik single replica (+ its database), GPU nodeSelector strips, Gateway class
      `cilium` → `nginx`, and removal of `expect: skip` apps. The `nvidia`
      RuntimeClass is left as-is — k3s ships an identical one (`handler: nvidia`), and
      its `handler` field is immutable.
@@ -113,7 +113,7 @@ live data.
 ### Substitution split (files vs Kyverno)
 - **Files (`k3d_ci/mirror/patches.py`)** carry what ArgoCD reads as git content or
   what lives inside config blobs: re-sealed secrets, `targetRevision`, Vault
-  dev-mode, dex replicas, GPU nodeSelectors on the known GPU apps, Gateway class.
+  dev-mode, authentik replicas, GPU nodeSelectors on the known GPU apps, Gateway class.
 - **Kyverno (`policies/`)** does one object-level, **pattern-based** CEL
   `MutatingPolicy` (`policies.kyverno.io/v1`, Kyverno 1.20+) that scales to *future*
   apps automatically: stub unpullable/hardware images with `pause` (autogen
@@ -147,7 +147,7 @@ annotations — never a roster inside the code.
 
 ## Other documented exemptions
 - **Vault `vault-configure-auth` PostSync hook** — removed in the mirror only. It
-  configures the prod HA Vault's real GitHub / GitHub-Actions / Dex OIDC auth, waits
+  configures the prod HA Vault's real GitHub / GitHub-Actions / authentik OIDC auth, waits
   on the `vault-active` Service (HA mode only) and needs the prod root token, so it
   can't run against the dev-mode Vault. The rest of the `vault` app is gated.
 

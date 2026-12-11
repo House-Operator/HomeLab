@@ -24,6 +24,7 @@ cache:
   storageClassName: nvme
   size: 8Gi
 
-# Namespace of the oauth2-proxy SSO front door (k8s/apps/auth/oauth2-proxy): the only client allowed in.
+# Namespace of the authentik server pods (k8s/apps/auth/authentik; their embedded outpost is the SSO front door):
+# the only client allowed in.
 ssoProxy:
-  namespace: oauth2-proxy
+  namespace: authentik

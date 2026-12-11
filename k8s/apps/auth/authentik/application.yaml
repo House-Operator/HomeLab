@@ -3,30 +3,31 @@ kind: Application
 metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
-  name: dex
+  name: authentik
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    argocd.argoproj.io/sync-wave: "1"
+    # After its database (authentik-db, wave 1), before the apps that log in through it.
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   project: homelab
   sources:
-    - repoURL: https://charts.dexidp.io
-      chart: dex
-      targetRevision: 0.26.0
+    - repoURL: https://charts.goauthentik.io
+      chart: authentik
+      targetRevision: 2026.11.0
       helm:
-        releaseName: dex
+        releaseName: authentik
         valueFiles:
-          - $values/k8s/apps/auth/dex/values.yaml
+          - $values/k8s/apps/auth/authentik/values.yaml
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       ref: values
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
-      path: k8s/apps/auth/dex/manifests
+      path: k8s/apps/auth/authentik/manifests
   destination:
     server: https://kubernetes.default.svc
-    namespace: dex
+    namespace: authentik
   syncPolicy:
     automated:
       prune: true

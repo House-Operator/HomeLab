@@ -10,7 +10,7 @@ from k3d_ci.report import render_summary
 from k3d_ci.repository import HomelabRepository
 from k3d_ci.smoke import DEFAULT_SMOKE_CHECKS, SmokeCheck, SmokeResult
 from k3d_ci.validate import ValidationReport, Validator
-from k3d_ci.yamlio import YamlMapping
+from k3d_ci.yamlio import YamlMapping, get_in, load_documents
 
 from .conftest import homelab_tree
 
@@ -138,7 +138,6 @@ LOCAL_CHART_SMOKE = {
     "code-server": ("k8s/apps/home/home-assistant", "templates/service.yaml"),
     "esphome": ("k8s/apps/home/esphome", "templates/service.yaml"),
     "mqtt-explorer": ("k8s/apps/home/mqtt-explorer", "templates/service.yaml"),
-    "oauth2-proxy": ("k8s/apps/auth/oauth2-proxy", "templates/service.yaml"),
 }
 
 
@@ -148,8 +147,7 @@ def test_smoke_check_names_are_unique() -> None:
 
 
 def test_every_haos_service_has_a_smoke_check() -> None:
-    # the haos tools and the oauth2-proxy front door in front of them
-    covered = {c.name for c in DEFAULT_SMOKE_CHECKS if c.namespace in ("haos", "oauth2-proxy")}
+    covered = {c.name for c in DEFAULT_SMOKE_CHECKS if c.namespace == "haos"}
     assert covered == set(LOCAL_CHART_SMOKE)
 
 
@@ -160,3 +158,15 @@ def test_haos_smoke_checks_match_the_chart_services() -> None:
         service = (REPO_ROOT / chart / template).read_text()
         assert f"name: {check.service}\n" in service, f"{name}: Service {check.service} missing"
         assert f"port: {check.port}\n" in service, f"{name}: port {check.port} missing"
+
+
+def test_authentik_smoke_check_matches_the_application() -> None:
+    """The upstream chart names its Service <release>-server, in the Application's namespace."""
+    application = load_documents(REPO_ROOT / "k8s/apps/auth/authentik/application.yaml")[0]
+    release = get_in(application, "spec", "sources")[0]["helm"]["releaseName"]
+    check = next(c for c in DEFAULT_SMOKE_CHECKS if c.name == "authentik")
+    assert (check.namespace, check.service) == (
+        get_in(application, "spec", "destination", "namespace"),
+        f"{release}-server",
+    )
+    assert check.port == 80  # chart default server.service.servicePortHttp

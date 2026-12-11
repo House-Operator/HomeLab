@@ -80,4 +80,4 @@ echo
 echo "==> Done. Review and hand back for commit:"
 echo "    git -C \"$REPO_ROOT\" status --short -- k8s/apps/home/home-assistant/"
 echo "The database is enabled in values.yaml and starts FRESH (database.import.enabled: false)."
-echo "code-server has no password: log in through Dex at https://hass.lan/code/ (see k8s/apps/auth/oauth2-proxy/README.md)."
+echo "code-server has no password: log in through authentik at https://code.hass.lan/ (see k8s/apps/auth/authentik/README.md)."

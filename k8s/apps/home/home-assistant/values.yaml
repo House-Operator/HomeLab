@@ -36,13 +36,14 @@ lan:
   httpSection: lan # plain-HTTP listener: only redirects to HTTPS
   loadBalancerIP: 10.10.4.63
 
-# Namespace of the oauth2-proxy SSO front door (k8s/apps/auth/oauth2-proxy): the only client allowed to reach code-server.
+# Namespace of the authentik server pods (k8s/apps/auth/authentik): the only client allowed to reach code-server.
 ssoProxy:
-  namespace: oauth2-proxy
+  namespace: authentik
 
-# code-server (VS Code in the browser, served at <lan.host>/code) as a sidecar of the same pod: it edits the same /config
-# PVC (a separate pod could not mount an RWO volume reliably). It has NO login of its own: access is Dex SSO via
-# k8s/apps/auth/oauth2-proxy, and the NetworkPolicy (templates/networkpolicy.yaml) lets only that proxy reach port 8443.
+# code-server (VS Code in the browser, https://code.hass.lan) as a sidecar of the same pod: it edits the same /config
+# PVC (a separate pod could not mount an RWO volume reliably). It has NO login of its own: access is authentik SSO
+# (k8s/apps/auth/authentik, host list in access/access.yaml), and the NetworkPolicy (templates/networkpolicy.yaml) lets
+# only the authentik server pods reach port 8443.
 codeServer:
   enabled: true
   image:

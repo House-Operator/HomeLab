@@ -73,9 +73,9 @@ grafana:
   deploymentStrategy:
     type: Recreate
     rollingUpdate: ~
-  # Dex OIDC SSO (GitHub). Client secret comes from the grafana-oidc Secret via
+  # authentik OIDC SSO (GitHub). Client secret comes from the grafana-oidc Secret via
   # envFromSecret (key GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET → client_secret).
-  # Dex is public (Cloudflare, valid cert) so no internal-CA mount is needed.
+  # authentik is public (Cloudflare, valid cert) so no internal-CA mount is needed.
   envFromSecret: grafana-oidc
   grafana.ini:
     server:
@@ -87,12 +87,13 @@ grafana:
       disable_login_form: true
     auth.generic_oauth:
       enabled: true
-      name: Dex
+      name: authentik
       client_id: grafana
-      scopes: "openid profile email groups"
-      auth_url: https://dex.ogizhelev.com/dex/auth
-      token_url: https://dex.ogizhelev.com/dex/token
-      api_url: https://dex.ogizhelev.com/dex/userinfo
+      # authentik puts `groups` into the profile scope.
+      scopes: "openid profile email"
+      auth_url: https://auth.ogizhelev.com/application/o/authorize/
+      token_url: https://auth.ogizhelev.com/application/o/token/
+      api_url: https://auth.ogizhelev.com/application/o/userinfo/
       login_attribute_path: preferred_username
       groups_attribute_path: groups
       # GitHub team -> Grafana role, GENERATED from access/access.yaml; users in no listed

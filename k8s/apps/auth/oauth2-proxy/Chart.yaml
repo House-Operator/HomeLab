@@ -1,5 +1,0 @@
-apiVersion: v2
-name: oauth2-proxy
-description: Dex SSO front door for the haos tools under hass.lan (code-server, ESPHome, MQTT Explorer)
-type: application
-version: 0.1.0

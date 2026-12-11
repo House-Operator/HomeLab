@@ -18,7 +18,7 @@ misconfigurations:
     paths:
       - k8s/apps/auth/rbac/manifests/clusterrolebindings.yaml
     statement: >-
-      Intentional: maps the House-Operator:admins GitHub team (via Dex) to
+      Intentional: maps the House-Operator:admins GitHub team (via authentik) to
       cluster-admin. This binding IS the cluster's admin access model.
 
   - id: AVD-KSV-0012
@@ -158,3 +158,22 @@ misconfigurations:
     statement: >-
       ESPHome (PlatformIO) and the Node-based MQTT Explorer write to their root filesystems
       (toolchain/runtime caches, npm/tmp); a read-only rootfs breaks them.
+
+  - id: AVD-KSV-0109
+    paths:
+      - k8s/apps/auth/authentik/manifests/blueprint-apps.configmap.yaml
+      - k8s/apps/auth/authentik/manifests/blueprint-github.configmap.yaml
+    statement: >-
+      False positive on FIELD NAMES: authentik blueprints are declarative config whose attributes are
+      called client_secret / consumer_secret / token. No secret value is in these ConfigMaps: client
+      secrets and the GitHub OAuth credentials are read with `!Env` from the sealed `authentik-secrets`
+      Secret, and `token` is the GitHub API token variable inside the property-mapping expression.
+
+  - id: AVD-KSV-01010
+    paths:
+      - k8s/apps/auth/authentik/manifests/blueprint-apps.configmap.yaml
+      - k8s/apps/auth/authentik/manifests/blueprint-github.configmap.yaml
+    statement: >-
+      False positive on field names (`signing_key`, `consumer_key`): the signing key is a !Find
+      reference to authentik's own self-signed certificate-keypair object and `consumer_key` is the
+      public GitHub OAuth client id read with `!Env`. No key material is stored in the ConfigMaps.

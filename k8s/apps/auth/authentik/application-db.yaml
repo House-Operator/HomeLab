@@ -1,30 +1,28 @@
+# PostgreSQL for authentik (CloudNativePG; the operator is k8s/infra/database/cloudnative-pg).
+# Family member of the authentik unit: its own Application so the database comes up (wave 1) before authentik (wave 2).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
-  name: oauth2-proxy
+  name: authentik-db
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    # After Dex (wave 1) and the Gateway; the backends it fronts live in wave 3-4 (haos).
-    argocd.argoproj.io/sync-wave: "4"
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   project: homelab
   source:
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
-    path: k8s/apps/auth/oauth2-proxy
-    helm:
-      releaseName: oauth2-proxy
-      valueFiles:
-        - values.yaml
+    path: k8s/apps/auth/authentik/manifests-db
   destination:
     server: https://kubernetes.default.svc
-    namespace: oauth2-proxy
+    namespace: authentik
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - ServerSideApply=true
