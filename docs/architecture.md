@@ -8,7 +8,7 @@ and the build order.
 
 ```mermaid
 flowchart TB
-  subgraph GH["GitHub — House-Operator/HomeLab (private)"]
+  subgraph GH["GitHub — House-Operator/HomeLab (public)"]
     REPO[(Repo: tofu/ + k8s/ + .github/)]
     ACT[GitHub Actions\ntofu plan/apply + validate]
   end
@@ -85,8 +85,8 @@ flowchart TB
 | **cert-manager** | Internal CA / TLS for in-cluster services |
 | **CloudNativePG** | PostgreSQL operator (`cnpg-system`); apps declare a `Cluster` in their own namespace (first: Home Assistant recorder in `haos`) |
 | **Home Assistant** (`haos`) | HA Container + code-server sidecar, recorder on CloudNativePG, LAN IP `10.10.4.63`; replaces the HAOS VM (rolled out in steps, see `k8s/apps/home/home-assistant/README.md`) |
-| **ESPHome / MQTT Explorer** (`haos`) | ESPHome Device Builder and MQTT Explorer, LAN-only; replace the HAOS add-ons. Reached at `https://hass.lan/esphome/` and `/mqtt/` (and code-server at `/code/`) through the Dex SSO front door below |
-| **oauth2-proxy** (`oauth2-proxy`) | Dex SSO front door for tools with no OIDC of their own: one `services` list in `k8s/apps/auth/oauth2-proxy/values.yaml` drives the proxy upstreams and the `hass.lan` routes; backends accept traffic only from it (NetworkPolicy). Allowed teams come from `access/access.yaml` |
+| **ESPHome / MQTT Explorer** (`haos`) | ESPHome Device Builder and MQTT Explorer, LAN-only; replace the HAOS add-ons. Reached at `https://esphome.hass.lan/` and `https://mqtt.hass.lan/` (and code-server at `https://code.hass.lan/`) through the authentik login in front of them (below) |
+| **authentik** (`authentik`, `authentik-db`) | The one SSO: OIDC provider for Kubernetes (kubelogin, PKCE), Argo CD, Vault and Grafana, and — through its embedded proxy outpost — the login in front of tools without OIDC of their own (one `*.hass.lan` host per tool, backends accept traffic only from the authentik pods via NetworkPolicy). Sign-in with the GitHub org (teams → groups) or a passkey. All configuration is blueprints in Git, generated from `access/access.yaml`; state (users, passkeys, sessions) is in a 2-instance CloudNativePG cluster. Public at `auth.ogizhelev.com`. Audit + break-glass: [auth-audit.md](auth-audit.md) |
 | **Access model** | GitHub team → role for k8s RBAC, Argo CD, Vault and Grafana, defined once in `access/access.yaml` and rendered into each system's native config (`hack/lint/access.py`); see [access.md](access.md) |
 | **Gateway API** | North-south routing in front of apps |
 | **cloudflared** | Outbound tunnel for external access via your domain (migrated off the old LXC) |
@@ -120,7 +120,7 @@ flowchart TB
    optional MikroTik **bridge-filter** L2 ACLs.
 5. **prod/dev share a subnet** → isolation is k8s-layer only (separate clusters, Argo CD, and
    Sealed-Secrets keys). Reversible: move dev → VLAN 5 for network isolation.
-6. **Repo hardening** — private; branch protection; signed commits; secret scanning + push
+6. **Repo hardening** — public repo (so nothing secret in it: SealedSecrets only); branch protection; signed commits; secret scanning + push
    protection; read-only deploy token for Argo CD.
 7. PSA `restricted` default; least-privilege RBAC; default-deny NetworkPolicies (allow DNS first).
 8. Public exposure only through the Cloudflare Tunnel (outbound; no inbound ports).
