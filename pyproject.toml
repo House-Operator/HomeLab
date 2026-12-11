@@ -77,7 +77,7 @@ typeCheckingMode = "strict"
 pythonVersion = "3.13"
 
 [tool.pytest.ini_options]
-testpaths = ["hack/k3d/tests", "hack/bootstrap/tests", "hack/backup/tests", "hack/ci/tests"]
+testpaths = ["hack/k3d/tests", "hack/bootstrap/tests", "hack/backup/tests", "hack/ci/tests", "hack/lint/tests"]
 pythonpath = ["hack/bootstrap/src", "hack/backup/src"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 

@@ -1,0 +1,35 @@
+# Who may do what. THE single place to grant a GitHub team access.
+#
+# Team slugs are the GitHub team slugs of the org (Settings -> Teams -> the slug in the URL, lowercase,
+# e.g. team "ViewOnly" = `viewonly`). Dex (GitHub connector) surfaces membership as the OIDC group
+# "<org>:<slug>", which every system below matches on.
+#
+# After editing this file run:   python3 -I hack/lint/access.py          (rewrites the generated blocks)
+# CI runs:                       python3 -I hack/lint/access.py --check  (fails on drift)
+# New team? Also make Dex emit the group:  scripts/dex-config-edit.sh ensure-team <slug>   (docs/access.md)
+#
+# A team that is missing from a system simply has no access there.
+org: House-Operator
+teams:
+  - admins
+  - viewonly
+
+systems:
+  # ClusterRole bound with a ClusterRoleBinding (kubeconfig/kubectl access).
+  # Built-ins: cluster-admin, admin, edit, view (`view` cannot read Secrets).
+  kubernetes:
+    admins: cluster-admin
+    viewonly: view
+  # Argo CD built-in roles: role:admin, role:readonly.
+  argocd:
+    admins: role:admin
+    viewonly: role:readonly
+  # Vault policy attached to the team's external identity group. `admin` is created by the vault
+  # unit; any other name needs access/vault-policies/<name>.hcl.
+  vault:
+    admins: admin
+    viewonly: viewonly
+  # Grafana org role: Admin, Editor or Viewer. Users in no listed team are rejected (strict).
+  grafana:
+    admins: Admin
+    viewonly: Viewer
