@@ -1,12 +1,12 @@
 # Who may do what. THE single place to grant a GitHub team access.
 #
 # Team slugs are the GitHub team slugs of the org (Settings -> Teams -> the slug in the URL, lowercase,
-# e.g. team "ViewOnly" = `viewonly`). Dex (GitHub connector) surfaces membership as the OIDC group
-# "<org>:<slug>", which every system below matches on.
+# e.g. team "ViewOnly" = `viewonly`). authentik (GitHub source, k8s/apps/auth/authentik) turns the user's team
+# membership into the OIDC group "<org>:<slug>", which every system below matches on.
 #
 # After editing this file run:   python3 -I hack/lint/access.py          (rewrites the generated blocks)
 # CI runs:                       python3 -I hack/lint/access.py --check  (fails on drift)
-# New team? Also make Dex emit the group:  scripts/dex-config-edit.sh ensure-team <slug>   (docs/access.md)
+# A new team needs nothing else: authentik reads ALL the user's teams of the org at login (docs/access.md).
 #
 # A team that is missing from a system simply has no access there.
 org: House-Operator
@@ -33,8 +33,24 @@ systems:
   grafana:
     admins: Admin
     viewonly: Viewer
-  # Teams allowed through the oauth2-proxy front door in front of the write-capable tools at
-  # hass.lan/code (code-server), /esphome and /mqtt (MQTT Explorer). ViewOnly is deliberately absent:
-  # none of these tools has a read-only mode.
-  hass-tools:
-    - admins
+  # Tools without a login of their own, protected by authentik's proxy provider (embedded outpost). One host per
+  # tool under hass.lan (the outpost routes by host, not by path); the wildcard TLS listener `lan-tls-hass-tools`
+  # covers any new *.hass.lan name. Each tool: public `host`, in-cluster `upstream`, and the teams allowed in.
+  # ViewOnly is deliberately absent: none of these tools has a read-only mode.
+  # Every upstream must accept traffic only from the authentik server pods (NetworkPolicy in the tool's chart).
+  tools:
+    code:
+      title: code-server
+      host: code.hass.lan
+      upstream: http://home-assistant-code.haos.svc.cluster.local:8443
+      teams: [admins]
+    esphome:
+      title: ESPHome Device Builder
+      host: esphome.hass.lan
+      upstream: http://esphome.haos.svc.cluster.local:6052
+      teams: [admins]
+    mqtt:
+      title: MQTT Explorer
+      host: mqtt.hass.lan
+      upstream: http://mqtt-explorer.haos.svc.cluster.local:4000
+      teams: [admins]
