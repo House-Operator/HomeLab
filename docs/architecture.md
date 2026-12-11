@@ -79,7 +79,7 @@ flowchart TB
 | Component | Role |
 |---|---|
 | **Cilium** | CNI (kube-proxy-less), L2 LoadBalancer (LB-IPAM pool `10.10.4.60–.90`), and **host firewall** protecting node APIs |
-| **Proxmox CSI** | PersistentVolumes on ZFS `rpool` (StorageClass `nvme`). HDD pool → `hdd` class later |
+| **Proxmox CSI** | PersistentVolumes on ZFS `rpool` (StorageClass `nvme`, default) and on the HDD pool `hdd` (StorageClass `hdd`, opt-in) |
 | **Argo CD** | GitOps engine; self-managed; one instance per cluster |
 | **Sealed Secrets** | Encrypted-in-Git app secrets; per-cluster key generated on first controller start; backed up daily by the `backup-cluster` workflow (restic→R2) and to the offline bundle, and restored into `kube-system` before the controller first starts during recovery (see `docs/disaster-recovery.md`) |
 | **cert-manager** | Internal CA / TLS for in-cluster services |
@@ -141,6 +141,6 @@ flowchart TB
 7. **dev cluster** (after RAM upgrade) — clone the prod pattern on VLAN 4 `.20–.22`.
 
 ## 9. Known follow-ups
-- 4-HDD ZFS pool on `hp` not created yet → future `hdd` StorageClass (Frigate recordings / bulk).
+- 4×4 TB raidz1 pool `hdd` on `hp` (moved from the old host, imported and renamed); Proxmox storage `hdd-prod` = dataset `hdd/k8s/prod` (quota 2T; one child dataset + storage per cluster) → StorageClass `hdd` (Frigate recordings / bulk).
 - Second GPU → dedicate to Ollama.
 - dev cluster deferred until the RAM upgrade.
