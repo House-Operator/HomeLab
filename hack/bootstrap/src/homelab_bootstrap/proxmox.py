@@ -203,8 +203,9 @@ def _mapped_path(entry: str, node: str) -> str | None:
 def ensure_usb_mappings(ctx: Context) -> None:
     """Proxmox USB resource mappings (e.g. the Coral), pinned to the *detected* physical port.
 
-    A missing mapping needs the device attached (exactly one match); an existing one is left
-    alone unless the device now sits in another port, which re-points it.
+    A missing mapping needs the device attached (exactly one match). An existing one is left alone
+    unless the device now sits in another port, which re-points it; if the device is gone the
+    mapping is left as is, with a warning when another device has taken over its port.
     """
     devices = ctx.inputs.proxmox.usb
     if not devices:
@@ -221,8 +222,12 @@ def ensure_usb_mappings(ctx: Context) -> None:
     for device in devices:
         found = scan.ports_of(device.device_ids)
         if device.mapping_id in existing:
-            mapped = {_mapped_path(entry, node) for entry in existing[device.mapping_id]}
-            if len(found) == 1 and not set(found) <= mapped:
+            mapped = {
+                path for entry in existing[device.mapping_id] if (path := _mapped_path(entry, node))
+            }
+            if found.keys() & mapped:
+                log.info("ok: USB mapping %s", device.mapping_id)
+            elif len(found) == 1:
                 ((port, dev_id),) = found.items()
                 log.info(
                     "USB mapping %s: device moved to port %s, re-pointing", device.mapping_id, port
@@ -231,8 +236,23 @@ def ensure_usb_mappings(ctx: Context) -> None:
                     "pvesh", "set", f"/cluster/mapping/usb/{device.mapping_id}",
                     "--map", f"node={node},id={dev_id},path={port}", mutating=True,
                 )  # fmt: skip
+            elif found:
+                log.warning(
+                    "USB mapping %s: %d matching devices (ports %s), none at the mapped port; "
+                    "unplug the duplicates and re-run to re-point it",
+                    device.mapping_id, len(found), ", ".join(found),
+                )  # fmt: skip
             else:
-                log.info("ok: USB mapping %s", device.mapping_id)
+                squatters = {p: scan.devices[p] for p in sorted(mapped) if p in scan.devices}
+                if squatters:  # the VM would fail with "'id' does not match for '<mapping>'"
+                    log.warning(
+                        "USB mapping %s: device not attached, and its mapped port is now held by "
+                        "%s; plug the device back in and re-run",
+                        device.mapping_id,
+                        ", ".join(f"{dev} at {port}" for port, dev in squatters.items()),
+                    )
+                else:
+                    log.info("ok: USB mapping %s (device not attached)", device.mapping_id)
             continue
         if len(found) != 1:
             raise ConfigurationError(

@@ -272,6 +272,30 @@ def test_usb_mapping_survives_the_device_being_unplugged(make_context, pve: Fake
     assert gone.mutating() == []
 
 
+def test_usb_mapping_follows_the_device_when_another_took_its_port(
+    make_context, pve: FakeProxmox, caplog: pytest.LogCaptureFixture
+) -> None:
+    proxmox.ensure_usb_mappings(make_context(FakeShell(pve)))
+    pve.usb_sysfs["2-3"] = "1058:0820"  # a disk now sits where the Coral was ...
+    pve.usb_sysfs["2-1"] = "1a6e:089a"  # ... and the Coral is in another port
+    moved = FakeShell(pve)
+    proxmox.ensure_usb_mappings(make_context(moved))
+    assert pve.usb_mappings == {"coral-usb": "node=hp,id=1a6e:089a,path=2-1"}
+    assert len(moved.mutating()) == 1
+
+
+def test_usb_mapping_warns_when_the_port_is_taken_and_the_device_is_gone(
+    make_context, pve: FakeProxmox, caplog: pytest.LogCaptureFixture
+) -> None:
+    proxmox.ensure_usb_mappings(make_context(FakeShell(pve)))
+    pve.usb_sysfs["2-3"] = "1058:0820"
+    taken = FakeShell(pve)
+    with caplog.at_level("WARNING"):
+        proxmox.ensure_usb_mappings(make_context(taken))
+    assert taken.mutating() == []
+    assert "1058:0820 at 2-3" in caplog.text
+
+
 @pytest.mark.parametrize("attached", [[], ["2-3", "2-4"]], ids=["absent", "ambiguous"])
 def test_usb_mapping_needs_exactly_one_device(
     make_context, pve: FakeProxmox, attached: list[str]
