@@ -33,7 +33,7 @@ running HAOS instance (VM 106 on `pve`).
 4. Edit the copied config: `recorder.db_url: !env_var HA_DB_URL`; drop the `hassio` / Google Drive Backup
    entries; verify the MQTT entry; add
    `http: {use_x_forwarded_for: true, trusted_proxies: [<Cilium Gateway / node range>]}` for the reverse proxy.
-5. `replicas: 1`; verify on `http://ha.lan` and `http://10.10.4.63:8123`.
+5. `replicas: 1`; verify on `http://hass.lan` and `http://10.10.4.63:8123`.
 6. Move the public apex route to the `home-assistant` Service and delete
    `k8s/infra/network/temp-network/manifests/homeassistant.yaml`; point the companion apps' internal URL at
    the new address.
