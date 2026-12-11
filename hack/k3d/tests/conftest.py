@@ -117,6 +117,16 @@ def homelab_tree(root: Path) -> Path:
     write(root, "k8s/clusters/prod/project.yaml", PROJECT)
     write(root, "k8s/apps/auth/dex/application.yaml", DEX_APP)
     write(root, "k8s/apps/auth/dex/values.yaml", "replicaCount: 2\n")
+    write(
+        root,
+        "k8s/apps/auth/authentik/values.yaml",
+        "server:\n  replicas: 2\nworker:\n  replicas: 2\n",
+    )
+    write(
+        root,
+        "k8s/apps/auth/authentik/manifests-db/cluster.yaml",
+        "kind: Cluster\nspec:\n  instances: 2\n",
+    )
     write(root, "k8s/apps/auth/dex/manifests/github-oauth.sealedsecret.yaml", SEALED_SECRET)
     write(root, "k8s/infra/network/cilium/application.yaml", CILIUM_APP)
     write(root, "k8s/apps/media/frigate/application.yaml", FRIGATE_APP)

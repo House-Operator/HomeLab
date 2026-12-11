@@ -60,7 +60,11 @@ def test_default_patches_make_the_tree_syncable(tmp_path: Path) -> None:
         "vault-ui",
         "vault-ui",
     ]
-    assert load_documents(tree / "k8s/apps/auth/dex/values.yaml")[0] == {"replicaCount": 1}
+    authentik = load_documents(tree / "k8s/apps/auth/authentik/values.yaml")[0]
+    assert get_in(authentik, "server", "replicas") == 1
+    assert get_in(authentik, "worker", "replicas") == 1
+    database = load_documents(tree / "k8s/apps/auth/authentik/manifests-db/cluster.yaml")[0]
+    assert get_in(database, "spec", "instances") == 1
     gateway = load_documents(tree / "k8s/infra/network/gateway/manifests/gateway.yaml")[0]
     assert get_in(gateway, "spec", "gatewayClassName") == "nginx"
     assert "cilium {{ .x }}" in (tree / "k8s/infra/network/gateway/templates/t.yaml").read_text()

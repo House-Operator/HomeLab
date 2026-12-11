@@ -36,19 +36,9 @@ DOCKER_CONFIG_STUB = SecretStr(
 MOSQUITTO_PASSWORD_FILE_STUB = SecretStr(
     "ci:$7$101$cistubsaltstubsalt$cistubhashstubhashstubhashstubhashstubhashAA"
 )
-# A minimal Dex config that starts: the committed dex-config SealedSecret holds the WHOLE
-# Dex config (a generic `{}` makes Dex exit: no storage/issuer), so it gets a parseable,
-# credential-free stand-in (in-memory storage, local password DB, no real connector).
-DEX_CONFIG_STUB = SecretStr(
-    "issuer: http://dex.ci.invalid/dex\n"
-    "storage:\n"
-    "  type: memory\n"
-    "web:\n"
-    "  http: 0.0.0.0:5556\n"
-    "enablePasswordDB: true\n"
-)
-# oauth2-proxy refuses to start unless the cookie secret is 16/24/32 bytes (the generic stub is 25).
-OAUTH2_PROXY_COOKIE_STUB = SecretStr("ci-mock-cookie-secret-0123456789")
+# authentik reads the first-start admin password as a Django-style hash: a well-formed one
+# that matches nothing.
+AUTHENTIK_BOOTSTRAP_HASH_STUB = SecretStr("pbkdf2_sha256$1$cistub$Y2ktc3R1Yi1ub3QtYS1yZWFsLWhhc2g=")
 
 
 class Sealer(Protocol):
@@ -76,8 +66,9 @@ class FakeValues(BaseModel):
     # (`config.yaml`) whose stub depends on which secret they belong to.
     by_secret: dict[str, SecretStr] = Field(
         default_factory=lambda: {
-            "dex/dex-config/config.yaml": DEX_CONFIG_STUB,
-            "oauth2-proxy/oauth2-proxy-secrets/cookie-secret": OAUTH2_PROXY_COOKIE_STUB,
+            "authentik/authentik-secrets/AUTHENTIK_BOOTSTRAP_PASSWORD_HASH": (
+                AUTHENTIK_BOOTSTRAP_HASH_STUB
+            ),
         }
     )
     by_suffix: tuple[tuple[str, SecretStr], ...] = (

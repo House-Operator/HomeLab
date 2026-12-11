@@ -257,7 +257,7 @@ def default_patches(ci_ref: CiRef) -> tuple[MirrorPatch, ...]:
             "vault -> dev mode (auto-unsealed, in-memory; no prod unseal keys needed)",
         ),
         # Documented exemption: this PostSync hook configures the prod HA Vault's real
-        # GitHub/GitHub-Actions/Dex OIDC auth, waits on the HA-only `vault-active` Service and
+        # GitHub/GitHub-Actions/authentik OIDC auth, waits on the HA-only `vault-active` Service and
         # authenticates with the prod root token, so it would sit Running forever here.
         RemoveFile(
             "k8s/apps/security/vault/manifests/configure-auth.yaml",
@@ -271,8 +271,18 @@ def default_patches(ci_ref: CiRef) -> tuple[MirrorPatch, ...]:
             "vault-ui",
             "vault HTTPRoute: vault-active -> vault-ui (no HA Service in dev mode)",
         ),
-        # Prod runs 2 replicas with a hostname anti-affinity a single k3d node can't satisfy.
-        SetValues("k8s/apps/auth/dex/values.yaml", ((("replicaCount",), 1),), "dex -> 1 replica"),
+        # Prod runs authentik as 2 server + 2 worker replicas on a 2-instance database; one k3d
+        # node (and the runner's memory) wants one of each.
+        SetValues(
+            "k8s/apps/auth/authentik/values.yaml",
+            ((("server", "replicas"), 1), (("worker", "replicas"), 1)),
+            "authentik -> 1 server + 1 worker",
+        ),
+        SetValues(
+            "k8s/apps/auth/authentik/manifests-db/cluster.yaml",
+            ((("spec", "instances"), 1),),
+            "authentik-db -> 1 instance",
+        ),
         # The ServiceMonitor CRD and the `monitoring` namespace (the dashboard ConfigMap's
         # target) only appear with kube-prometheus-stack, a later sync wave than sealed-secrets.
         SetValues(
