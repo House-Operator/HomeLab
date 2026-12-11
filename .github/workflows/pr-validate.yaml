@@ -68,11 +68,15 @@ jobs:
           # ecosystem omits a standalone CRD schema. Vendor future custom-resource
           # schemas under hack/crd-schemas/ (see scripts/gen-crd-schemas.sh).
           #
-          # The frigate chart's templates/ are Helm sources (contain {{ }}), not
-          # standalone manifests — exclude them here and validate the RENDERED
-          # chart in the next step instead.
-          files=$(grep -rlE '^kind:' k8s --include='*.yaml' \
-                  | grep -vE '^k8s/apps/media/frigate/templates/')
+          # The templates/ of every local Helm chart (a dir with a Chart.yaml) are Helm
+          # sources (contain {{ }}), not standalone manifests — exclude them here and
+          # validate the RENDERED charts in the next step instead.
+          shopt -s globstar nullglob
+          exclude='^$'
+          for chartfile in k8s/**/Chart.yaml; do
+            exclude="$exclude|^$(dirname "$chartfile")/templates/"
+          done
+          files=$(grep -rlE '^kind:' k8s --include='*.yaml' | grep -vE "$exclude")
           echo "$files" | tr '\n' '\0' | xargs -0 kubeconform \
             -strict -summary -skip CustomResourceDefinition \
             -schema-location default \
@@ -106,9 +110,11 @@ jobs:
           python3 - <<'PY'
           import glob, sys, yaml
           # Helm chart templates (contain {{ }}) are not standalone YAML — skip
-          # them here; the rendered chart is schema-checked in the kubeconform
-          # job. Chart.yaml / values.yaml are plain YAML and stay covered.
-          skip = ("k8s/apps/media/frigate/templates/",)
+          # them here (every local chart: a dir with a Chart.yaml); the rendered chart
+          # is schema-checked in the kubeconform job. Chart.yaml / values.yaml are
+          # plain YAML and stay covered.
+          import os
+          skip = tuple(os.path.dirname(c) + "/templates/" for c in glob.glob("k8s/**/Chart.yaml", recursive=True))
           bad = []
           for f in glob.glob("**/*.yaml", recursive=True) + glob.glob("**/*.yml", recursive=True):
               if f.startswith(skip):
