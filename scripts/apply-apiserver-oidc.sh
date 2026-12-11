@@ -10,6 +10,10 @@
 # identical, trailing slash included). The admin client-certificate kubeconfig does not depend on OIDC and
 # keeps working whatever happens here. Do not run while a workflow is applying.
 #
+# The username claim is `preferred_username` (the GitHub login), NOT `email`: with `claim: email` kube-apiserver also
+# demands email_verified=true, which authentik's default email scope never sets for a GitHub sign-in
+# ("oidc: email not verified" -> Unauthorized). RBAC is bound to groups, so the username is only an audit label.
+#
 # Requires: talosctl configured (~/.talos/config), kubectl to the cluster.
 set -euo pipefail
 
@@ -36,7 +40,7 @@ configuration:
           - ${CLIENT_ID}
       claimMappings:
         username:
-          claim: email
+          claim: preferred_username
           prefix: ""
         groups:
           claim: groups
