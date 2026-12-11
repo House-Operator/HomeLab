@@ -25,7 +25,7 @@ kubectl --kubeconfig="$KUBECONFIG" config set-credentials oidc-user \
   --exec-arg=get-token \
   "--exec-arg=--oidc-issuer-url=${ISSUER}" \
   --exec-arg=--oidc-client-id=kubernetes \
-  --exec-arg=--oidc-use-pkce \
+  --exec-arg=--oidc-pkce-method=S256 \
   --exec-arg=--oidc-extra-scope=profile \
   --exec-arg=--oidc-extra-scope=email \
   --exec-arg=--oidc-extra-scope=offline_access
