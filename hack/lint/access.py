@@ -286,9 +286,10 @@ def blueprint_tools(data: dict[str, Any]) -> str:
         "      name: authentik Embedded Outpost",
         "      type: proxy",
         "      config:",
-        "        # API calls stay inside the pod; only browser redirects use the public host.",
-        "        authentik_host: http://localhost:9000",
-        "        authentik_host_browser: https://auth.ogizhelev.com",
+        "        # The embedded outpost reaches the core over a unix socket, and since 2026.11 it uses",
+        "        # `authentik_host` as the host in every browser redirect (authorize / end-session / issuer);",
+        "        # `authentik_host_browser` is ignored for it. So this MUST be the public URL, not localhost.",
+        "        authentik_host: https://auth.ogizhelev.com",
         "      providers:",
         *[f"        - !KeyOf provider-{name}" for name in tools],
     ]
