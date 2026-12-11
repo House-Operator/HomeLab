@@ -1,0 +1,9 @@
+apiVersion: v2
+name: home-assistant
+description: >-
+  Home Assistant (Container) for the HomeLab cluster, namespace `haos`: deployment with an
+  optional code-server sidecar on the same /config PVC, services (ClusterIP + a pinned LAN
+  LoadBalancer IP), HTTPRoutes, and the CloudNativePG recorder database. Images and every
+  tunable live in values.yaml. ESPHome and MQTT Explorer are sibling units in the same namespace.
+type: application
+version: 0.1.0

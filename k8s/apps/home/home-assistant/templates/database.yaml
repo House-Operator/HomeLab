@@ -1,0 +1,44 @@
+{{- if .Values.database.enabled }}
+{{- $db := .Values.database }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $db.name }}
+  namespace: haos
+spec:
+  instances: {{ $db.instances }}
+  imageName: {{ $db.image.repository }}:{{ $db.image.tag }}
+  enableSuperuserAccess: false
+  storage:
+    size: {{ $db.size }}
+    storageClass: {{ $db.storageClassName }}
+  resources:
+    {{- toYaml $db.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- toYaml $db.parameters | nindent 6 }}
+  bootstrap:
+    initdb:
+      database: {{ $db.database }}
+      owner: {{ $db.owner }}
+      {{- if $db.import.enabled }}
+      import:
+        type: microservice
+        databases:
+          - {{ $db.import.database }}
+        source:
+          externalCluster: lxc-postgres
+      {{- end }}
+  {{- if $db.import.enabled }}
+  externalClusters:
+    - name: lxc-postgres
+      connectionParameters:
+        host: {{ $db.import.host | quote }}
+        port: {{ $db.import.port | quote }}
+        user: {{ $db.import.user | quote }}
+        dbname: {{ $db.import.database | quote }}
+      password:
+        name: {{ $db.import.secretName }}
+        key: password
+  {{- end }}
+{{- end }}

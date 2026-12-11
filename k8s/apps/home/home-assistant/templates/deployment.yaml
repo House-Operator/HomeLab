@@ -1,0 +1,112 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home-assistant
+  namespace: haos
+  labels:
+    app: home-assistant
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: home-assistant
+  template:
+    metadata:
+      labels:
+        app: home-assistant
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: home-assistant
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          # Root: the image's s6-overlay init chowns /config and drops privileges itself
+          # (.trivyignore.yaml). No extra capabilities are requested.
+          env:
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+            {{- if .Values.database.enabled }}
+            - name: HA_DB_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.name }}-app
+                  key: uri
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8123
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /manifest.json
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - name: config
+              mountPath: /config
+        {{- if .Values.codeServer.enabled }}
+        - name: code-server
+          image: {{ .Values.codeServer.image.repository }}:{{ .Values.codeServer.image.tag }}
+          # Runs as root so it can edit the files Home Assistant (root) owns on the shared PVC.
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+          args:
+            - --bind-addr=0.0.0.0:8443
+            - --auth=password
+            - --disable-telemetry
+            - /config
+          env:
+            - name: HOME
+              value: /tmp/code-server
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: home-assistant-code-server
+                  key: PASSWORD
+          ports:
+            - name: code
+              containerPort: 8443
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.codeServer.resources | nindent 12 }}
+          readinessProbe:
+            tcpSocket:
+              port: code
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: code-server-home
+              mountPath: /tmp/code-server
+        {{- end }}
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: home-assistant-config
+        {{- if .Values.codeServer.enabled }}
+        - name: code-server-home
+          emptyDir: {}
+        {{- end }}
