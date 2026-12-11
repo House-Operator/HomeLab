@@ -26,8 +26,8 @@ data:
           property_mappings:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
           # Group changes are only seen at sign-in, so the session is short.
-          access_token_validity: hours=4
-          refresh_token_validity: hours=4
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
       - model: authentik_core.application
         identifiers:
           slug: code
@@ -49,8 +49,8 @@ data:
           property_mappings:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
           # Group changes are only seen at sign-in, so the session is short.
-          access_token_validity: hours=4
-          refresh_token_validity: hours=4
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
       - model: authentik_core.application
         identifiers:
           slug: esphome
@@ -72,8 +72,8 @@ data:
           property_mappings:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
           # Group changes are only seen at sign-in, so the session is short.
-          access_token_validity: hours=4
-          refresh_token_validity: hours=4
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
       - model: authentik_core.application
         identifiers:
           slug: mqtt

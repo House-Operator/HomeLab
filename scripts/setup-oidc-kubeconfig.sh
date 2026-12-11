@@ -18,7 +18,7 @@ CLUSTER="prod"  # must match the cluster name already in the kubeconfig
 ISSUER="${ISSUER:-https://auth.ogizhelev.com/application/o/kubernetes/}"
 
 # Add the OIDC exec user. `profile` carries the groups claim; offline_access gives a refresh token so you do
-# not open the browser every hour (refresh tokens live 12h, see the authentik blueprint).
+# not open the browser every hour (refresh tokens live 3h, see the authentik blueprint).
 kubectl --kubeconfig="$KUBECONFIG" config set-credentials oidc-user \
   --exec-api-version=client.authentication.k8s.io/v1beta1 \
   --exec-command=kubectl-oidc_login \

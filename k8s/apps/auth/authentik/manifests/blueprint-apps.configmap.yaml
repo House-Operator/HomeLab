@@ -40,9 +40,10 @@ data:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
           issuer_mode: per_provider
           # Short lived on purpose: a team removal takes effect at the next GitHub login, so a stolen or stale
-          # kubeconfig token must not outlive the working day.
+          # kubeconfig token must not outlive it. Access token 1 h; the refresh token (what lets kubectl skip the
+          # browser) is capped at 3 h, the same as every session in the stack.
           access_token_validity: hours=1
-          refresh_token_validity: hours=12
+          refresh_token_validity: hours=3
       - model: authentik_core.application
         identifiers:
           slug: kubernetes
@@ -77,7 +78,7 @@ data:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
           issuer_mode: per_provider
           access_token_validity: hours=1
-          refresh_token_validity: hours=12
+          refresh_token_validity: hours=3
       - model: authentik_core.application
         identifiers:
           slug: argocd
@@ -112,7 +113,7 @@ data:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
           issuer_mode: per_provider
           access_token_validity: hours=1
-          refresh_token_validity: hours=12
+          refresh_token_validity: hours=3
       - model: authentik_core.application
         identifiers:
           slug: vault
@@ -143,7 +144,7 @@ data:
             - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
           issuer_mode: per_provider
           access_token_validity: hours=1
-          refresh_token_validity: hours=12
+          refresh_token_validity: hours=3
       - model: authentik_core.application
         identifiers:
           slug: grafana

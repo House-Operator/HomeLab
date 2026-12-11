@@ -87,10 +87,10 @@ grafana:
       disable_login_form: true
       # Grafana re-syncs the user's role from the `groups` claim ONLY at login, and its own defaults keep a session
       # alive for days (7 d inactive / 30 d absolute). A user removed from a GitHub team (or the org) would keep
-      # their old role that long. Force a fresh login at least daily: authentik redirects straight to GitHub, so it is
+      # their old role that long. Force a fresh login at least every 3 h: authentik redirects straight to GitHub, so it is
       # seamless for current members and re-evaluates org membership + teams for everyone else.
-      login_maximum_lifetime_duration: 24h
-      login_maximum_inactive_lifetime_duration: 8h
+      login_maximum_lifetime_duration: 3h
+      login_maximum_inactive_lifetime_duration: 3h
     auth.generic_oauth:
       enabled: true
       name: authentik

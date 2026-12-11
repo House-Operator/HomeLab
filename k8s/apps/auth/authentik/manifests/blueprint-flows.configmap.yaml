@@ -101,7 +101,7 @@ data:
         identifiers:
           name: homelab-login
         attrs:
-          session_duration: hours=12
+          session_duration: hours=3
       - model: authentik_flows.flowstagebinding
         identifiers:
           order: 10

@@ -27,6 +27,9 @@ configs:
     # are host-scoped, so each host must own its own callback). Both callbacks
     # are registered on the authentik argocd client (k8s/apps/auth/authentik blueprint).
     url: https://argocd.ogizhelev.com
+    # Login session (the Argo CD JWT) lives 3 h, then SSO again: authentik redirects straight to GitHub, so a user
+    # removed from a team/org loses access within hours. Default is 24 h.
+    users.session.duration: 3h
     additionalUrls: |
       - https://argocd.lan
     # Disable the built-in local admin account — Argo CD is public, so SSO

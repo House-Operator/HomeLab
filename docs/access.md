@@ -47,9 +47,9 @@ with a valid GitHub account.
 
 Edit `access/access.yaml` (delete the line or change the role), regenerate, merge. Vault: sync the `vault` app as above.
 Already-issued tokens stay valid until they expire; a user with a live authentik session is only re-evaluated at their next
-GitHub login. How long a removed user can still act, at most: authentik session 12 h; OIDC access tokens 1 h (kubectl
-refresh 12 h); tool hosts 4 h; Argo CD UI session 24 h (Argo's default); Grafana 24 h (`login_maximum_lifetime_duration`,
-8 h idle). To cut someone off at once, deactivate their authentik user and disable them in Grafana.
+GitHub login. How long a removed user can still act, at most: authentik session 3 h; OIDC access tokens 1 h (kubectl
+refresh token 3 h); tool hosts 3 h; Argo CD UI session 3 h (`users.session.duration`); Grafana 3 h
+(`login_maximum_lifetime_duration`). To cut someone off at once, deactivate their authentik user and disable them in Grafana.
 
 ## Add a new SSO-protected tool
 

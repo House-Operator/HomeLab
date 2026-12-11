@@ -212,6 +212,33 @@ def test_our_brand_is_the_default_so_the_homelab_sign_in_flow_is_used() -> None:
     assert "flow_authentication" in brands[0]["attrs"]
 
 
+def _hours(value: str) -> int:
+    match = re.fullmatch(r"hours=(\d+)", str(value))
+    assert match, value
+    return int(match.group(1))
+
+
+def test_session_and_token_lifetimes_are_short() -> None:
+    """Group changes only apply at the next GitHub login, so every lifetime is capped: OIDC access tokens 1 h,
+    refresh tokens / proxy sessions / authentik sessions 3 h."""
+    seen = 0
+    for _, d in blueprints().values():
+        for e in d["entries"]:
+            attrs = e.get("attrs", {})
+            if e["model"] == "authentik_providers_oauth2.oauth2provider":
+                assert _hours(attrs["access_token_validity"]) <= 1, attrs["client_id"]
+                assert _hours(attrs["refresh_token_validity"]) <= 3, attrs["client_id"]
+                seen += 1
+            elif e["model"] == "authentik_providers_proxy.proxyprovider":
+                assert _hours(attrs["access_token_validity"]) <= 3
+                assert _hours(attrs["refresh_token_validity"]) <= 3
+                seen += 1
+            elif e["model"] == "authentik_stages_user_login.userloginstage":
+                assert _hours(attrs["session_duration"]) <= 3
+                seen += 1
+    assert seen >= 9
+
+
 def test_sign_in_redirects_straight_to_github() -> None:
     """authentik's login UI auto-redirects only with exactly one source, NO user fields and no passwordless flow."""
     stage = next(
