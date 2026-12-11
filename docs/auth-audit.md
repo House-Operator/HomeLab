@@ -87,7 +87,7 @@ authentik is a single point of login. These paths do **not** depend on it:
 The PR is a **draft**: it carries `SEALED-PLACEHOLDER` secrets and CI refuses to merge it until they are sealed.
 
 1. **GitHub OAuth app**: create one for authentik (or add the callback to the app Dex used) with callback
-   `https://auth.ogizhelev.com/source/oauth/callback/github`; approve the app for the org (the team mapping reads
+   `https://auth.ogizhelev.com/source/oauth/callback/github/` (WITH the trailing slash: authentik sends it literally and GitHub rejects a mismatch); approve the app for the org (the team mapping reads
    `/user/teams`, scope `read:org`).
 2. `scripts/authentik-secrets.py --admin-email <you> [--github-from-dex]` — seals all four secret files in one run.
    Commit them (signed), push, mark the PR ready, merge.
