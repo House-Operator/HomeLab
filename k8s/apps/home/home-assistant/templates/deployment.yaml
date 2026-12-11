@@ -27,7 +27,10 @@ spec:
         - name: home-assistant
           image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
           # Root: the image's s6-overlay init chowns /config and drops privileges itself
-          # (.trivyignore.yaml). No extra capabilities are requested.
+          # (.trivyignore.yaml). No extra capabilities are requested, and nothing needs to gain
+          # privileges (s6 only drops them), so escalation is off.
+          securityContext:
+            allowPrivilegeEscalation: false
           env:
             - name: TZ
               value: {{ .Values.timezone | quote }}
@@ -66,13 +69,13 @@ spec:
         {{- if .Values.codeServer.enabled }}
         - name: code-server
           image: {{ .Values.codeServer.image.repository }}:{{ .Values.codeServer.image.tag }}
-          # Runs as root so it can edit the files Home Assistant (root) owns on the shared PVC.
+          # Runs as root so it can edit the files Home Assistant (root) owns on the shared PVC;
+          # as the owner it needs no capability, so every one is dropped.
           securityContext:
             runAsUser: 0
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
           args:
             - --bind-addr=0.0.0.0:8443
             - --auth=password
