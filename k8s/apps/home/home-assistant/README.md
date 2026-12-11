@@ -9,30 +9,40 @@ backed up with restic. Git owns the infrastructure around it.
 
 ## State of the rollout
 
-`replicas: 0` and `database.enabled: false` until the steps below are done. Nothing here touches the
-running HAOS instance (VM 106 on `pve`).
+The recorder database is declared (`database.enabled: true`, fresh, no import). Nothing here touches the running
+HAOS instance (VM 106 on `pve`).
 
-## Enabling the database (import from the old Postgres LXC)
+## The database (CloudNativePG, starts fresh)
 
-1. `scripts/seal-haos-secrets.sh` (asks for the password of role `haos` on LXC `postgre`, generates the
-   code-server password, writes two SealedSecrets into `templates/`). Commit them.
-2. Set `database.enabled: true`, `database.import.enabled: true` (and `codeServer.enabled: true`).
-3. CloudNativePG creates `home-assistant-db`, imports `homeassistant_db` once (pg_dump | pg_restore), and
-   publishes the secret `home-assistant-db-app` (key `uri`). Check `kubectl -n haos get cluster`.
-   The import only runs when the Cluster is **created**: to re-import (e.g. right before the cutover),
-   delete the Cluster and its PVCs (the app is `Prune=false`), Argo recreates and re-imports.
+`home-assistant-db` is a new, empty PostgreSQL 17 database; Home Assistant creates its schema on first
+start. The old recorder history stays on the old instance (nothing is imported). Credentials are SealedSecrets,
+nothing is generated at runtime:
+
+| Secret | Keys | Used by |
+|---|---|---|
+| `home-assistant-db-app` | `username`, `password` (basic-auth) | CNPG owner role of the database; Home Assistant's `HA_DB_URL` |
+| `home-assistant-code-server` | `PASSWORD` | code-server sidecar (only when `codeServer.enabled`) |
+
+1. `scripts/seal-haos-secrets.sh` generates and seals both (nothing on disk/argv in plaintext); commit the two
+   files it writes into `templates/` **before** merging a change that enables the database.
+2. CloudNativePG creates the Cluster and serves it at `home-assistant-db-rw:5432`. Check `kubectl -n haos get cluster`.
+3. Home Assistant gets `HA_DB_URL`; the migrated `configuration.yaml` uses `recorder: {db_url: !env_var HA_DB_URL}`.
+
+Optional (off): `database.import.enabled: true` imports the old `homeassistant_db` once from the Postgres LXC at
+Cluster creation (`HAOS_IMPORT=1 scripts/seal-haos-secrets.sh` also seals the LXC credentials). The import only
+runs when the Cluster is created.
 
 ## Cutover (manual, in a quiet window)
 
 1. On HAOS: `ha core stop` (the VM stays up as the rollback). **Never run two Home Assistants against the
    same MQTT broker / ESPHome devices / Telegram / Alexa.**
-2. Re-import the database (above) so the last states are included.
+2. (No database step: the recorder database is fresh.)
 3. Copy the old config into the PVC **before the first start** (HA must not run onboarding): a full backup
    without the database, or `/mnt/data/supervisor/homeassistant` from the VM, extracted into the PVC
    through a temporary pod.
 4. Edit the copied config: `recorder.db_url: !env_var HA_DB_URL`; drop the `hassio` / Google Drive Backup
-   entries; verify the MQTT entry; add
-   `http: {use_x_forwarded_for: true, trusted_proxies: [<Cilium Gateway / node range>]}` for the reverse proxy.
+   entries; verify the MQTT entry; add the reverse-proxy block (without it `hass.lan` and the apex return `400 Bad Request`):
+   `http: {use_x_forwarded_for: true, trusted_proxies: [10.244.0.0/16, 10.10.4.0/24]}` (pod CIDR = Cilium Gateway envoy, node range).
 5. `replicas: 1`; verify on `http://hass.lan` and `http://10.10.4.63:8123`.
 6. Move the public apex route to the `home-assistant` Service and delete
    `k8s/infra/network/temp-network/manifests/homeassistant.yaml`; point the companion apps' internal URL at
