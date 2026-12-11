@@ -86,10 +86,10 @@ authentik is a single point of login. These paths do **not** depend on it:
 
 The PR is a **draft**: it carries `SEALED-PLACEHOLDER` secrets and CI refuses to merge it until they are sealed.
 
-1. **GitHub OAuth app**: create one for authentik (or add the callback to the app Dex used) with callback
+1. **GitHub OAuth app**: create one for authentik with callback
    `https://auth.ogizhelev.com/source/oauth/callback/github/` (WITH the trailing slash: authentik sends it literally and GitHub rejects a mismatch); approve the app for the org (the team mapping reads
    `/user/teams`, scope `read:org`).
-2. `scripts/authentik-secrets.py --admin-email <you> [--github-from-dex]` — seals all four secret files in one run.
+2. `scripts/authentik-secrets.py --admin-email <you>` — seals all four secret files in one run.
    Commit them (signed), push, mark the PR ready, merge.
 3. Argo deploys `authentik-db` (wave 1), then `authentik` (wave 2). Check `kubectl -n authentik get pods`, then sign in
    as a GitHub user and verify your `groups` claim.
@@ -99,7 +99,9 @@ The PR is a **draft**: it carries `SEALED-PLACEHOLDER` secrets and CI refuses to
 5. **Last**: `scripts/apply-apiserver-oidc.sh` (Talos config change; run only when no workflow is running) and
    `scripts/setup-oidc-kubeconfig.sh` for the new public-client kubeconfig. Keep the admin kubeconfig.
 6. Clean up what Argo deliberately does not prune (`Prune=false`): `kubectl -n argocd delete application dex oauth2-proxy`,
-   then the empty namespaces `dex` and `oauth2-proxy`; delete the stale Vault KV `dex` entry if present.
+   then the empty namespaces `dex` and `oauth2-proxy`, the Dex CRDs (`kubectl get crd -o name | grep dex.coreos.com |
+   xargs kubectl delete`; Dex used Kubernetes storage, so they are empty once Dex is gone) and the stale Vault KV `dex`
+   entry if present. Done on the prod cluster on 2026-12-11 except the Vault KV entry (needs a Vault token).
 7. If the old Argo admin password was reused elsewhere, change it (F2).
 
 Between merge and step 3/5 SSO (Argo UI, kubectl via OIDC) is down by design (replaced in one PR); use the admin kubeconfig.

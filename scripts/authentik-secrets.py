@@ -10,10 +10,10 @@ the places that need it (strict scope, nothing is written in plaintext: values l
   k8s/apps/security/vault/manifests/authentik-client.sealedsecret.yaml         vault/authentik-vault-client
   k8s/infra/monitoring/monitoring-config/manifests/grafana-oidc.sealedsecret.yaml   monitoring/grafana-oidc
 
-Needs a GitHub OAuth app for authentik. Create a NEW one (recommended), or add the callback URL below to the app Dex
-uses and pass --github-from-dex to reuse its credentials from the live `dex-config` Secret (admin kubeconfig needed).
+Needs a GitHub OAuth app whose callback URL is the one printed at the end (CALLBACK below); you are prompted for its
+client id and secret.
 
-  scripts/authentik-secrets.py --admin-email you@example.com [--github-from-dex]
+  scripts/authentik-secrets.py --admin-email you@example.com
 
 Re-running rotates everything consistently (commit all four files together; restart is automatic: authentik
 re-applies blueprints when an !Env value changes, the consumers pick the new Secret at their next restart).
@@ -138,23 +138,6 @@ def kubeseal(doc: dict[str, object]) -> str:
     return result.stdout.decode()
 
 
-def github_from_dex() -> tuple[str, str]:
-    """Read the GitHub OAuth app id/secret out of the live Dex config (Dex is still running at this point)."""
-    import yaml  # noqa: PLC0415  (only this optional path needs PyYAML)
-
-    kubeconfig = os.environ.get("KUBECONFIG_HOMELAB", str(Path.home() / ".kube/homelab-prod.yaml"))
-    raw = subprocess.run(  # noqa: S603
-        ["kubectl", "--kubeconfig", kubeconfig, "-n", "dex", "get", "secret", "dex-config", "-o", "json"],  # noqa: S607
-        capture_output=True,
-        check=True,
-    ).stdout
-    config = yaml.safe_load(base64.b64decode(json.loads(raw)["data"]["config.yaml"]))
-    for connector in config.get("connectors") or []:
-        if connector.get("type") == "github":
-            return connector["config"]["clientID"], connector["config"]["clientSecret"]
-    sys.exit("ERROR: no github connector in the live dex-config")
-
-
 def build(
     *,
     admin_email: str,
@@ -188,7 +171,6 @@ def build(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--admin-email", required=True, help="e-mail of the akadmin break-glass account")
-    parser.add_argument("--github-from-dex", action="store_true", help="reuse the GitHub OAuth app of the live Dex")
     args = parser.parse_args(argv)
 
     for binary in ("kubeseal", "kubectl"):
@@ -198,11 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     password = getpass.getpass("akadmin password (break-glass account, 12+ chars): ")
     if len(password) < 12 or password != getpass.getpass("again: "):
         sys.exit("ERROR: passwords differ or are shorter than 12 characters")
-    if args.github_from_dex:
-        github_id, github_secret = github_from_dex()
-    else:
-        github_id = input("GitHub OAuth app client id: ").strip()
-        github_secret = getpass.getpass("GitHub OAuth app client secret: ").strip()
+    github_id = input("GitHub OAuth app client id: ").strip()
+    github_secret = getpass.getpass("GitHub OAuth app client secret: ").strip()
     if not github_id or not github_secret:
         sys.exit("ERROR: GitHub client id/secret are required")
 
