@@ -2,7 +2,7 @@
 
 OIDC provider for Kubernetes (kubelogin, public client + PKCE), Argo CD, Vault and Grafana, and — through the embedded
 proxy outpost — the login in front of tools without OIDC of their own (`code|esphome|mqtt.hass.lan`). Sign-in with the
-GitHub org (teams become groups `House-Operator:<slug>`) or a passkey. Public at <https://auth.ogizhelev.com>.
+GitHub org (teams become groups `House-Operator:<slug>`) only (the login page redirects straight to GitHub). Public at <https://auth.ogizhelev.com>.
 
 Audit, rollout checklist and break-glass runbook: [`docs/auth-audit.md`](../../../../docs/auth-audit.md).
 Access model and how to add teams/tools: [`docs/access.md`](../../../../docs/access.md).
@@ -14,7 +14,7 @@ Access model and how to add teams/tools: [`docs/access.md`](../../../../docs/acc
 | `values.yaml` | image (digest-pinned, Renovate), env, hardening, replicas/PDB/spread, blueprint mounts |
 | `manifests/httproute.yaml` | `auth.ogizhelev.com` → `authentik-server` on the shared Gateway |
 | `manifests/blueprint-github` | GitHub source, team→group mapping, org-membership policy (hand-written) |
-| `manifests/blueprint-flows` | sign-in + passkey flows (hand-written; own flows so upgrades cannot reset them) |
+| `manifests/blueprint-flows` | GitHub-only sign-in flow (hand-written; own flow so upgrades cannot reset it; passkey objects kept but unreachable) |
 | `manifests/blueprint-apps` | OIDC providers/applications: kubernetes, argocd, vault, grafana (hand-written) |
 | `manifests/blueprint-access`, `blueprint-tools`, `tools-httproute` | **generated** from `access/access.yaml` — `python3 -I hack/lint/access.py` |
 | `manifests/authentik-secrets.sealedsecret.yaml` | `AUTHENTIK_*` settings + the values blueprints read with `!Env` — `scripts/authentik-secrets.py` |

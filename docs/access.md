@@ -7,8 +7,9 @@ in **one file**: [`access/access.yaml`](../access/access.yaml). A generator writ
 config (and into authentik's own blueprints), and CI fails if anyone edits a generated block by hand or forgets to
 regenerate.
 
-Users sign in with **GitHub** or with a **passkey** they enrolled after their first GitHub login (authentik user
-settings → MFA devices → Passkey). Group membership is refreshed from GitHub **only at a GitHub login**, so a removed team
+Users sign in with **GitHub only**: the login page redirects straight to GitHub (no username/password form, no passkey
+login), so GitHub's own 2FA/passkeys are the factor. The local break-glass account `akadmin` signs in at the stock flow,
+`https://auth.ogizhelev.com/if/flow/default-authentication-flow/`. Group membership is refreshed from GitHub **only at a GitHub login**, so a removed team
 member keeps access until their sessions/tokens expire (kept short on purpose: 1 h access tokens for the OIDC apps, 12 h
 refresh for kubectl, 4 h for the proxied tools) — to cut someone off immediately, deactivate the user in authentik too.
 

@@ -212,6 +212,20 @@ def test_our_brand_is_the_default_so_the_homelab_sign_in_flow_is_used() -> None:
     assert "flow_authentication" in brands[0]["attrs"]
 
 
+def test_sign_in_redirects_straight_to_github() -> None:
+    """authentik's login UI auto-redirects only with exactly one source, NO user fields and no passwordless flow."""
+    stage = next(
+        e
+        for _, d in blueprints().values()
+        for e in d["entries"]
+        if e["model"] == "authentik_stages_identification.identificationstage"
+    )["attrs"]
+    assert stage["user_fields"] == []
+    assert len(stage["sources"]) == 1
+    assert not stage.get("passwordless_flow")
+    assert not stage.get("webauthn_stage")
+
+
 def test_github_users_are_created_internal() -> None:
     """Source-created users default to `external`, which cannot open the authentik user portal."""
     stages = [
