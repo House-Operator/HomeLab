@@ -1,14 +1,16 @@
-# Bulk class on the 4×4 TB raidz1 HDD pool (Proxmox storage `hdd` → dataset hdd/k8s on hp).
+# Bulk class on the 4×4 TB raidz1 HDD pool (Proxmox storage `hdd-prod` → dataset hdd/k8s/prod on hp;
+# one child dataset + storage ID per cluster, each with its own quota).
 # Not the default: workloads opt in with storageClassName: hdd (large, sequential data such as
 # Frigate recordings). The Proxmox storage must exist before a PVC binds:
-#   pvesm add zfspool hdd --pool hdd/k8s --content images,rootdir --sparse 1 --blocksize 64k --nodes hp
+#   zfs create -p hdd/k8s/prod && zfs set quota=<size> hdd/k8s/prod
+#   pvesm add zfspool hdd-prod --pool hdd/k8s/prod --content images,rootdir --sparse 1 --blocksize 64k --nodes hp
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: hdd
 provisioner: csi.proxmox.sinextra.dev
 parameters:
-  storage: hdd
+  storage: hdd-prod
   cache: none
   csi.storage.k8s.io/fstype: ext4
 reclaimPolicy: Delete
