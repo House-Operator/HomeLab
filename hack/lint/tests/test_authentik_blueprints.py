@@ -184,6 +184,20 @@ def test_every_application_is_access_controlled() -> None:
     assert apps == bound, f"unbound: {apps - bound}, binding without application: {bound - apps}"
 
 
+def test_every_oidc_provider_allows_the_authorization_code_flow() -> None:
+    """authentik 2026.11 defaults `grant_types` to EMPTY: without it every authorize request is refused
+    (invalid_request) and the consumer only shows "login denied"."""
+    providers = [
+        e["attrs"]
+        for _, d in blueprints().values()
+        for e in d["entries"]
+        if e["model"] == "authentik_providers_oauth2.oauth2provider"
+    ]
+    assert providers
+    for attrs in providers:
+        assert "authorization_code" in attrs.get("grant_types", []), attrs["client_id"]
+
+
 def test_oidc_clients_match_their_consumers() -> None:
     """Client ids and issuers in the consumers' configs are the ones the blueprint defines."""
     clients = {

@@ -39,7 +39,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CALLBACK = "https://auth.ogizhelev.com/source/oauth/callback/github"
+# authentik sends this exact URL, trailing slash included; GitHub rejects a registered URL without it.
+CALLBACK = "https://auth.ogizhelev.com/source/oauth/callback/github/"
 
 AUTHENTIK_OUT = ROOT / "k8s/apps/auth/authentik/manifests/authentik-secrets.sealedsecret.yaml"
 # Keys of authentik/authentik-secrets: settings read by authentik itself + every value a blueprint reads with !Env.
