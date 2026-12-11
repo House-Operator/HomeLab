@@ -112,7 +112,7 @@ blueprints, users sign in with GitHub again and re-enrol passkeys. Use the break
 
 ## Unverified at PR time (check on first rollout)
 
-- Embedded outpost settings (`authentik_host` vs browser host) and the internal-CA `.lan` certificate path.
+- The internal-CA `.lan` certificate path of the tool hosts. (The embedded outpost must use the public URL as `authentik_host`; it ignores `authentik_host_browser`.)
 - The GitHub team mapping against the real org (org-approval of the OAuth app).
 - Envoy's source address against `AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS` (symptom if wrong: login page loops).
 - Talos `KubeAuthenticationConfig` issuer match including the trailing slash.

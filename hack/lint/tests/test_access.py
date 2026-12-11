@@ -233,3 +233,11 @@ def test_validate_rejects_duplicate_tool_host_and_reserved_name() -> None:
     errors = "\n".join(access.validate(d))
     assert "duplicate host" in errors
     assert "not one of" in errors  # a tool may not shadow an OIDC system's application slug
+
+
+def test_embedded_outpost_uses_the_public_host_for_browser_redirects() -> None:
+    """The 2026.11 embedded outpost builds browser redirects from `authentik_host`; localhost would send users
+    to http://localhost:9000/application/o/authorize/."""
+    text = access.blueprint_tools(access.load())
+    assert "authentik_host: https://auth.ogizhelev.com" in text
+    assert "http://localhost" not in text
