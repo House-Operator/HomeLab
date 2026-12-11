@@ -2,10 +2,10 @@
 # .github/renovate.json5): the `# renovate:` comment sits on the line directly above its `tag:`,
 # and the tag is "<tag>@sha256:<digest>".
 
-# 0 until the cutover (docs: k8s/apps/home/home-assistant/README.md). The config PVC must be
-# populated from the old HAOS instance BEFORE the first start, and the old instance stopped:
-# two Home Assistants must never drive the same MQTT broker / ESPHome devices / bots.
-replicas: 0
+# Started (1). With an EMPTY /config the first start runs onboarding; to migrate the old instance, scale back to 0,
+# fill the config PVC, enable the database and only then start again (see README.md). Two Home Assistants must never
+# drive the same MQTT broker / ESPHome devices / bots at the same time.
+replicas: 1
 
 timezone: Europe/Sofia
 
