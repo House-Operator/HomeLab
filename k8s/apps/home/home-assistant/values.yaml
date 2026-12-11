@@ -38,7 +38,7 @@ lan:
 # PVC (a separate pod could not mount an RWO volume reliably). Needs the sealed secret
 # `home-assistant-code-server` (scripts/seal-haos-secrets.sh) before it is enabled.
 codeServer:
-  enabled: false
+  enabled: true
   host: code.lan
   image:
     repository: ghcr.io/coder/code-server
