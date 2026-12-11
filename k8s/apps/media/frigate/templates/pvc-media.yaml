@@ -6,11 +6,14 @@ metadata:
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: nvme
+  # Bulk HDD pool (raidz1; Proxmox storage hdd-prod, quota in the zfs dataset hdd/k8s/prod).
+  # storageClassName is immutable: moving an existing claim here means deleting it (see the PR).
+  storageClassName: hdd
   resources:
     requests:
-      # Sized for 2 days of alerts/detections/motion footage at full (main-stream) quality; Frigate
-      # needs about one hour of bandwidth (~10 GB across the cameras) free on top, and deletes the
-      # oldest recordings first once less is left (see record: in configmap-config.yaml). Grown
-      # online (StorageClass nvme allows expansion; ZFS-backed on rpool) — it cannot be shrunk.
-      storage: 250Gi
+      # Sized for 7 days of alerts/detections/motion footage at full (main-stream) quality
+      # (~1.1 TB) plus headroom; Frigate needs about one hour of bandwidth (~10 GB across the
+      # cameras) free on top, and deletes the oldest recordings first once less is left (see
+      # record: in configmap-config.yaml). Grown online (StorageClass hdd allows expansion; the
+      # zfs quota on hdd/k8s/prod must grow with it) — it cannot be shrunk.
+      storage: 2Ti
