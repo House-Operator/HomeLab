@@ -1,0 +1,38 @@
+# authentik's database. 2 instances (primary + streaming replica) so a node drain or crash does not take SSO down.
+#
+# No password in Git: with `bootstrap.initdb` and no `secret:`, CloudNativePG generates the app role's credentials into the
+# Secret `authentik-db-app` (keys dbname/username/password/host/…); authentik reads them with secretKeyRef (values.yaml).
+# Postgres 17: authentik supports 14-18. The tag is pinned by digest; Renovate follows the `image:`-style comment below
+# only through values files, so bump this one deliberately (and never jump a major without a CNPG upgrade plan).
+# Backups are NOT configured here — see docs/auth-audit.md ("Backups"): the configuration is reproducible from Git
+# (blueprints); what a lost database costs is local users, passkeys and sessions.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: authentik-db
+  namespace: authentik
+spec:
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:17-standard-trixie@sha256:034bc0737e924b25221dacf499905f5775f4a5bcfc97e39558180bfad345b758
+  enableSuperuserAccess: false
+  storage:
+    size: 10Gi
+    storageClass: nvme
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  affinity:
+    # Spread primary and replica over the two workers when possible, but still schedule with one worker down.
+    podAntiAffinityType: preferred
+  postgresql:
+    parameters:
+      shared_buffers: 128MB
+      # authentik opens many connections (2 server + 2 worker replicas, doubled during a rolling update).
+      max_connections: "300"
+  bootstrap:
+    initdb:
+      database: authentik
+      owner: authentik

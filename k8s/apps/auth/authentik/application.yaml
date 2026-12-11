@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: authentik
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # After its database (authentik-db, wave 1), before the apps that log in through it.
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: homelab
+  sources:
+    - repoURL: https://charts.goauthentik.io
+      chart: authentik
+      targetRevision: 2026.11.0
+      helm:
+        releaseName: authentik
+        valueFiles:
+          - $values/k8s/apps/auth/authentik/values.yaml
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/auth/authentik/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: authentik
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

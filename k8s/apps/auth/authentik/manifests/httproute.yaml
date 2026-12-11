@@ -1,0 +1,25 @@
+# authentik — public SSO at auth.ogizhelev.com via the Cloudflare tunnel + the shared Gateway `https` listener
+# (wildcard *.ogizhelev.com, so no Gateway change). external-dns (Cloudflare) creates the proxied CNAME.
+# The public host is required: the kube-apiserver and kubelogin fetch the issuer from the internet-facing URL, and
+# every in-cluster client (Argo CD, Vault, Grafana) must use the SAME host so the token `iss` matches.
+# TLS to public clients terminates at Cloudflare; the in-cluster hop uses the internal-CA cert (noTLSVerify).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: authentik
+  namespace: authentik
+spec:
+  parentRefs:
+    - name: shared
+      namespace: gateway
+      sectionName: https
+  hostnames:
+    - auth.ogizhelev.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: authentik-server
+          port: 80
