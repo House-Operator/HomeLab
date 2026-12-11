@@ -11,13 +11,13 @@ and the secrets and break-glass paths around them. Status legend: **Fixed** = ch
 GitHub org teams ──(OAuth source + team mapping)──► authentik  auth.ogizhelev.com  (2 server + 2 worker, CNPG 2 instances)
                                                       ├─ OIDC: kubernetes (public client, PKCE) · argocd · vault · grafana
                                                       └─ proxy outpost (embedded): code|esphome|mqtt.hass.lan ─► backends
-Sign-in: GitHub, or a passkey enrolled afterwards (conditional UI on the login page)
+Sign-in: GitHub only (the login page redirects straight to GitHub; passkey login was dropped by decision)
 Groups: House-Operator:<slug>  — unchanged, so k8s RBAC / Argo policy.csv / Grafana role path / Vault aliases are untouched
 ```
 
 All authentik configuration is blueprints in Git; the team→app bindings and the tool list are **generated** from
 `access/access.yaml` (`python3 -I hack/lint/access.py`, `--check` in CI). A wiped database converges back to the same
-configuration; what it cannot restore is users' enrolled passkeys and sessions (see *Backups*).
+configuration; what it cannot restore is users and sessions (see *Backups*).
 
 ## Findings
 
@@ -35,13 +35,13 @@ configuration; what it cannot restore is users' enrolled passkeys and sessions (
 | F8 | Medium | oauth2-proxy front door served all tools from `hass.lan/<path>`; Home Assistant's service worker on that origin captured `/code` (the "/code opens Home Assistant" bug), and path-prefix proxying is fragile. | One host per tool (`code|esphome|mqtt.hass.lan`) — separate origins, the clash disappears. |
 | F9 | Medium | Tool NetworkPolicies trusted the oauth2-proxy namespace; any pod there could bypass the login. | They now admit only pods labelled `app.kubernetes.io/name=authentik` + `component=server` in namespace `authentik`. |
 | F10 | Low | Dead sealed secrets (`dex-client`, `oidc-dex`, `clients`, …) and docs that described Dex flows (`dex-config-edit.sh`) and said the repo was private. | Removed; docs rewritten (`access.md`, `architecture.md`, `ci.md`, `disaster-recovery.md`). |
-| F11 | Low | No passkeys / phishing-resistant sign-in. | Passkeys (WebAuthn, resident key required) with a conditional-UI login; own flows, so authentik upgrades cannot reset them. |
+| F11 | Low | No phishing-resistant sign-in. | Decision: sign-in is GitHub-only (auto-redirect), so GitHub's own 2FA/passkeys are the factor; authentik-side passkey login was built, then dropped. The passkey objects stay in the blueprint, unreachable, and can be re-enabled (see `blueprint-flows`). |
 
 ### Listed only (not changed here)
 
 | # | Severity | Finding | Suggested next step |
 |---|---|---|---|
-| L1 | High | **No backups of the authentik database** (no CNPG `ScheduledBackup`/barman). Losing both DB instances loses users and enrolled passkeys; config reconverges from Git. | Follow-up PR: barman object store to R2 + `ScheduledBackup`, mirroring how other data is backed up (`docs/disaster-recovery.md`). Until then keep 2 passkeys per admin and the break-glass paths below. |
+| L1 | High | **No backups of the authentik database** (no CNPG `ScheduledBackup`/barman). Losing both DB instances loses users and sessions; config reconverges from Git. | Follow-up PR: barman object store to R2 + `ScheduledBackup`, mirroring how other data is backed up (`docs/disaster-recovery.md`). Until then rely on the break-glass paths below. |
 | L2 | High | Vault's listener has `tls_disable = 1` (plain HTTP in-cluster, including the raft `leader_api_addr`), and its init material (root token, unseal keys) is kept in the `vault-init` Secret (`docs/disaster-recovery.md`). | TLS on the Vault listener; move unseal to auto-unseal/transit. |
 | L3 | Medium | Single control-plane node: API server down = no kubectl (SSO or not). | Third-party decision (hardware); at least keep the admin kubeconfig and Talos config backed up. |
 | L4 | Medium | No default-deny NetworkPolicy / CiliumNetworkPolicy baseline; the authentik DB has no NetworkPolicy (CNPG operator + replication need an explicit allow-list). | Namespace baseline + a policy for `authentik-db`. |
@@ -66,7 +66,7 @@ configuration; what it cannot restore is users' enrolled passkeys and sessions (
 
 - One source of truth for who-gets-what (`access/access.yaml`); every consumer's native config carries a generated, marked block.
 - One unit (`k8s/apps/auth/authentik`) and a README; no config in the UI.
-- Blueprints are split by concern: GitHub source, flows/passkeys, apps, access (generated), tools (generated).
+- Blueprints are split by concern: GitHub source, sign-in flow, apps, access (generated), tools (generated).
 - `hack/lint/tests/test_authentik_blueprints.py` validates every blueprint against a vendored subset of authentik's schema,
   references, `!Env` keys and bindings, so a typo fails in CI instead of at 2 a.m.
 
@@ -80,7 +80,7 @@ authentik is a single point of login. These paths do **not** depend on it:
 | Argo CD | `argocd login --core` (talks to the cluster API with your kubeconfig); or `kubectl -n argocd port-forward svc/argocd-server 8080:80` with a temporary admin password only if you re-enable the admin account. |
 | Vault | Root token / unseal keys from the `vault-init` Secret (see `docs/disaster-recovery.md`); `vault login` with a token. |
 | Grafana | The local admin account (`grafana admin` secret); OAuth login stays enabled alongside it. |
-| authentik itself | (1) Passkey (enrol two, per admin). (2) GitHub login. (3) Default flow with the bootstrap `akadmin` password: `https://auth.ogizhelev.com/if/flow/default-authentication-flow/`. (4) Recovery link: `kubectl -n authentik exec deploy/authentik-server -- ak create_recovery_key 10 akadmin` → open `/recovery/use-token/<key>/`. (5) Reset the password: `kubectl -n authentik exec -it deploy/authentik-server -- ak changepassword akadmin`. |
+| authentik itself | (1) GitHub login (the login page redirects straight to GitHub). (2) Stock flow with the bootstrap `akadmin` password: `https://auth.ogizhelev.com/if/flow/default-authentication-flow/`. (3) Recovery link: `kubectl -n authentik exec deploy/authentik-server -- ak create_recovery_key 10 akadmin` → open `/recovery/use-token/<key>/`. (4) Reset the password: `kubectl -n authentik exec -it deploy/authentik-server -- ak changepassword akadmin`. |
 
 ## Rollout checklist (owner)
 
@@ -92,7 +92,7 @@ The PR is a **draft**: it carries `SEALED-PLACEHOLDER` secrets and CI refuses to
 2. `scripts/authentik-secrets.py --admin-email <you> [--github-from-dex]` — seals all four secret files in one run.
    Commit them (signed), push, mark the PR ready, merge.
 3. Argo deploys `authentik-db` (wave 1), then `authentik` (wave 2). Check `kubectl -n authentik get pods`, then sign in
-   as GitHub user and verify your `groups` claim; enrol **two** passkeys.
+   as a GitHub user and verify your `groups` claim.
 4. Verify per consumer: Argo CD login → Grafana → Vault (**manual Sync** of the `vault` app first, it re-runs `configure-auth`)
    → `https://code.hass.lan/`, `esphome.hass.lan`, `mqtt.hass.lan` (302 to `auth.ogizhelev.com`, then through).
    Add `code|esphome|mqtt.hass.lan` DNS records pointing at the Gateway if your LAN DNS has no `*.hass.lan` wildcard.
@@ -106,9 +106,9 @@ Between merge and step 3/5 SSO (Argo UI, kubectl via OIDC) is down by design (re
 
 ## Backups
 
-Not configured in this PR (L1). authentik state in PostgreSQL (users, passkeys, group memberships, sessions) is **not**
+Not configured in this PR (L1). authentik state in PostgreSQL (users, group memberships, sessions) is **not**
 backed up; everything else is in Git. Recovery from total DB loss: Argo recreates the cluster, authentik applies the
-blueprints, users sign in with GitHub again and re-enrol passkeys. Use the break-glass entries above meanwhile.
+blueprints, users sign in with GitHub again. Use the break-glass entries above meanwhile.
 
 ## Unverified at PR time (check on first rollout)
 

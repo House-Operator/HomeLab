@@ -1,4 +1,4 @@
-# authentik blueprint: sign-in page, passkeys.
+# authentik blueprint: sign-in page (GitHub only, auto-redirect).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,9 +6,14 @@ metadata:
   namespace: authentik
 data:
   flows.yaml: |
-    # The sign-in page: GitHub button + passkeys (conditional UI / "Sign in with a passkey") + a password path that exists
-    # only for local break-glass accounts (akadmin). Own flow instead of editing the default one, which authentik resets on
-    # upgrades. The DEFAULT flow stays reachable at /if/flow/default-authentication-flow/ as a fallback.
+    # The sign-in page: GitHub ONLY. The identification stage has no user fields and exactly one source, which makes
+    # authentik's login UI redirect straight to GitHub (no username/password form, no passkey prompt).
+    # Own flow instead of editing the default one, which authentik resets on upgrades. The break-glass account
+    # (akadmin, password) still signs in at the stock flow: /if/flow/default-authentication-flow/.
+    #
+    # The passkey / MFA / password / login objects below are kept on purpose but are UNREACHABLE while the
+    # identification stage has no user fields. To bring the form + passkeys back, restore
+    # `user_fields: [username, email]`, `webauthn_stage: !KeyOf mfa-validation`, `password_stage: !KeyOf password`.
     version: 1
     metadata:
       name: HomeLab - Sign-in and passkeys
@@ -81,14 +86,14 @@ data:
         identifiers:
           name: homelab-identification
         attrs:
-          user_fields:
-            - username
-            - email
-          # GitHub button, and the passkey prompt: webauthn_stage turns on conditional UI / passwordless.
+          # Auto-redirect rule (authentik web UI): exactly one source + no user fields + no passwordless flow.
+          user_fields: []
           sources:
             - !Find [authentik_sources_oauth.oauthsource, [slug, github]]
-          webauthn_stage: !KeyOf mfa-validation
-          password_stage: !KeyOf password
+          # Explicitly cleared: a previous apply set them, and a blueprint only changes the keys it lists.
+          webauthn_stage: null
+          password_stage: null
+          passwordless_flow: null
           show_source_labels: false
           case_insensitive_matching: true
       - model: authentik_stages_user_login.userloginstage
