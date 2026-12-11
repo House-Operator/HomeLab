@@ -85,7 +85,8 @@ flowchart TB
 | **cert-manager** | Internal CA / TLS for in-cluster services |
 | **CloudNativePG** | PostgreSQL operator (`cnpg-system`); apps declare a `Cluster` in their own namespace (first: Home Assistant recorder in `haos`) |
 | **Home Assistant** (`haos`) | HA Container + code-server sidecar, recorder on CloudNativePG, LAN IP `10.10.4.63`; replaces the HAOS VM (rolled out in steps, see `k8s/apps/home/home-assistant/README.md`) |
-| **ESPHome / MQTT Explorer** (`haos`) | ESPHome Device Builder (`esphome.lan`) and MQTT Explorer (`mqtt-explorer.lan`), LAN-only; replace the HAOS add-ons |
+| **ESPHome / MQTT Explorer** (`haos`) | ESPHome Device Builder and MQTT Explorer, LAN-only; replace the HAOS add-ons. Reached at `https://hass.lan/esphome/` and `/mqtt/` (and code-server at `/code/`) through the Dex SSO front door below |
+| **oauth2-proxy** (`oauth2-proxy`) | Dex SSO front door for tools with no OIDC of their own: one `services` list in `k8s/apps/auth/oauth2-proxy/values.yaml` drives the proxy upstreams and the `hass.lan` routes; backends accept traffic only from it (NetworkPolicy). Allowed teams come from `access/access.yaml` |
 | **Access model** | GitHub team → role for k8s RBAC, Argo CD, Vault and Grafana, defined once in `access/access.yaml` and rendered into each system's native config (`hack/lint/access.py`); see [access.md](access.md) |
 | **Gateway API** | North-south routing in front of apps |
 | **cloudflared** | Outbound tunnel for external access via your domain (migrated off the old LXC) |

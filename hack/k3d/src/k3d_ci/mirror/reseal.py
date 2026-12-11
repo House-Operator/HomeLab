@@ -47,8 +47,8 @@ DEX_CONFIG_STUB = SecretStr(
     "  http: 0.0.0.0:5556\n"
     "enablePasswordDB: true\n"
 )
-# oauth2-proxy refuses to start with a cookie secret that is not 16/24/32 bytes (the generic stub is 25).
-OAUTH2_PROXY_COOKIE_STUB = SecretStr("ci-mock-cookie-secret-32-bytes!")
+# oauth2-proxy refuses to start unless the cookie secret is 16/24/32 bytes (the generic stub is 25).
+OAUTH2_PROXY_COOKIE_STUB = SecretStr("ci-mock-cookie-secret-0123456789")
 
 
 class Sealer(Protocol):

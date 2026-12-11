@@ -21,10 +21,9 @@ nothing is generated at runtime:
 | Secret | Keys | Used by |
 |---|---|---|
 | `home-assistant-db-app` | `username`, `password` (basic-auth) | CNPG owner role of the database; Home Assistant's `HA_DB_URL` |
-| `home-assistant-code-server` | `PASSWORD` | code-server sidecar (only when `codeServer.enabled`) |
 
-1. `scripts/seal-haos-secrets.sh` generates and seals both (nothing on disk/argv in plaintext); commit the two
-   files it writes into `templates/` **before** merging a change that enables the database.
+1. `scripts/seal-haos-secrets.sh` generates and seals it (nothing on disk/argv in plaintext); commit the
+   file it writes into `templates/` **before** merging a change that enables the database.
 2. CloudNativePG creates the Cluster and serves it at `home-assistant-db-rw:5432`. Check `kubectl -n haos get cluster`.
 3. Home Assistant gets `HA_DB_URL`; the migrated `configuration.yaml` uses `recorder: {db_url: !env_var HA_DB_URL}`.
 
@@ -56,3 +55,8 @@ The pod uses the normal pod network (decision recorded in the migration plan). m
 *new* devices, Cast discovery and Wake-on-LAN broadcasts may not work; every existing integration is
 configured by static IP. Fallback if needed: `hostNetwork` on a pinned worker in a privileged namespace
 (the `frigate` namespace shows the pattern).
+
+## code-server
+
+The sidecar has **no login of its own**. It is reached at `https://hass.lan/code/` through the Dex SSO front door
+(`k8s/apps/auth/oauth2-proxy`, admins only), and `templates/networkpolicy.yaml` lets only that proxy reach port 8443.
