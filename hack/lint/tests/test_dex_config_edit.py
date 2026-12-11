@@ -76,11 +76,19 @@ def sent_to_kubeseal(result: subprocess.CompletedProcess[str]) -> list[dict]:
     return [json.loads(f.read_text()) for f in sorted(result.outdir.glob("*.json"))]  # type: ignore[attr-defined]
 
 
+def embedded_python(script: str) -> str:
+    """The Python exactly as bash hands it to `python3 -c`, i.e. after shell quote processing."""
+    block = re.search(r"^PY='.*?^'$", script, re.S | re.M)
+    assert block
+    return subprocess.run(  # noqa: S603
+        ["bash", "-c", f'{block.group(0)}\nprintf "%s" "$PY"'],  # noqa: S607
+        capture_output=True, text=True, check=True,
+    ).stdout
+
+
 def test_embedded_python_is_valid() -> None:
     """The Python lives inside a single-quoted shell string: a stray quote silently breaks it."""
-    match = re.search(r"PY='(.*?)'\n\nkubectl", SCRIPT.read_text(), re.S)
-    assert match
-    compile(match.group(1).replace("'\"'\"'", "'"), "PY", "exec")
+    compile(embedded_python(SCRIPT.read_text()), "PY", "exec")
 
 
 def test_show_prints_structure_without_secrets(sandbox: Path) -> None:
