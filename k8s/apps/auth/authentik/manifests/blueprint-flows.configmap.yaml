@@ -137,5 +137,9 @@ data:
         identifiers:
           domain: authentik-default
         attrs:
+          # MUST be the default brand: a brand is only used for a request whose host matches its `domain`
+          # (authentik-default matches no real host) or when it is the default. Without this the stock login
+          # (no GitHub button, no passkeys) is shown.
+          default: true
           branding_title: HomeLab
           flow_authentication: !KeyOf authentication-flow
