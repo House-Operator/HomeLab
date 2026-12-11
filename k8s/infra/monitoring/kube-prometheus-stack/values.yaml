@@ -133,6 +133,7 @@ grafana:
         - nvidia-gpu-exporter
         - frigate
         - lpr-management
+        - authentik
     datasources:
       enabled: true
       resource: configmap
