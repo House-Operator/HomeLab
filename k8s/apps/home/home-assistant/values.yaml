@@ -80,11 +80,12 @@ database:
   parameters:
     shared_buffers: 256MB
     max_connections: "100"
-  # One-time logical import (pg_dump | pg_restore) of the existing database from the LXC `postgre`.
+  # OPTIONAL one-time logical import (pg_dump | pg_restore) of the old database from the LXC `postgre`.
+  # OFF: the recorder starts fresh (history stays on the old instance).
   # It only runs when the Cluster is CREATED; to re-import, delete the Cluster and its PVCs.
   # Needs the sealed secret `home-assistant-db-import` (keys: username, password).
   import:
-    enabled: true
+    enabled: false
     host: 10.10.4.3
     port: 5432
     database: homeassistant_db
