@@ -13,6 +13,35 @@ spec:
   hostnames:
     - {{ .Values.lan.host }}
   rules:
+{{- if .Values.codeServer.enabled }}
+    # code-server lives under {{ .Values.lan.host }}/code (no extra DNS name). Bare /code -> /code/ so
+    # its relative redirects resolve; /code/... is forwarded with the prefix stripped (code-server serves
+    # at the root and uses relative URLs, the documented sub-path proxy setup).
+    - matches:
+        - path:
+            type: Exact
+            value: /code
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /code/
+            statusCode: 302
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /code/
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      backendRefs:
+        - name: home-assistant-code
+          port: 8443
+{{- end }}
     - matches:
         - path:
             type: PathPrefix
@@ -20,26 +49,3 @@ spec:
       backendRefs:
         - name: home-assistant
           port: 8123
-{{- if .Values.codeServer.enabled }}
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: home-assistant-code
-  namespace: haos
-spec:
-  parentRefs:
-    - name: shared
-      namespace: gateway
-      sectionName: lan
-  hostnames:
-    - {{ .Values.codeServer.host }}
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /
-      backendRefs:
-        - name: home-assistant-code
-          port: 8443
-{{- end }}

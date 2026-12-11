@@ -34,12 +34,11 @@ lan:
   host: hass.lan
   loadBalancerIP: 10.10.4.63
 
-# code-server (VS Code in the browser) as a sidecar of the same pod: it edits the same /config
+# code-server (VS Code in the browser, served at <lan.host>/code) as a sidecar of the same pod: it edits the same /config
 # PVC (a separate pod could not mount an RWO volume reliably). Needs the sealed secret
 # `home-assistant-code-server` (scripts/seal-haos-secrets.sh) before it is enabled.
 codeServer:
   enabled: true
-  host: code.lan
   image:
     repository: ghcr.io/coder/code-server
     # renovate: depName=ghcr.io/coder/code-server
