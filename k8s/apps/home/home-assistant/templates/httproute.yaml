@@ -1,6 +1,7 @@
 # LAN-only (Pi-hole DNS via external-dns -> shared Gateway). Everything on {{ .Values.lan.host }} is HTTPS: Home Assistant is served
-# on the TLS listener (internal CA), and the plain-HTTP listener only redirects to it. The tools next to it (/code, /esphome,
-# /mqtt) are routed by k8s/apps/auth/oauth2-proxy behind Dex SSO; those prefixes are more specific and win on this host.
+# on the TLS listener (internal CA), and the plain-HTTP listener only redirects to it. The tools next to it (code.hass.lan,
+# esphome.hass.lan, mqtt.hass.lan) have their own hosts behind authentik SSO (k8s/apps/auth/authentik), so Home Assistant's
+# service worker on this origin can never shadow them.
 # The public apex route moves here at the cutover (replacing k8s/infra/network/temp-network/manifests/homeassistant.yaml).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

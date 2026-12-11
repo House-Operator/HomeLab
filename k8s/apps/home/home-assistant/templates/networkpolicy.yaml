@@ -1,5 +1,5 @@
-# Fail-closed: code-server runs WITHOUT its own login (SSO is done by oauth2-proxy), so its port must be reachable
-# ONLY from that proxy. Home Assistant's port stays open to everyone (LAN clients, the Gateway, the companion app).
+# Fail-closed: code-server runs WITHOUT its own login (SSO is done by authentik's embedded outpost), so its port must be
+# reachable ONLY from the authentik server pods. Home Assistant's port stays open to everyone (LAN clients, the Gateway, the companion app).
 # Selecting the pod makes every other ingress port default-deny, so 8123 is allowed explicitly.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -23,7 +23,8 @@ spec:
               kubernetes.io/metadata.name: {{ .Values.ssoProxy.namespace }}
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: oauth2-proxy
+              app.kubernetes.io/name: authentik
+              app.kubernetes.io/component: server
       ports:
         - port: 8443
           protocol: TCP
