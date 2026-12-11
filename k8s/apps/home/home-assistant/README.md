@@ -9,7 +9,7 @@ backed up with restic. Git owns the infrastructure around it.
 
 ## State of the rollout
 
-The recorder database is declared (`database.enabled: true`, import on). Nothing here touches the running
+The recorder database is declared (`database.enabled: true`, fresh, no import). Nothing here touches the running
 HAOS instance (VM 106 on `pve`).
 
 ## The database (CloudNativePG, starts fresh)

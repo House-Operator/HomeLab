@@ -9,8 +9,8 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     # After the cloudnative-pg operator (wave 0) whose CRDs the Cluster needs, and after Cilium/Gateway.
     argocd.argoproj.io/sync-wave: "3"
-    # The CNPG Cluster imports from the old Postgres LXC (10.10.4.3), unreachable from the k3d PR
-    # replica, so the Cluster cannot become healthy there.
+    # Synced but not gated in the k3d PR replica: the CNPG Cluster needs the operator, a fresh
+    # PostgreSQL bootstrap and the (re-sealed) app secret. Drop this once it is proven healthy there.
     k3d-validate.homelab/expect: degraded
 spec:
   project: homelab
