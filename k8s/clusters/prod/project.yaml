@@ -23,6 +23,7 @@ spec:
     - https://kubernetes-sigs.github.io/external-dns
     - https://nvidia.github.io/k8s-device-plugin
     - https://charts.dexidp.io
+    - https://cloudnative-pg.github.io/charts
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
