@@ -97,7 +97,7 @@ arr:
     db: prowlarr
     media: false
     configSize: 1Gi
-    allowFrom: [sonarr, radarr]
+    allowFrom: [sonarr, radarr, arr-bootstrap]
     resources:
       requests: {cpu: 20m, memory: 192Mi}
       limits: {memory: 768Mi}
@@ -112,7 +112,7 @@ arr:
     db: sonarr
     media: true
     configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr]
+    allowFrom: [prowlarr, arr-bootstrap]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -127,7 +127,7 @@ arr:
     db: radarr
     media: true
     configSize: 2Gi
-    allowFrom: [prowlarr]
+    allowFrom: [prowlarr, arr-bootstrap]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -149,3 +149,71 @@ flaresolverr:
   resources:
     requests: {cpu: 50m, memory: 384Mi}
     limits: {memory: 1536Mi}
+
+# qBittorrent (torrents, no VPN). The web UI is reachable only through authentik and by the arr apps; its pod accepts the
+# cluster pod network WITHOUT a password (WebUI\AuthSubnetWhitelist) because the NetworkPolicy is the gate - that is what lets
+# Sonarr/Radarr and the bootstrap job use the API without credentials in Git. Egress is internet-only (see networkpolicy below):
+# a compromised torrent client cannot reach the LAN, the nodes or the cluster. No inbound peer port is forwarded (outbound-only
+# peers work; a forwarded port is a later, separate decision).
+qbittorrent:
+  image:
+    repository: ghcr.io/linuxserver/qbittorrent
+    # renovate: depName=ghcr.io/linuxserver/qbittorrent
+    tag: "5.3.1@sha256:f9ce3b344bcbb2b5921392879a2a8347fe03b52ee4c66fbe35ef5bc526545a5c"
+  port: 8080
+  configSize: 1Gi
+  allowFrom: [sonarr, radarr, arr-bootstrap]
+  podNetwork: 10.244.0.0/16 # whitelisted for password-less API access; must equal the cluster's pod CIDR
+  # Never reachable from the egress: private ranges, link-local, CGNAT, loopback.
+  egressExcept: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 3Gi}
+
+# arr-bootstrap: idempotent CronJob (files/arr_bootstrap.py, tested) that wires the apps together, so nothing is clicked in UIs:
+# qBittorrent preferences + categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications +
+# FlareSolverr proxy + indexers. A converged run writes nothing. Quality profiles / custom formats are the next PR (Configarr).
+bootstrap:
+  schedule: "*/10 * * * *"
+  image:
+    repository: docker.io/library/python
+    # renovate: depName=docker.io/library/python
+    tag: "3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  qbittorrent:
+    # TRaSH: automatic torrent management + categories => the save path follows the category, completed torrents stay where
+    # they are (no move; Sonarr/Radarr hardlink them into media/), no separate incomplete folder (a move would cost IO).
+    preferences:
+      save_path: /data/torrents
+      temp_path_enabled: false
+      auto_tmm_enabled: true
+      torrent_changed_tmm_enabled: true
+      save_path_changed_tmm_enabled: true
+      category_changed_tmm_enabled: true
+      torrent_content_layout: Original
+      preallocate_all: false
+      # public trackers: seed to ratio 1.0 then pause (the files stay hardlinked in media/; clean-up is Cleanuparr's job)
+      max_ratio_enabled: true
+      max_ratio: 1.0
+      max_ratio_act: 0
+      upnp: false
+      random_port: false
+      listen_port: 6881
+      dht: true
+      pex: true
+      lsd: false
+      anonymous_mode: false
+      queueing_enabled: true
+      max_active_downloads: 5
+      max_active_uploads: 10
+      max_active_torrents: 15
+      web_ui_host_header_validation_enabled: false # reached as qbittorrent:8080 and through the proxy's host name
+      bypass_auth_subnet_whitelist_enabled: true
+  # Public indexers (no account). `flaresolverr: true` = behind Cloudflare, routed through the FlareSolverr proxy. Created once;
+  # tune priority/limits in Prowlarr's UI afterwards, the job does not revert them. Definition names: Prowlarr -> Indexers -> Add.
+  indexers:
+    - {definition: eztv, flaresolverr: true}
+    - {definition: yts, flaresolverr: false}
+    - {definition: limetorrents, flaresolverr: false}
+    - {definition: thepiratebay, flaresolverr: false}
+    - {definition: nyaasi, flaresolverr: false}
+    - {definition: 1337x, flaresolverr: true}

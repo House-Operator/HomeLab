@@ -186,6 +186,19 @@ entries:
     note: |
       Sonarr behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
 
+  qbittorrent:
+    namespace: media-stack
+    tool: qbittorrent
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: qbittorrent.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-qbittorrent.yaml
+    note: |
+      qBittorrent behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
+
   radarr:
     namespace: media-stack
     tool: radarr

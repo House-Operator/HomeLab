@@ -58,6 +58,7 @@ spec:
     - lpr.lan
     - mqtt.hass.lan
     - prowlarr.lan
+    - qbittorrent.lan
     - radarr.lan
     - sonarr.lan
     - threadfin.lan

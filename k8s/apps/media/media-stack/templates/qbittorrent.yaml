@@ -1,0 +1,198 @@
+# qBittorrent: config PVC, seed config, Service, Deployment, NetworkPolicies (ingress: authentik + the arr apps; egress: internet only).
+# Mounts the WHOLE media volume at /data like Sonarr/Radarr, so completed torrents are hardlinked, never copied.
+{{- $q := .Values.qbittorrent }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qbittorrent-seed
+  namespace: {{ .Release.Namespace }}
+data:
+  # First start only (the init container never overwrites an existing file): the password-less pod network. Everything else is
+  # applied by the arr-bootstrap job through the API, so it stays declarative.
+  qBittorrent.conf: |
+    [LegalNotice]
+    Accepted=true
+
+    [Preferences]
+    WebUI\AuthSubnetWhitelistEnabled=true
+    WebUI\AuthSubnetWhitelist={{ $q.podNetwork }}
+    WebUI\HostHeaderValidation=false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: qbittorrent-config
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.arrConfig.storageClassName }}
+  resources:
+    requests:
+      storage: {{ $q.configSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: qbittorrent
+spec:
+  selector:
+    app: qbittorrent
+  ports:
+    - name: http
+      port: {{ $q.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qbittorrent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: qbittorrent
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: qbittorrent
+  template:
+    metadata:
+      labels:
+        app: qbittorrent
+        app.kubernetes.io/part-of: media-stack
+    spec:
+      {{- include "media-stack.podSpec" . | nindent 6 }}
+      initContainers:
+        {{- include "media-stack.chownRunInit" . | nindent 8 }}
+        - name: seed-config
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          command:
+            - sh
+            - -c
+            - mkdir -p /config/qBittorrent && { [ -f /config/qBittorrent/qBittorrent.conf ] || cp /seed/qBittorrent.conf /config/qBittorrent/qBittorrent.conf; }
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: seed
+              mountPath: /seed
+      containers:
+        - name: qbittorrent
+          image: {{ $q.image.repository }}:{{ $q.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          env:
+            - name: UMASK
+              value: {{ .Values.identity.umask | quote }}
+            - name: WEBUI_PORT
+              value: {{ $q.port | quote }}
+          ports:
+            - name: http
+              containerPort: {{ $q.port }}
+          # The API answers 403 to probes without credentials from outside the whitelist: probe the socket.
+          startupProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml $q.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: run
+              mountPath: /run
+            - name: tmp
+              mountPath: /tmp
+            {{- include "media-stack.volumeMount" . | nindent 12 }}
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: qbittorrent-config
+        - name: seed
+          configMap:
+            name: qbittorrent-seed
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+        {{- include "media-stack.volume" . | nindent 8 }}
+---
+# Fail-closed ingress, like the other UIs: the authentik proxy and the apps that talk to the API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: qbittorrent
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: qbittorrent
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.sso.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.sso.podLabels | nindent 14 }}
+      ports:
+        - port: {{ $q.port }}
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: {{ toJson $q.allowFrom }}
+      ports:
+        - port: {{ $q.port }}
+          protocol: TCP
+  # Egress: DNS and the public internet (trackers, peers) only. No VPN here, so what a torrent client can reach is limited
+  # instead: not the LAN, not the nodes, not the pod/service network, not the API server, not link-local/metadata.
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml $q.egressExcept | nindent 14 }}

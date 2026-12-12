@@ -1,0 +1,96 @@
+# arr-bootstrap: wires the apps together declaratively (files/arr_bootstrap.py). Idempotent, every few minutes: a converged run
+# changes nothing, a new/reset app gets its settings back without a human. Only reads/writes through the apps' own APIs.
+{{- $b := .Values.bootstrap }}
+{{- $ns := .Release.Namespace }}
+{{- $arr := .Values.arr }}
+{{- $url := dict }}
+{{- range $name, $app := $arr }}{{ $_ := set $url $name (printf "http://%s:%v" $name $app.port) }}{{ end }}
+{{- $cfg := dict }}
+{{- $_ := set $cfg "qbittorrent" (dict
+      "url" (printf "http://qbittorrent:%v" .Values.qbittorrent.port)
+      "preferences" (merge (dict "bypass_auth_subnet_whitelist" .Values.qbittorrent.podNetwork) $b.qbittorrent.preferences)
+      "categories" (dict "tv" (printf "%s/torrents/tv" .Values.media.mountPath) "movies" (printf "%s/torrents/movies" .Values.media.mountPath))) }}
+{{- $_ := set $cfg "sonarr" (dict
+      "url" $url.sonarr
+      "rootFolders" (list (printf "%s/media/tv" .Values.media.mountPath))
+      "mediaManagement" (dict "copyUsingHardlinks" true "deleteEmptyFolders" true)
+      "completedDownloadHandling" (dict "enableCompletedDownloadHandling" true "autoRedownloadFailed" true)
+      "downloadClient" (dict "name" "qBittorrent" "host" "qbittorrent" "port" .Values.qbittorrent.port "categoryField" "tvCategory" "category" "tv" "removeCompleted" false)) }}
+{{- $_ := set $cfg "radarr" (dict
+      "url" $url.radarr
+      "rootFolders" (list (printf "%s/media/movies" .Values.media.mountPath))
+      "mediaManagement" (dict "copyUsingHardlinks" true "deleteEmptyFolders" true)
+      "completedDownloadHandling" (dict "enableCompletedDownloadHandling" true "autoRedownloadFailed" true)
+      "downloadClient" (dict "name" "qBittorrent" "host" "qbittorrent" "port" .Values.qbittorrent.port "categoryField" "movieCategory" "category" "movies" "removeCompleted" false)) }}
+{{- $_ := set $cfg "prowlarr" (dict
+      "url" $url.prowlarr
+      "selfUrl" $url.prowlarr
+      "flaresolverr" (dict "tag" "flaresolverr" "url" (printf "http://flaresolverr:%v/" .Values.flaresolverr.port) "timeout" 60)
+      "applications" (list (dict "name" "Sonarr" "url" $url.sonarr) (dict "name" "Radarr" "url" $url.radarr))
+      "indexers" $b.indexers) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arr-bootstrap
+  namespace: {{ $ns }}
+data:
+  bootstrap.json: |
+    {{- $cfg | toPrettyJson | nindent 4 }}
+  arr_bootstrap.py: |
+    {{- .Files.Get "files/arr_bootstrap.py" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: arr-bootstrap
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $b.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: arr-bootstrap
+        spec:
+          restartPolicy: Never
+          {{- include "media-stack.podSpec" . | nindent 10 }}
+          containers:
+            - name: bootstrap
+              image: {{ $b.image.repository }}:{{ $b.image.tag }}
+              command: ["python", "-I", "/scripts/arr_bootstrap.py"]
+              securityContext:
+                {{- include "media-stack.containerSecurity" . | nindent 16 }}
+              env:
+                - name: BOOTSTRAP_CONFIG
+                  value: /scripts/bootstrap.json
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+                {{- range $app := list "sonarr" "radarr" "prowlarr" }}
+                - name: {{ upper $app }}_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: arr-api-keys
+                      key: {{ upper $app }}_API_KEY
+                {{- end }}
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: arr-bootstrap

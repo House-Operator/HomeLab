@@ -15,6 +15,8 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `arr-db.yaml`, `networkpolicy-arr-db.yaml`, `arr-*.sealedsecret.yaml` | Postgres (CloudNativePG `arr-db`) for the arrs + their random sealed secrets (`scripts/media-secrets.py`) |
 | `arr.yaml` | **Prowlarr, Sonarr, Radarr**: one template over `arr` in `values.yaml` (config PVC on `nvme`, Service, Deployment, NetworkPolicy) |
 | `flaresolverr.yaml` | Cloudflare challenge solver for Prowlarr's public indexers (only Prowlarr may call it) |
+| `qbittorrent.yaml` | **qBittorrent** (torrents, no VPN): config PVC, first-start seed config, Deployment on the whole `/data`, ingress = authentik + arr apps, **egress = DNS + public internet only** |
+| `bootstrap.yaml`, `files/arr_bootstrap.py` | **arr-bootstrap** CronJob (every 10 min, idempotent): qBittorrent preferences/categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications + FlareSolverr proxy + indexers |
 | `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr.lan`, `sonarr.lan`, `radarr.lan` behind the authentik login |
 
 ## How the arr pods run
@@ -44,3 +46,22 @@ This chart is the foundation every media app is added to. Today it holds the fou
   `k8s/infra/storage/proxmox-csi/manifests-extra/storageclass-hdd-media.yaml`.
 - Growing the volume: raise the zfs quota first, then `media.size` in `values.yaml`.
 - Run the self-test right after the first sync: `kubectl -n media-stack create job --from=cronjob/media-selftest selftest-now`.
+
+## qBittorrent without a VPN
+
+- Egress `NetworkPolicy`: kube-dns + `0.0.0.0/0` **except** RFC1918, CGNAT, link-local/metadata, loopback. A compromised or malicious torrent cannot
+  reach the LAN, the nodes, other pods, the API server or Vault. (The trade-off of no VPN: peers see the home IP; the owner decided this.)
+- No inbound peer port is forwarded: outbound-only peers work, connectability is lower. Forwarding a port later = a MikroTik dst-nat to a dedicated
+  LoadBalancer IP + `listen_port` in `bootstrap.qbittorrent.preferences`.
+- Its WebUI accepts the **pod network without a password** (`WebUI\AuthSubnetWhitelist`, seeded once, kept in `bootstrap` preferences). That is safe only
+  because the ingress policy admits nothing but the authentik proxy and the apps in `allowFrom` (pinned by `test_media_stack.py`). `qbittorrent.podNetwork`
+  must equal the cluster pod CIDR (`10.244.0.0/16`).
+- Seeding: public trackers, ratio 1.0 then pause. Files stay hardlinked into `media/`, so deleting a torrent in qBittorrent keeps the library copy.
+
+## arr-bootstrap
+
+`files/arr_bootstrap.py` (stdlib only) is the only place where the apps are wired together; edit `bootstrap` / `arr` in `values.yaml`, never click it
+together. Objects are written only when they differ (a converged run = 0 writes). Masked secrets are not compared: after rotating an API key set
+`ARR_BOOTSTRAP_FORCE=1` for one run (`kubectl -n media-stack create job --from=cronjob/arr-bootstrap x --dry-run=client -o yaml`, add the env, apply).
+Public indexers are created once (tune them in Prowlarr afterwards); one that is down only warns. A failing target fails the Job (alert `ArrBootstrapFailing`).
+Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and rehearsed with the pinned images (Docker).

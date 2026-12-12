@@ -66,6 +66,11 @@ systems:
       host: sonarr.lan
       upstream: http://sonarr.media-stack.svc.cluster.local:8989
       teams: [admins]
+    qbittorrent:
+      title: qBittorrent
+      host: qbittorrent.lan
+      upstream: http://qbittorrent.media-stack.svc.cluster.local:8080
+      teams: [admins]
     radarr:
       title: Radarr
       host: radarr.lan

@@ -149,11 +149,19 @@
       matchPackageNames: ["python"],
       allowedVersions: "/^3\\.13\\./",
     },
-    // linuxserver.io images tag releases as `version-<upstream version>` (there is no plain upstream-version tag);
+    // linuxserver.io's Sonarr/Radarr/Prowlarr images tag releases as `version-<upstream version>` (there is no plain tag;
+    // qBittorrent has plain semver tags and needs no rule);
     // the docker versioning cannot order that, so give it a regex that can. `-ls<n>` rebuild tags and
     // `develop-*`/`nightly-*` pre-release tags do not match and are ignored.
     {
-      matchPackageNames: ["ghcr.io/linuxserver/**", "lscr.io/linuxserver/**"],
+      matchPackageNames: [
+        "ghcr.io/linuxserver/sonarr",
+        "ghcr.io/linuxserver/radarr",
+        "ghcr.io/linuxserver/prowlarr",
+        "lscr.io/linuxserver/sonarr",
+        "lscr.io/linuxserver/radarr",
+        "lscr.io/linuxserver/prowlarr",
+      ],
       versioning: "regex:^version-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:\\.(?<build>\\d+))?$",
     },
     // ONE PR PER UNIT: a unit's chart bump and all of its image bumps (application*.yaml,
