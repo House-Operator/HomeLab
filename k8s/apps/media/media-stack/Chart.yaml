@@ -1,0 +1,8 @@
+apiVersion: v2
+name: media-stack
+description: >-
+  Media stack foundation (Jellyfin + the *arr apps, see docs/media-architecture.md): namespace, the ONE shared
+  media volume (downloads and library on one filesystem so imports are hardlinks/renames, never copies), the
+  hardlink self-test and the copy audit with their alerts. The applications are added to this chart step by step.
+type: application
+version: 0.1.0

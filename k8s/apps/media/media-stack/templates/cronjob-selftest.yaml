@@ -1,0 +1,65 @@
+# Creates the folder layout and proves the volume can hardlink between torrents/ and media/: /data is ONE mount, both folders
+# are on the same device, and link(2) works and yields link count 2. Runs hourly; a failure means imports would be copies.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: media-selftest
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.selftest.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: media-selftest
+        spec:
+          restartPolicy: Never
+          {{- include "media-stack.podSpec" . | nindent 10 }}
+          containers:
+            - name: selftest
+              image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+              securityContext:
+                {{- include "media-stack.containerSecurity" . | nindent 16 }}
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  umask {{ .Values.identity.umask }}
+                  cd {{ .Values.media.mountPath }}
+                  fail() { echo "FAIL: $*" >&2; exit 1; }
+                  src=""; dst=""
+                  trap 'rm -f "$src" "$dst"' EXIT
+
+                  mkdir -p {{ join " " .Values.layout }}
+
+                  # 1. /data must be ONE mount: any mount below it (subPath, a second volume) breaks link(2) with EXDEV.
+                  mounts=$(awk -v root="{{ .Values.media.mountPath }}" '$5 == root || index($5, root "/") == 1 {print $5}' /proc/self/mountinfo | sort -u)
+                  [ "$(echo "$mounts" | wc -l)" = 1 ] || fail "more than one mount at or below {{ .Values.media.mountPath }}: $mounts"
+
+                  # 2. torrents/ and media/ must be on the same device.
+                  [ "$(stat -c %d torrents)" = "$(stat -c %d media)" ] || fail "torrents/ and media/ are on different devices"
+
+                  # 3. a hardlink must work and produce link count 2 (fs.protected_hardlinks needs the same uid/gid + group write).
+                  src="torrents/tv/.selftest-$$"; dst="media/tv/.selftest-$$"
+                  echo selftest > "$src"
+                  ln "$src" "$dst" || fail "ln torrents/tv -> media/tv failed (EXDEV or permissions)"
+                  [ "$(stat -c %h "$src")" = 2 ] || fail "link count is not 2"
+
+                  echo "OK uid=$(id -u) gid=$(id -g) mount=$mounts dir=$(stat -c '%u:%g %a' media) device=$(stat -c %d media)"
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  memory: 64Mi
+              volumeMounts:
+                {{- include "media-stack.volumeMount" . | nindent 16 }}
+          volumes:
+            {{- include "media-stack.volume" . | nindent 12 }}

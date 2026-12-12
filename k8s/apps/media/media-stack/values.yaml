@@ -1,0 +1,52 @@
+# Media stack foundation. Design and decisions: docs/media-architecture.md. Image pin = repo Renovate "Format 1".
+
+# Everything that shares the media volume runs on ONE node: the Proxmox CSI volume is a zvol attached to one VM, and
+# Jellyfin needs the GPU anyway. nodeSelector (not podAffinity: that deadlocks when the anchor pod is down).
+placement:
+  nodeSelector:
+    nvidia.com/gpu: nvidia-rtx-4000
+  tolerations:
+    - key: nvidia.com/gpu.present
+      operator: Exists
+      effect: NoExecute
+
+# One identity for every container that touches /data. fs.protected_hardlinks=1 on the nodes: a hardlink needs the file to
+# be OWNED by the caller or readable AND writable by it, so qBittorrent and Sonarr/Radarr must share uid/gid and the
+# files must be group-writable (umask 002).
+identity:
+  uid: 1000
+  gid: 1000
+  umask: "002"
+
+# The ONE volume. Mounted whole at `mountPath` in every pod, never with subPath: each subPath is its own bind mount and
+# link(2) fails with EXDEV between mounts, which makes Sonarr/Radarr silently copy (hack/lint/tests/test_media_stack.py).
+media:
+  claimName: media-data
+  storageClassName: hdd-media
+  size: 500Gi # grow online: raise the zfs quota of hdd/k8s/prod-media first, then this value
+  mountPath: /data
+
+# Folder layout (TRaSH): categories are folders; Sonarr/Radarr root folders are under media/.
+layout:
+  - torrents/tv
+  - torrents/movies
+  - usenet/incomplete
+  - usenet/complete/tv
+  - usenet/complete/movies
+  - media/tv
+  - media/movies
+
+image:
+  repository: docker.io/curlimages/curl
+  # renovate: depName=docker.io/curlimages/curl
+  tag: "latest@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+
+# Creates the layout and proves that a hardlink from torrents/ to media/ works (one mount, one device, link count 2).
+selftest:
+  schedule: "7 * * * *"
+
+# Finds files that were COPIED instead of hardlinked: a file of at least minSizeMiB with link count 1 in media/ whose exact
+# size also exists with link count 1 in torrents/. The job fails when it finds any (alert MediaImportCopiedFiles).
+audit:
+  schedule: "17 4 * * *"
+  minSizeMiB: 50
