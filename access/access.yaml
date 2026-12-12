@@ -34,8 +34,8 @@ systems:
     admins: Admin
     viewonly: Viewer
   # Tools without a login of their own, protected by authentik's proxy provider (embedded outpost). One host per
-  # tool under hass.lan (the outpost routes by host, not by path); the wildcard TLS listener `lan-tls-hass-tools`
-  # covers any new *.hass.lan name. Each tool: public `host`, in-cluster `upstream`, and the teams allowed in.
+  # tool under hass.lan (the outpost routes by host, not by path); every host is listed in the `lan-tls`
+  # certificate (hack/lint/exposure.py adds a new tool's host to it). Each tool: public `host`, in-cluster `upstream`, and the teams allowed in.
   # ViewOnly is deliberately absent: none of these tools has a read-only mode.
   # Every upstream must accept traffic only from the authentik server pods (NetworkPolicy in the tool's chart).
   tools:

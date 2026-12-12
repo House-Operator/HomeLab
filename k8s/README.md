@@ -31,8 +31,9 @@ charts without route support — see its README). Set your real domain in place 
 ## Conventions
 - **Secrets:** Sealed Secrets only; plaintext never committed. kubeseal targets
   `--controller-namespace kube-system --controller-name sealed-secrets-controller`.
-- **TLS:** internal CA via cert-manager (`internal-ca` ClusterIssuer); the shared Gateway
-  gets its cert via the cert-manager gateway shim.
+- **TLS:** internal CA via cert-manager (`internal-ca` ClusterIssuer); all Gateway certificates are explicit in
+  `k8s/infra/network/gateway/manifests/certificates.yaml` (no gateway shim). Routes and the `*.lan` certificate come from
+  `access/exposure.yaml` (see `docs/exposure.md`).
 - **LoadBalancer VIPs:** Cilium L2 from the 10.10.4.60–90 pool (VLAN 4).
 - **Storage:** default StorageClass `nvme` → Proxmox `local-zfs`.
 

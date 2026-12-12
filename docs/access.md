@@ -32,6 +32,8 @@ A team that is **not** listed under a system has no access there — and cannot 
 Anyone who is **not** a member of the GitHub org is refused at the source (policy `homelab-github-org-member`), even
 with a valid GitHub account.
 
+How a service gets its hostname, route and certificate: [exposure.md](exposure.md).
+
 ## Add a GitHub team
 
 1. Create the team in GitHub (org → Teams). The **slug** is lowercase (team `ViewOnly` → `viewonly`); add its members (they must be org members).
@@ -57,8 +59,8 @@ refresh token 3 h); tool hosts 3 h; Argo CD UI session 3 h (`users.session.durat
   (`title`, `host: <name>.hass.lan`, in-cluster `upstream`, `teams`) and regenerate. That creates the proxy provider, the
   application, the group binding and the HTTPRoute. Then add a NetworkPolicy in the tool's chart that admits **only** the
   authentik server pods (copy `k8s/apps/home/esphome/templates/networkpolicy.yaml`) — without it the tool is reachable
-  around the login. `*.hass.lan` is already covered by the wildcard TLS listener (`lan-tls-hass-tools`); the LAN DNS name
-  must resolve to the Gateway.
+  around the login. Its host joins the `lan-tls` certificate automatically (`python3 -I hack/lint/exposure.py`, see
+  [exposure.md](exposure.md)); the LAN DNS name must resolve to the Gateway.
 - **Tool with native OIDC** (like Argo CD, Grafana, Vault): add an OIDC provider + application to
   `blueprint-apps.configmap.yaml` (client id, redirect URIs, `!Env` client secret), add the secret to
   `scripts/authentik-secrets.py` (it seals the same value for authentik and for the tool), then map groups in the tool's

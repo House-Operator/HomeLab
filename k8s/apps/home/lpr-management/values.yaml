@@ -21,7 +21,7 @@ httpRoute:
       sectionName: https
     - name: shared
       namespace: gateway
-      sectionName: lan
+      sectionName: lan-tls
   annotations:
     monitoring.homelab.io/enabled: "true"
     monitoring.homelab.io/monitor-name: "lpr"
