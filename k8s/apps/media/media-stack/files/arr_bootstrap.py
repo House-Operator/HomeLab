@@ -413,6 +413,43 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
     return client
 
 
+JF_KEY_APP = "arr-bootstrap"
+
+
+def jellyfin_api_key(client: Client) -> str:
+    """The Jellyfin API key Sonarr/Radarr use to tell Jellyfin about changes (created once, found again by its app name)."""
+
+    def find() -> str:
+        return next((k["AccessToken"] for k in client.get("/Auth/Keys")["Items"] if k["AppName"] == JF_KEY_APP), "")
+
+    key = find()
+    if not key:
+        client.call("POST", "/Auth/Keys", query="?" + urllib.parse.urlencode({"app": JF_KEY_APP}))
+        key = find()
+        log(f"jellyfin: API key {JF_KEY_APP} created")
+    return key
+
+
+def jellyfin_notify(cfg: dict[str, Any], keys: dict[str, str], jelly: Client | None) -> Client | None:
+    """Sonarr and Radarr tell Jellyfin to rescan the moment they import, upgrade, rename or delete something.
+
+    Jellyfin's own real-time monitor (inotify) stays on as the fallback, but it misses changes made while Jellyfin was down and
+    batches slowly; this notification is the dependable path. None = skipped (Jellyfin not set up yet).
+    """
+    if jelly is None:
+        return None
+    key = jellyfin_api_key(jelly)
+    last: Client | None = None
+    for app, events in cfg["jellyfin"]["libraryUpdate"].items():
+        client = Client(cfg[app]["url"], keys[app], "/api/v3")
+        fields = {"host": cfg["jellyfin"]["host"], "port": cfg["jellyfin"]["port"], "useSsl": False, "apiKey": key, "updateLibrary": True, "notify": False}
+        result = ensure_object(client, "/notification", "Jellyfin", "MediaBrowser", fields, {event: True for event in events})
+        if result != "ok":
+            log(f"{app}: Jellyfin library update {result}")
+        last = client
+    return last
+
+
 def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str]) -> Client | None:
     """Sign in with the Jellyfin admin (the very first sign-in IS the setup), libraries, Sonarr/Radarr, finish the wizard."""
     user, password = creds
@@ -472,10 +509,13 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
     admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
     steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys))]
+    results: dict[str, Client] = {}
+    steps.append(("jellyfin-notify", lambda: jellyfin_notify(cfg, keys, results.get("jellyfin"))))
     for name, step in steps:
         try:
             client = step()
             if client is not None:
+                results[name] = client
                 log(f"{name}: converged ({client.writes} write calls)")
         except (ApiError, KeyError) as error:
             failures += 1

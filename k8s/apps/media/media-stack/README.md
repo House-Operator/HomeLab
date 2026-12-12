@@ -112,6 +112,7 @@ Seerr (seerr.lan: search, Request) -> Radarr/Sonarr (Configarr profiles) -> Prow
 - **Users**: create them in Jellyfin (Dashboard -> Users); they sign in to Seerr with the same account (Seerr imports them on first sign-in).
   Users who have no audio/subtitle preference get Bulgarian audio + Bulgarian subtitles when the audio is in another language (once; their own
   choice is never overwritten).
+- **New files show up on their own**: Sonarr and Radarr each get a Connect > "Emby / Jellyfin" notification (arr-bootstrap creates a Jellyfin API key `arr-bootstrap` for it) that updates the library right after an import, upgrade, rename or delete. Jellyfin's real-time monitor (inotify on the shared volume) is on as well and catches manual changes; the 12-hourly library scan is the last fallback. Events: `bootstrap.jellyfin.libraryUpdate`.
 - **Live TV (bulsatcom IPTV)**: arr-bootstrap adds one M3U tuner and one XMLTV guide to Jellyfin, pointing at the gateway's in-cluster Service
   (`bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u` and `/epg.xml`), both with the gateway's access token from the sealed `iptv-token`
   secret (`scripts/media-credentials.py --secret iptv-token`; rotate = run it again, the bootstrap updates both URLs in place). Threadfin is not needed

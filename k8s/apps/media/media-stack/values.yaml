@@ -259,6 +259,12 @@ bootstrap:
     # Bulgarian audio when the file has it, otherwise the original track with Bulgarian subtitles ("Smart" shows subtitles when the
     # audio language differs from the preferred one). Jellyfin uses ISO 639-2 codes.
     userDefaults: {AudioLanguagePreference: bul, SubtitleLanguagePreference: bul, SubtitleMode: Smart}
+    # Sonarr/Radarr tell Jellyfin to rescan right after they import, upgrade, rename or delete (Connect > "Emby / Jellyfin", library update on).
+    # Jellyfin's own real-time monitor stays on too (it catches manual changes), but this is the dependable path: it does not depend on
+    # inotify and does not miss anything that happened while Jellyfin was restarting. Lists = which Sonarr/Radarr events trigger it.
+    libraryUpdate:
+      sonarr: [onDownload, onUpgrade, onImportComplete, onRename, onSeriesDelete, onEpisodeFileDelete, onEpisodeFileDeleteForUpgrade]
+      radarr: [onDownload, onUpgrade, onRename, onMovieDelete, onMovieFileDelete, onMovieFileDeleteForUpgrade]
     # Live TV from the bulsatcom IPTV gateway (k8s/apps/media/bulsatcom), via its in-cluster Service: one M3U tuner + one XMLTV guide.
     # Both URLs take the gateway's shared access token (`?token=`), read from IPTV_TOKEN in the `iptv-token` secret
     # (scripts/media-credentials.py --secret iptv-token); without it Live TV is skipped. The playlist's own stream URLs point at the
@@ -310,7 +316,7 @@ jellyfin:
   configSize: 5Gi
   cacheSize: 20Gi
   transcodeSize: 20Gi
-  allowFrom: [seerr, arr-bootstrap]
+  allowFrom: [seerr, arr-bootstrap, sonarr, radarr] # sonarr/radarr: the library-update notification
   # Plain HTTP for TVs/phones that do not trust the internal CA (https://jellyfin.lan works for browsers). One Cilium LB-IPAM address
   # (pool 10.10.4.60-.90; .60 gateway, .61 mosquitto, .62 frigate-webrtc, .63 home-assistant). Empty = no extra address.
   lan:

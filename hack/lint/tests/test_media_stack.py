@@ -533,3 +533,13 @@ def test_jellyfin_trusts_the_internal_ca_next_to_the_system_roots() -> None:
     assert env["SSL_CERT_DIR"] == "/etc/ssl/certs:/internal-ca"
     (mount,) = [m for m in spec["containers"][0]["volumeMounts"] if m["name"] == "internal-ca"]
     assert mount["mountPath"] == "/internal-ca" and mount["readOnly"] is True
+
+
+def test_sonarr_and_radarr_may_call_jellyfin_for_the_library_update_notification() -> None:
+    docs = render()
+    policy = next(d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "jellyfin")
+    allowed = {v for rule in policy["spec"]["ingress"] for peer in rule.get("from", []) for e in peer.get("podSelector", {}).get("matchExpressions", []) for v in e.get("values", [])}
+    assert {"sonarr", "radarr"} <= allowed
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])
+    assert cfg["jellyfin"]["host"] == "jellyfin" and set(cfg["jellyfin"]["libraryUpdate"]) == {"sonarr", "radarr"}
+    assert "onDownload" in cfg["jellyfin"]["libraryUpdate"]["sonarr"] and "onMovieDelete" in cfg["jellyfin"]["libraryUpdate"]["radarr"]

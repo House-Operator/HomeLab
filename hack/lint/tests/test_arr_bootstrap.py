@@ -152,6 +152,8 @@ def servarr_fake(category_field: str, masked: bool = False) -> Fake:
         schema("QBittorrent", ["host", "port", "useSsl", category_field, "initialState", "password"]),
         schema("Other", ["x"]),
     ]
+    fake.lists["/api/v3/notification"] = []
+    fake.schemas["/api/v3/notification"] = [schema("MediaBrowser", ["host", "port", "useSsl", "urlBase", "apiKey", "notify", "updateLibrary"]), schema("Other", ["x"])]
     return fake
 
 
@@ -389,6 +391,7 @@ class JellyfinFake:
         self.password = ""
         self.folders: list[dict[str, Any]] = []
         self.encoding: dict[str, Any] = {"HardwareAccelerationType": "none", "EnableTonemapping": False, "HardwareDecodingCodecs": ["h264"], "Other": 1}
+        self.keys: list[dict[str, Any]] = []
         self.tuners: list[dict[str, Any]] = []
         self.guides: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
@@ -424,6 +427,11 @@ class JellyfinFake:
                 self.encoding = body
                 return 204, None, {}
             return 200, self.encoding, {}
+        if path == "/Auth/Keys":
+            if method == "POST":
+                self.keys.append({"AppName": query["app"], "AccessToken": f"key{len(self.keys)}" + "0" * 20})
+                return 204, None, {}
+            return 200, {"Items": self.keys}, {}
         if path == "/System/Configuration/livetv":
             return 200, {"TunerHosts": self.tuners, "ListingProviders": self.guides, "PrePaddingSeconds": 0}, {}
         if path in {"/LiveTv/TunerHosts", "/LiveTv/ListingProviders"} and method == "POST":
@@ -500,7 +508,9 @@ LIBRARIES = [{"name": "Movies", "type": "movies", "path": "/data/media/movies"},
 
 def jellyfin_cfg(url: str) -> dict[str, Any]:
     return {
-        "url": url, "serverName": "HomeLab", "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
+        "url": url, "host": "jellyfin", "port": 8096, "serverName": "HomeLab",
+        "libraryUpdate": {"sonarr": ["onDownload", "onRename"], "radarr": ["onDownload", "onMovieDelete"]},
+         "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
         "liveTv": {
@@ -567,6 +577,41 @@ def test_jellyfin_live_tv_is_skipped_without_a_token(media_servers, capsys) -> N
     jelly, _, cfg, _ = media_servers
     arr.jellyfin(cfg, ADMIN)
     assert jelly.tuners == [] and jelly.guides == [] and "live tv skipped" in capsys.readouterr().out
+
+
+def test_sonarr_and_radarr_tell_jellyfin_to_rescan_with_one_api_key_and_converge(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    jelly = arr.jellyfin(cfg["jellyfin"], ADMIN)
+    assert arr.jellyfin_notify(cfg, keys, jelly) is not None
+    (key,) = fakes["jellyfin"].keys
+    assert key["AppName"] == "arr-bootstrap"
+    for app, events in (("sonarr", ["onDownload", "onRename"]), ("radarr", ["onDownload", "onMovieDelete"])):
+        (note,) = fakes[app].lists["/api/v3/notification"]
+        values = arr.field_values(note)
+        assert (note["name"], note["implementation"]) == ("Jellyfin", "MediaBrowser")
+        assert (values["host"], values["port"], values["apiKey"], values["updateLibrary"], values["notify"]) == ("jellyfin", 8096, key["AccessToken"], True, False)
+        assert sorted(e for e, v in note.items() if e.startswith("on") and v is True) == sorted(events)
+    before = {n: len(writes(fakes[n])) for n in ("sonarr", "radarr")}
+    key_posts = [c for c in fakes["jellyfin"].calls if c == ("POST", "/Auth/Keys")]
+    arr.jellyfin_notify(cfg, keys, jelly)
+    assert {n: len(writes(fakes[n])) for n in ("sonarr", "radarr")} == before, "a converged run writes nothing"
+    assert [c for c in fakes["jellyfin"].calls if c == ("POST", "/Auth/Keys")] == key_posts and len(fakes["jellyfin"].keys) == 1
+
+
+def test_the_jellyfin_notification_is_repaired_when_someone_turns_library_update_off(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    jelly = arr.jellyfin(cfg["jellyfin"], ADMIN)
+    arr.jellyfin_notify(cfg, keys, jelly)
+    note = fakes["radarr"].lists["/api/v3/notification"][0]
+    note["onDownload"] = False
+    arr.jellyfin_notify(cfg, keys, jelly)
+    assert fakes["radarr"].lists["/api/v3/notification"][0]["onDownload"] is True
+
+
+def test_the_jellyfin_notification_is_skipped_until_jellyfin_is_set_up(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    assert arr.jellyfin_notify(cfg, keys, None) is None
+    assert fakes["sonarr"].lists["/api/v3/notification"] == []
 
 
 def test_jellyfin_is_skipped_without_an_admin_account_and_never_overrides_a_users_choice(media_servers, capsys) -> None:  # noqa: ANN001
