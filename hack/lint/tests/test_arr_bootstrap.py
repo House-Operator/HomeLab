@@ -395,6 +395,7 @@ class JellyfinFake:
         self.keys: list[dict[str, Any]] = []
         self.livetv: dict[str, Any] = {"PrePaddingSeconds": 0, "PostPaddingSeconds": 0, "EnableRecordingSubfolders": False, "RecordingPath": None}
         self.images: dict[str, bytes] = {}
+        self.branding: dict[str, Any] = {"LoginDisclaimer": "", "CustomCss": "", "SplashscreenEnabled": False}
         self.tuners: list[dict[str, Any]] = []
         self.guides: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
@@ -440,6 +441,11 @@ class JellyfinFake:
                 self.livetv = {k: v for k, v in body.items() if k not in {"TunerHosts", "ListingProviders"}}
                 return 204, None, {}
             return 200, {**self.livetv, "TunerHosts": self.tuners, "ListingProviders": self.guides}, {}
+        if path == "/System/Configuration/branding":
+            if method == "POST":
+                self.branding = body
+                return 204, None, {}
+            return 200, self.branding, {}
         if path == "/UserViews":  # Live TV needs a tuner, Recordings a recording path (as in Jellyfin)
             names = ["Movies", "Shows"] + (["Live TV"] if self.tuners else []) + (["Recordings"] if self.livetv["RecordingPath"] else [])
             return 200, {"Items": [{"Name": n, "Id": n.replace(" ", "").lower()} for n in names]}, {}
@@ -522,13 +528,14 @@ LIBRARIES = [{"name": "Movies", "type": "movies", "path": "/data/media/movies"},
 
 
 TILES_DIR = str(Path(__file__).resolve().parents[3] / "k8s/apps/media/media-stack/files/tiles")
+BRANDING_DIR = str(Path(__file__).resolve().parents[3] / "k8s/apps/media/media-stack/files/branding")
 
 
 def jellyfin_cfg(url: str) -> dict[str, Any]:
     return {
         "url": url, "host": "jellyfin", "port": 8096, "serverName": "HomeLab",
         "libraryUpdate": {"sonarr": ["onDownload", "onRename"], "radarr": ["onDownload", "onMovieDelete"]},
-        "tiles": {"Movies": "movies.jpg", "Shows": "shows.jpg", "Live TV": "livetv.jpg", "Recordings": "recordings.jpg"}, "tilesDir": TILES_DIR,
+        "tiles": {"Movies": "movies.jpg", "Shows": "shows.jpg", "Live TV": "livetv.jpg", "Recordings": "recordings.jpg"}, "tilesDir": TILES_DIR, "branding": True, "brandingDir": BRANDING_DIR,
          "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
@@ -663,6 +670,27 @@ def test_home_tiles_are_uploaded_when_their_view_exists_and_only_when_the_file_c
     jelly.images["shows"] = b"somebody replaced it"
     arr.jellyfin(cfg, ADMIN, "tok")
     assert jelly.images["shows"] == (Path(TILES_DIR) / "shows.jpg").read_bytes()
+
+
+def test_branding_css_carries_the_logo_inline_is_written_once_and_keeps_the_other_branding_fields(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    jelly.branding["LoginDisclaimer"] = "set by the owner"
+    arr.jellyfin(cfg, ADMIN)
+    css = jelly.branding["CustomCss"]
+    logo = base64.b64encode((Path(BRANDING_DIR) / "logo.png").read_bytes()).decode()
+    assert f'url("data:image/png;base64,{logo}")' in css and "__LOGO__" not in css
+    assert "--jf-palette-primary-main" in css and jelly.branding["LoginDisclaimer"] == "set by the owner"
+    jelly.calls.clear()
+    assert arr.jellyfin(cfg, ADMIN).writes == 0 and [c for c in jelly.calls if c[0] == "POST" and "branding" in c[1]] == []
+    jelly.branding["CustomCss"] = "body { color: red }"  # edited in the UI: the file wins again
+    arr.jellyfin(cfg, ADMIN)
+    assert jelly.branding["CustomCss"] == css
+
+
+def test_branding_is_left_alone_when_switched_off(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin({**cfg, "branding": False}, ADMIN)
+    assert jelly.branding["CustomCss"] == ""
 
 
 def test_jellyfin_is_skipped_without_an_admin_account_and_never_overrides_a_users_choice(media_servers, capsys) -> None:  # noqa: ANN001

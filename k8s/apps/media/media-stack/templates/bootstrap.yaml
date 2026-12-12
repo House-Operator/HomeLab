@@ -29,7 +29,7 @@
       "applications" (list (dict "name" "Sonarr" "url" $url.sonarr) (dict "name" "Radarr" "url" $url.radarr))
       "indexers" $b.indexers) }}
 {{- $_ := set $cfg "bazarr" (merge (dict "url" (printf "http://bazarr:%v" .Values.bazarr.port)) $b.bazarr) }}
-{{- $_ := set $cfg "jellyfin" (merge (dict "url" (printf "http://jellyfin:%v" .Values.jellyfin.port) "host" "jellyfin" "port" .Values.jellyfin.port "tilesDir" "/tiles") $b.jellyfin) }}
+{{- $_ := set $cfg "jellyfin" (merge (dict "url" (printf "http://jellyfin:%v" .Values.jellyfin.port) "host" "jellyfin" "port" .Values.jellyfin.port "tilesDir" "/tiles" "brandingDir" "/branding") $b.jellyfin) }}
 {{- /* Seerr talks to Jellyfin (libraries come from `bootstrap.jellyfin`) and to Sonarr/Radarr with the Configarr profiles */ -}}
 {{- $_ := set $cfg "seerr" (dict
       "url" (printf "http://seerr:%v" .Values.seerr.port)
@@ -62,6 +62,18 @@ binaryData:
   {{- range $name := list "movies" "shows" "livetv" "recordings" }}
   {{ $name }}.jpg: {{ $.Files.Get (printf "files/tiles/%s.jpg" $name) | b64enc }}
   {{- end }}
+---
+# The Jellyfin theme (files/branding/: custom CSS + the wordmark), applied by arr-bootstrap as Jellyfin's Custom CSS.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jellyfin-branding
+  namespace: {{ $ns }}
+data:
+  jellyfin.css: |
+    {{- .Files.Get "files/branding/jellyfin.css" | nindent 4 }}
+binaryData:
+  logo.png: {{ .Files.Get "files/branding/logo.png" | b64enc }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -142,6 +154,9 @@ spec:
                 - name: tiles
                   mountPath: /tiles
                   readOnly: true
+                - name: branding
+                  mountPath: /branding
+                  readOnly: true
           volumes:
             - name: scripts
               configMap:
@@ -149,3 +164,6 @@ spec:
             - name: tiles
               configMap:
                 name: jellyfin-tiles
+            - name: branding
+              configMap:
+                name: jellyfin-branding

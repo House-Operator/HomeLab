@@ -1,0 +1,117 @@
+/* HomeLab Jellyfin theme - applied by arr-bootstrap (Dashboard > General > Branding > Custom CSS); edit here, not in the UI.
+   The wordmark below is files/branding/logo.png inlined into --hl-logo by the bootstrap job. */
+
+:root {
+  --hl-accent: #faa21b;          /* the orange of the wordmark */
+  --hl-accent-dark: #d98a10;
+  --hl-bg: #0a0f14;
+  --hl-paper: #111a22;
+  --hl-line: rgba(250, 162, 27, 0.18);
+  --hl-logo: url("__LOGO__");   /* inlined once, used below */
+
+  --jf-palette-primary-main: var(--hl-accent);
+  --jf-palette-primary-dark: var(--hl-accent-dark);
+  --jf-palette-primary-mainChannel: 250 162 27;
+  --jf-palette-primary-contrastText: #1b1204;
+  --jf-palette-background-default: var(--hl-bg);
+  --jf-palette-background-paper: var(--hl-paper);
+  --jf-palette-AppBar-defaultBg: rgba(10, 15, 20, 0.82);
+  --jf-card-borderRadius: 0.9em;
+}
+
+/* --- wordmark: the header (Jellyfin 12 draws it as an <img>), the login page and the admin drawer ------------------------------ */
+img[src*="icon-transparent"],
+img[src*="banner-dark"],
+img[src*="banner-light"] {
+  content: var(--hl-logo);
+  height: 2rem !important;
+  width: auto !important;
+  max-width: none !important;
+  object-fit: contain;
+}
+.pageTitleWithDefaultLogo,
+.pageTitleWithLogo {
+  background-image: var(--hl-logo) !important;
+  background-position: left center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+/* --- page, header --------------------------------------------------------------------------------------------------------- */
+body,
+.backgroundContainer,
+.dialog {
+  background-color: var(--hl-bg);
+}
+.skinHeader-withBackground {
+  background-color: rgba(10, 15, 20, 0.82);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  backdrop-filter: saturate(160%) blur(14px);
+  border-bottom: 1px solid var(--hl-line);
+}
+
+/* --- cards: rounded, lift on hover, orange glow ------------------------------------------------------------------------------ */
+.cardBox {
+  border-radius: var(--jf-card-borderRadius);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.cardImageContainer,
+.cardScalable {
+  border-radius: var(--jf-card-borderRadius);
+}
+@media (hover: hover) and (pointer: fine) {
+  .cardBox:hover {
+    transform: translateY(-4px) scale(1.02);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--hl-line), 0 0 22px rgba(250, 162, 27, 0.18);
+  }
+}
+.itemProgressBarForeground {
+  background-color: var(--hl-accent);
+}
+.itemProgressBar {
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+/* --- section headings, tabs ------------------------------------------------------------------------------------------------- */
+.sectionTitle,
+.sectionTitle-cards {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.emby-tab-button-active {
+  color: var(--hl-accent);
+  border-bottom-color: var(--hl-accent);
+}
+
+/* --- buttons ---------------------------------------------------------------------------------------------------------------- */
+.button-submit,
+.raised.button-submit {
+  background: linear-gradient(135deg, #ffb73d, var(--hl-accent-dark));
+  border-radius: 999px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(250, 162, 27, 0.28);
+}
+.button-submit:hover {
+  filter: brightness(1.08);
+}
+
+/* --- lists, dialogs, scrollbars ----------------------------------------------------------------------------------------------- */
+.listItem {
+  border-radius: 0.7em;
+}
+.dialog,
+.actionSheet {
+  border: 1px solid var(--hl-line);
+  border-radius: 1em;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(250, 162, 27, 0.35);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--hl-accent);
+}
+::selection {
+  background: rgba(250, 162, 27, 0.4);
+}
