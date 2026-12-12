@@ -284,3 +284,12 @@ def test_chart_managed_routes_must_agree_with_the_registry(tmp_path: Path, capsy
 
 def test_the_real_repository_is_consistent() -> None:
     assert exposure.main(["--check"], REPO) == 0
+
+
+def test_every_gateway_certificate_is_a_server_auth_certificate() -> None:
+    """cert-manager's default usages omit serverAuth; iOS/macOS then refuse the certificate even with the CA fully trusted."""
+    docs = list(yaml.safe_load_all((REPO / "k8s/infra/network/gateway/manifests/certificates.yaml").read_text()))
+    certificates = [d for d in docs if d and d["kind"] == "Certificate"]
+    assert certificates
+    for cert in certificates:
+        assert "server auth" in cert["spec"].get("usages", []), f"{cert['metadata']['name']}: no `server auth` usage"
