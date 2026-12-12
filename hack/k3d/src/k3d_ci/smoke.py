@@ -44,8 +44,8 @@ DEFAULT_SMOKE_CHECKS = (
     SmokeCheck("vault", "vault", "vault", 8200, "/v1/sys/health"),
     # authentik (k8s/apps/auth/authentik): the SSO for everything; its Service is <release>-server.
     SmokeCheck("authentik", "authentik", "authentik-server", 80, "/-/health/ready/"),
-    # Home Assistant (+ its code-server sidecar) in namespace haos; ESPHome and MQTT Explorer each have their own
-    # namespace (local charts under k8s/apps/home/).
+    # Local charts under k8s/apps/home/: Home Assistant (+ code-server sidecar) in namespace haos,
+    # ESPHome and MQTT Explorer each in their own namespace.
     SmokeCheck("home-assistant", "haos", "home-assistant", 8123, "/manifest.json"),
     SmokeCheck("code-server", "haos", "home-assistant-code", 8443, "/healthz"),
     SmokeCheck("esphome", "esphome", "esphome", 6052, "/"),

@@ -156,7 +156,8 @@ def test_smoke_check_namespaces_match_the_applications() -> None:
     by_name = {check.name: check for check in DEFAULT_SMOKE_CHECKS}
     for name, (chart, _template) in LOCAL_CHART_SMOKE.items():
         application = load_documents(REPO_ROOT / chart / "application.yaml")[0]
-        assert by_name[name].namespace == get_in(application, "spec", "destination", "namespace"), name
+        namespace = get_in(application, "spec", "destination", "namespace")
+        assert by_name[name].namespace == namespace, name
 
 
 def test_haos_smoke_checks_match_the_chart_services() -> None:
