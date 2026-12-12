@@ -113,6 +113,11 @@ Seerr (seerr.lan: search, Request) -> Radarr/Sonarr (Configarr profiles) -> Prow
   Users who have no audio/subtitle preference get Bulgarian audio + Bulgarian subtitles when the audio is in another language (once; their own
   choice is never overwritten).
 - **New files show up on their own**: Sonarr and Radarr each get a Connect > "Emby / Jellyfin" notification (arr-bootstrap creates a Jellyfin API key `arr-bootstrap` for it) that updates the library right after an import, upgrade, rename or delete. Jellyfin's real-time monitor (inotify on the shared volume) is on as well and catches manual changes; the 12-hourly library scan is the last fallback. Events: `bootstrap.jellyfin.libraryUpdate`.
+- **Recording Live TV**: arr-bootstrap sets Jellyfin's recording folder to `/recordings` (60 s early, 120 s late, sub-folders per series/movie). That is the
+  separate `jellyfin-recordings` volume (`jellyfin.recordingsSize`, 50Gi on nvme by default): the media volume stays whole, once and read-only for the player,
+  and a runaway recording can only fill its own volume. Schedule from the guide (Live TV > Guide > record). Keep what you want by moving it into the library.
+- **Home-screen tile pictures**: `files/tiles/{movies,shows,livetv,recordings}.jpg` (1280x720) are uploaded by arr-bootstrap as the picture of the Movies, Shows, Live TV
+  and Recordings tiles; replace a file and the next run (10 min) uploads it. Live TV needs a tuner and Recordings a recording folder before their tiles exist (retried).
 - **Live TV (bulsatcom IPTV)**: arr-bootstrap adds one M3U tuner and one XMLTV guide to Jellyfin, pointing at the gateway's in-cluster Service
   (`bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u` and `/epg.xml`), both with the gateway's access token from the sealed `iptv-token`
   secret (`scripts/media-credentials.py --secret iptv-token`; rotate = run it again, the bootstrap updates both URLs in place). Threadfin is not needed

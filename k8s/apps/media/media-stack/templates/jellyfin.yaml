@@ -43,6 +43,23 @@ spec:
     requests:
       storage: {{ $j.cacheSize }}
 ---
+# Live TV recordings: their OWN small volume, so a runaway recording can never fill the library volume (that one stays whole-volume,
+# one mount, read-only for the player). Move what you want to keep into the library by hand.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-recordings
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ $j.recordingsStorageClass }}
+  resources:
+    requests:
+      storage: {{ $j.recordingsSize }}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -156,7 +173,12 @@ spec:
               mountPath: /internal-ca
               readOnly: true
             {{- include "media-stack.volumeMountReadOnly" . | nindent 12 }}
+            - name: recordings
+              mountPath: {{ $j.recordingsPath }}
       volumes:
+        - name: recordings
+          persistentVolumeClaim:
+            claimName: jellyfin-recordings
         - name: internal-ca
           configMap:
             name: internal-ca

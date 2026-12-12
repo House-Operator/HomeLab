@@ -262,6 +262,9 @@ bootstrap:
     # Sonarr/Radarr tell Jellyfin to rescan right after they import, upgrade, rename or delete (Connect > "Emby / Jellyfin", library update on).
     # Jellyfin's own real-time monitor stays on too (it catches manual changes), but this is the dependable path: it does not depend on
     # inotify and does not miss anything that happened while Jellyfin was restarting. Lists = which Sonarr/Radarr events trigger it.
+    # Pictures for the four home-screen tiles (name of the Jellyfin view -> file in files/tiles/, 1280x720 JPEG; a ConfigMap, so keep each
+    # well under 1 MiB in total). Uploaded when the tile has none or the file changed; a tile whose view does not exist yet is retried.
+    tiles: {Movies: movies.jpg, Shows: shows.jpg, Live TV: livetv.jpg, Recordings: recordings.jpg}
     libraryUpdate:
       sonarr: [onDownload, onUpgrade, onImportComplete, onRename, onSeriesDelete, onEpisodeFileDelete, onEpisodeFileDeleteForUpgrade]
       radarr: [onDownload, onUpgrade, onRename, onMovieDelete, onMovieFileDelete, onMovieFileDeleteForUpgrade]
@@ -270,6 +273,9 @@ bootstrap:
     # (scripts/media-credentials.py --secret iptv-token); without it Live TV is skipped. The playlist's own stream URLs point at the
     # gateway's `publicBaseUrl` (m3u.ogizhelev.com), which `jellyfin.hostAliases` keeps inside the cluster. Threadfin is not needed.
     liveTv:
+      # Recordings (Live TV > schedule a programme, or the record button on the guide): written to
+      # the volume `jellyfin.recordingsPath` below (Jellyfin mounts /data read-only). Padding = seconds started early / kept running.
+      recording: {path: /recordings, subfolders: true, prePaddingSeconds: 60, postPaddingSeconds: 120}
       tuner:
         name: Bulsatcom
         url: http://bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u
@@ -324,6 +330,12 @@ jellyfin:
   # The bulsatcom playlist names its streams `https://m3u.ogizhelev.com/...` (the gateway's public base URL). From inside the cluster
   # that name would leave through Cloudflare and come back; pin it to the shared Gateway's LB address (pool .60) so it stays local.
   # ffmpeg does not verify TLS, so the Gateway's internal-CA certificate is fine for the streams. Empty list = off.
+  # Live TV recordings: their own volume (NOT the media volume: that one is mounted whole, once, read-only for the player). Size it for
+  # what you want to keep around: an hour of HD IPTV is roughly 3-6 GB. nvme = fast and proven here; it is node-local, so a bigger
+  # archive belongs on the hdd class (raise the zfs quota of hdd/k8s/prod-media first, as for the media volume).
+  recordingsPath: /recordings
+  recordingsSize: 50Gi
+  recordingsStorageClass: nvme
   hostAliases:
     - ip: 10.10.4.60
       hostnames: [m3u.ogizhelev.com]
