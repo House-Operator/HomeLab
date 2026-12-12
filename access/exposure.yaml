@@ -199,6 +199,19 @@ entries:
     note: |
       qBittorrent behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
 
+  bazarr:
+    namespace: media-stack
+    tool: bazarr
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: bazarr.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-bazarr.yaml
+    note: |
+      Bazarr behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
+
   radarr:
     namespace: media-stack
     tool: radarr

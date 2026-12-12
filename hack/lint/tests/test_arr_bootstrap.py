@@ -39,6 +39,9 @@ class Fake:
         self.calls: list[tuple[str, str]] = []
         self.fail: set[str] = set()
         self.fail_post: set[str] = set()
+        self.settings: dict[str, dict[str, Any]] = {}  # Bazarr: section -> key -> typed value
+        self.languages: list[dict[str, Any]] = []
+        self.profiles: list[dict[str, Any]] = []
 
 
 def serve(fake: Fake) -> ThreadingHTTPServer:
@@ -64,6 +67,8 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
             fake.calls.append((self.command, path))
             if any(path.endswith(f) for f in fake.fail) or (self.command == "POST" and path in fake.fail_post):
                 return 500, {"error": "boom"}
+            if path.startswith("/api/system/"):
+                return self.bazarr(path)
             if path in fake.single:
                 if self.command == "GET":
                     return 200, fake.single[path]
@@ -99,6 +104,31 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
                 else:
                     fake.single["/api/v2/torrents/categories"][form["category"]] = {"savePath": form["savePath"]}
                 return 200, None
+            return 404, {"error": f"no route {self.command} {path}"}
+
+        def bazarr(self, path: str) -> tuple[int, Any]:
+            if path == "/api/system/ping":
+                return 200, {"status": "OK"}
+            if path == "/api/system/languages" and self.command == "GET":
+                return 200, fake.languages
+            if path == "/api/system/languages/profiles" and self.command == "GET":
+                return 200, fake.profiles
+            if path == "/api/system/settings" and self.command == "GET":
+                return 200, fake.settings
+            if path == "/api/system/settings" and self.command == "POST":
+                pairs = parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode(), keep_blank_values=True)
+                for field, values in pairs.items():
+                    if field == "languages-enabled":
+                        enabled = set(values)
+                        for lang in fake.languages:
+                            lang["enabled"] = lang["code2"] in enabled
+                    elif field == "languages-profiles":
+                        fake.profiles = json.loads(values[0])
+                    else:
+                        _, section, key = field.split("-", 2)
+                        typed: list[Any] = [True if v == "true" else False if v == "false" else int(v) if v.isdigit() else v for v in values]
+                        fake.settings.setdefault(section, {})[key] = typed if key == "enabled_providers" or len(typed) > 1 else typed[0]
+                return 204, None
             return 404, {"error": f"no route {self.command} {path}"}
 
         def handle_any(self) -> None:
@@ -145,6 +175,12 @@ def prowlarr_fake(masked: bool = False) -> Fake:
     return fake
 
 
+def bazarr_fake() -> Fake:
+    fake = Fake()
+    fake.languages = [{"code2": c, "name": c, "enabled": c == "de"} for c in ("en", "bg", "de")]
+    return fake
+
+
 def qb_fake() -> Fake:
     fake = Fake()
     fake.single["/api/v2/app/version"] = {"v": 1}
@@ -155,7 +191,7 @@ def qb_fake() -> Fake:
 
 @pytest.fixture
 def world():
-    fakes = {"qb": qb_fake(), "sonarr": servarr_fake("tvCategory"), "radarr": servarr_fake("movieCategory"), "prowlarr": prowlarr_fake()}
+    fakes = {"qb": qb_fake(), "sonarr": servarr_fake("tvCategory"), "radarr": servarr_fake("movieCategory"), "prowlarr": prowlarr_fake(), "bazarr": bazarr_fake()}
     servers = {name: serve(fake) for name, fake in fakes.items()}
     url = {name: f"http://127.0.0.1:{s.server_address[1]}" for name, s in servers.items()}
     cfg = {
@@ -163,8 +199,9 @@ def world():
         "sonarr": {"url": url["sonarr"], "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
         "radarr": {"url": url["radarr"], "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
+        "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
-    keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32}
+    keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
     yield fakes, cfg, keys
     for server in servers.values():
         server.shutdown()
@@ -213,6 +250,65 @@ def test_drift_is_repaired_and_unmanaged_fields_are_left_alone(world) -> None:  
     media = sonarr.single["/api/v3/config/mediamanagement"]
     assert media["copyUsingHardlinks"] is True and media["recycleBin"] == "/data/recycle"
     assert fakes["qb"].single["/api/v2/app/preferences"]["auto_tmm_enabled"] is True
+
+
+def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    assert arr.run(cfg, keys) == 0
+    bazarr = fakes["bazarr"]
+    assert sorted(lang["code2"] for lang in bazarr.languages if lang["enabled"]) == ["bg", "en"]  # the stray "de" is switched off
+    (profile,) = bazarr.profiles
+    assert [i["language"] for i in profile["items"]] == ["en", "bg"] and profile["name"] == "English + Bulgarian"
+    general = bazarr.settings["general"]
+    # every NEW series and movie gets the profile, i.e. subtitles in both languages without touching anything
+    assert general["serie_default_enabled"] is True and general["serie_default_profile"] == 1
+    assert general["movie_default_enabled"] is True and general["movie_default_profile"] == 1
+    assert general["enabled_providers"] == ["podnapisi", "subssabbz"] and general["minimum_score"] == 80
+    assert bazarr.settings["sonarr"] == {"ip": "sonarr", "port": 8989, "apikey": "s" * 32, "base_url": "", "ssl": False}
+    assert bazarr.settings["radarr"]["apikey"] == "r" * 32
+    assert "opensubtitlescom" not in bazarr.settings and "opensubtitles.com not enabled" in capsys.readouterr().out
+
+
+def test_opensubtitles_is_enabled_only_when_its_credentials_exist(world, monkeypatch) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    monkeypatch.setenv("OPENSUBTITLES_USERNAME", "alice")
+    monkeypatch.setenv("OPENSUBTITLES_PASSWORD", "pw")
+    assert arr.run(cfg, keys) == 0
+    bazarr = fakes["bazarr"]
+    assert bazarr.settings["general"]["enabled_providers"] == ["podnapisi", "subssabbz", "opensubtitlescom"]
+    assert bazarr.settings["opensubtitlescom"]["username"] == "alice"
+    bazarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(bazarr) == []
+
+
+def prowlarr_with_p2pbg(cfg: dict[str, Any]) -> None:
+    cfg["prowlarr"]["indexers"].append({"definition": "p2pbg", "flaresolverr": False, "priority": 10, "credentials": {"username": "P2PBG_USERNAME", "password": "P2PBG_PASSWORD"}})
+
+
+def test_a_private_indexer_without_credentials_is_skipped_not_failed(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr_with_p2pbg(cfg)
+    assert arr.run(cfg, keys) == 0
+    assert "p2pbg" not in {i["definitionName"] for i in fakes["prowlarr"].lists["/api/v1/indexer"]}
+    assert "indexer p2pbg skipped: credentials not set" in capsys.readouterr().out
+
+
+def test_a_private_indexer_with_credentials_is_created_and_updated_when_the_password_changes(world, monkeypatch) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    prowlarr.schemas["/api/v1/indexer"].append({"definitionName": "p2pbg", "name": "p2pbg", "fields": [{"name": "username", "value": None}, {"name": "password", "value": None}], "presets": [], "tags": []})
+    prowlarr_with_p2pbg(cfg)
+    monkeypatch.setenv("P2PBG_USERNAME", "alice")
+    monkeypatch.setenv("P2PBG_PASSWORD", "pw1")
+    assert arr.run(cfg, keys) == 0
+    created = next(i for i in prowlarr.lists["/api/v1/indexer"] if i["definitionName"] == "p2pbg")
+    assert created["priority"] == 10 and {f["name"]: f["value"] for f in created["fields"]} == {"username": "alice", "password": "pw1"}
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(prowlarr) == []  # converged: nothing is rewritten
+    monkeypatch.setenv("P2PBG_PASSWORD", "pw2")  # the owner re-sealed the credentials
+    assert arr.run(cfg, keys) == 0
+    updated = next(i for i in prowlarr.lists["/api/v1/indexer"] if i["definitionName"] == "p2pbg")
+    assert {f["name"]: f["value"] for f in updated["fields"]}["password"] == "pw2"
 
 
 def test_masked_secrets_are_not_compared_so_a_converged_run_stays_silent() -> None:

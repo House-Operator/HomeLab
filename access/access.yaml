@@ -76,3 +76,8 @@ systems:
       host: radarr.lan
       upstream: http://radarr.media-stack.svc.cluster.local:7878
       teams: [admins]
+    bazarr:
+      title: Bazarr
+      host: bazarr.lan
+      upstream: http://bazarr.media-stack.svc.cluster.local:6767
+      teams: [admins]

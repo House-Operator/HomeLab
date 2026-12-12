@@ -1,0 +1,124 @@
+# Configarr: TRaSH Guides quality profiles / custom formats / naming for Sonarr and Radarr, from Git, plus our Bulgarian-audio
+# formats ("dual audio EN+BG when possible"). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
+{{- $c := .Values.configarr }}
+{{- $bg := $c.bulgarian }}
+{{- $ns := .Release.Namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: configarr
+  namespace: {{ $ns }}
+data:
+  config.yml: |
+    trashGuideUrl: https://github.com/TRaSH-Guides/Guides
+    recyclarrConfigUrl: https://github.com/recyclarr/config-templates
+    customFormatDefinitions:
+      {{- range $app, $id := dict "sonarr" $c.sonarr.languageId "radarr" $c.radarr.languageId }}
+      - trash_id: homelab-bg-audio-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "Bulgarian audio track (parsed language)"
+        name: "BG Audio"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
+      - trash_id: homelab-dual-audio-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "English AND Bulgarian audio in one release (both parsed from the name)"
+        name: "Dual Audio EN+BG"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - {name: "Language: English", implementation: LanguageSpecification, negate: false, required: true, fields: {value: 1}}
+          - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
+      - trash_id: homelab-dual-tag-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "Dual Audio written in the name + Bulgarian"
+        name: "Dual Audio tag + BG"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
+          - {name: "Dual Audio in the name", implementation: ReleaseTitleSpecification, negate: false, required: true, fields: {value: {{ $bg.dualTagRegex | toJson }}}}
+      {{- end }}
+    {{- range $app := list "sonarr" "radarr" }}
+    {{- $a := index $c $app }}
+    {{ $app }}:
+      main:
+        base_url: http://{{ $app }}:{{ index $.Values.arr $app "port" }}
+        api_key: !env {{ upper $app }}_API_KEY
+        include:
+          {{- range $a.templates }}
+          - template: {{ . }}
+          {{- end }}
+        custom_formats:
+          - trash_ids: [homelab-bg-audio-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.audioScore }}}]
+          - trash_ids: [homelab-dual-audio-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualAudioScore }}}]
+          - trash_ids: [homelab-dual-tag-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualTagScore }}}]
+        media_naming: {{ $a.naming | toJson }}
+    {{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: configarr
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $c.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: configarr
+        spec:
+          restartPolicy: Never
+          {{- include "media-stack.podSpec" . | nindent 10 }}
+          containers:
+            - name: configarr
+              image: {{ $c.image.repository }}:{{ $c.image.tag }}
+              securityContext:
+                {{- include "media-stack.containerSecurity" . | nindent 16 }}
+              env:
+                - name: CONFIG_LOCATION
+                  value: /cfg/config.yml
+                - name: SECRETS_LOCATION
+                  value: /cfg/none.yml
+                - name: ROOT_PATH
+                  value: /work
+                - name: TELEMETRY_ENABLED
+                  value: "false"
+                {{- range $app := list "sonarr" "radarr" }}
+                - name: {{ upper $app }}_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: arr-api-keys
+                      key: {{ upper $app }}_API_KEY
+                {{- end }}
+              resources:
+                {{- toYaml $c.resources | nindent 16 }}
+              volumeMounts:
+                - name: cfg
+                  mountPath: /cfg
+                  readOnly: true
+                - name: work
+                  mountPath: /work
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: cfg
+              configMap:
+                name: configarr
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: tmp
+              emptyDir:
+                sizeLimit: 256Mi

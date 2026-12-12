@@ -10,14 +10,17 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `pvc-media.yaml` | **`media-data`**: the ONE volume for downloads and library (`hdd-media`, 500 Gi, RWO, xfs) |
 | `cronjob-selftest.yaml` | hourly: creates the folder layout and proves `torrents/` -> `media/` can hardlink (one mount, one device, link count 2) |
 | `cronjob-audit.yaml` | daily: finds files that were **copied** instead of hardlinked (same size, link count 1 in both trees); fails => alert |
-| `prometheusrule.yaml` | `MediaImportCopiedFiles`, `MediaHardlinkSelfTestFailing` |
+| `prometheusrule.yaml` | `MediaImportCopiedFiles`, `ArrBootstrapFailing`, `ConfigarrFailing`, `MediaHardlinkSelfTestFailing` |
 | `networkpolicy-default-deny.yaml` | default deny ingress; components add their own allow policies |
 | `arr-db.yaml`, `networkpolicy-arr-db.yaml`, `arr-*.sealedsecret.yaml` | Postgres (CloudNativePG `arr-db`) for the arrs + their random sealed secrets (`scripts/media-secrets.py`) |
 | `arr.yaml` | **Prowlarr, Sonarr, Radarr**: one template over `arr` in `values.yaml` (config PVC on `nvme`, Service, Deployment, NetworkPolicy) |
 | `flaresolverr.yaml` | Cloudflare challenge solver for Prowlarr's public indexers (only Prowlarr may call it) |
 | `qbittorrent.yaml` | **qBittorrent** (torrents, no VPN): config PVC, first-start seed config, Deployment on the whole `/data`, ingress = authentik + arr apps, **egress = DNS + public internet only** |
-| `bootstrap.yaml`, `files/arr_bootstrap.py` | **arr-bootstrap** CronJob (every 10 min, idempotent): qBittorrent preferences/categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications + FlareSolverr proxy + indexers |
-| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr.lan`, `sonarr.lan`, `radarr.lan` behind the authentik login |
+| `bootstrap.yaml`, `files/arr_bootstrap.py` | **arr-bootstrap** CronJob (every 10 min, idempotent): qBittorrent preferences/categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications + FlareSolverr proxy + indexers (public ones, plus p2pbg when its credentials exist), Bazarr languages/profile/providers/arr connections |
+| `bazarr.yaml` | **Bazarr** (subtitles): config PVC, seed `config.yaml` with the API key, Deployment on the whole `/data` (writes `<video>.<lang>.srt` next to the file), NetworkPolicy |
+| `configarr.yaml` | **Configarr** CronJob (every 6 h): TRaSH quality profiles + custom formats + Jellyfin-friendly naming in Sonarr/Radarr, plus our Bulgarian / dual-audio formats |
+| `media-credentials.sealedsecret.yaml` | optional: YOUR p2pbg / OpenSubtitles accounts (`scripts/media-credentials.py`) |
+| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr.lan`, `sonarr.lan`, `radarr.lan`, `qbittorrent.lan`, `bazarr.lan` behind the authentik login |
 
 ## How the arr pods run
 
@@ -65,3 +68,29 @@ together. Objects are written only when they differ (a converged run = 0 writes)
 `ARR_BOOTSTRAP_FORCE=1` for one run (`kubectl -n media-stack create job --from=cronjob/arr-bootstrap x --dry-run=client -o yaml`, add the env, apply).
 Public indexers are created once (tune them in Prowlarr afterwards); one that is down only warns. A failing target fails the Job (alert `ArrBootstrapFailing`).
 Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and rehearsed with the pinned images (Docker).
+
+## Subtitles and audio languages (English + Bulgarian)
+
+- **Subtitles, automatic for everything**: arr-bootstrap gives Bazarr the language profile "English + Bulgarian" and makes it the default for NEW
+  series and movies (`serie_default_*`, `movie_default_*`); Bazarr itself syncs the existing library from Sonarr/Radarr. Providers without an
+  account cover Bulgarian: `subssabbz`, `subsunacs`, `yavkanet`, `vladoonmooo` (plus `podnapisi`, embedded subs). OpenSubtitles.com is added when
+  its credentials are sealed. `minimum_score` 80 (series) / 65 (movies) is lower than Bazarr's default on purpose: Bulgarian providers rarely match a
+  release name exactly. Raise it if wrong subtitles show up.
+- **Dual audio "when possible"**: nothing can be forced, a release either carries a Bulgarian track or it does not. Configarr adds our custom
+  formats to the profiles (`values.yaml` -> `configarr.bulgarian`): **BG Audio** (+500, Sonarr/Radarr parsed Bulgarian from the release name),
+  **Dual Audio EN+BG** (+1500, English AND Bulgarian parsed), **Dual Audio tag + BG** (+1000, "Dual Audio" in the name). They stack (a dual release = 2000+), so
+  the best Bulgarian/dual release wins over a better group's English-only one, but never over TRaSH's negative "unwanted" formats or below the
+  profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`, "BG subs" does not count) —
+  verified with release-push tests on the pinned images. A release whose name does not say it has Bulgarian audio cannot be detected.
+- Jellyfin (next PR) is set to prefer Bulgarian/English audio and subtitles per user.
+- Run Configarr once right after the first sync: `kubectl -n media-stack create job --from=cronjob/configarr configarr-now`. It creates the profiles
+  `WEB-1080p` (Sonarr) and `HD Bluray + WEB` (Radarr); pick them for new series/movies (Seerr will default to them).
+
+## Private tracker p2pbg
+
+`p2pbg` (Prowlarr's native definition; PAY2DL: downloads can cost credits, check your account and its ratio/seeding rules) is added only when its
+credentials exist. Seal them, never type them anywhere else: `scripts/media-credentials.py` (hidden prompts, kubeseal, writes
+`templates/media-credentials.sealedsecret.yaml`), commit, push; arr-bootstrap picks them up on its next run (<= 10 min) and logs
+`indexer p2pbg created`. Changed credentials are re-applied by the same job. Priority 10 (preferred over public indexers). qBittorrent pauses seeding at
+ratio 1.0 (`bootstrap.qbittorrent.preferences`): raise it if the tracker requires more. Magnet links work only on the VIP tier; the `.torrent`
+files are fetched through Prowlarr either way.

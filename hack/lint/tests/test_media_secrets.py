@@ -101,3 +101,34 @@ def test_chart_roles_and_secrets_agree_with_the_script() -> None:
     }
     sealed_names = {d["metadata"]["name"] for d in docs if d["kind"] == "SealedSecret"}
     assert {f"arr-db-{r}" for r in script.DB_ROLES} | {"arr-api-keys"} <= sealed_names
+
+
+# --- scripts/media-credentials.py: the owner's own accounts (p2pbg, OpenSubtitles) sealed into one optional Secret -------
+
+_cred_spec = importlib.util.spec_from_file_location("media_credentials", ROOT / "scripts/media-credentials.py")
+assert _cred_spec and _cred_spec.loader
+credentials = importlib.util.module_from_spec(_cred_spec)
+_cred_spec.loader.exec_module(credentials)
+
+
+def test_credentials_seal_only_the_accounts_given(tmp_path: Path) -> None:
+    sealer = FakeSealer()
+    out = credentials.build({"p2pbg.com": ("alice", "s3cret"), "opensubtitles.com": ("", "")}, seal=sealer, out=tmp_path / "c.yaml")
+    assert list(out) == [tmp_path / "c.yaml"]
+    doc = sealer.docs["media-credentials"]
+    assert doc["metadata"]["namespace"] == "media-stack"
+    assert doc["stringData"] == {"P2PBG_USERNAME": "alice", "P2PBG_PASSWORD": "s3cret"}
+
+
+def test_credentials_refuse_a_username_without_password_and_an_empty_run(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        credentials.build({"p2pbg.com": ("alice", "")}, seal=FakeSealer(), out=tmp_path / "c.yaml")
+    with pytest.raises(SystemExit):
+        credentials.build({}, seal=FakeSealer(), out=tmp_path / "c.yaml")
+
+
+def test_credential_keys_match_what_the_chart_reads() -> None:
+    """Every key the script can seal is one the chart references (bootstrap env) and vice versa - a typo would silently skip an indexer."""
+    chart_text = (CHART / "templates/bootstrap.yaml").read_text() + (CHART / "values.yaml").read_text()
+    for _, user_key, password_key in credentials.ACCOUNTS:
+        assert user_key in chart_text and password_key in chart_text

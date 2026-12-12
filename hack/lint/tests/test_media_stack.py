@@ -165,8 +165,8 @@ def policies(docs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def test_only_the_apps_that_import_files_mount_the_media_volume() -> None:
     docs = render()
     mounting = {n.split("/")[1] for n, _, _ in media_pods(docs) if n.startswith("Deployment/")}
-    expected = {name for name, app in values()["arr"].items() if app["media"]} | {"qbittorrent"}
-    assert mounting == expected == {"sonarr", "radarr", "qbittorrent"}  # Prowlarr and FlareSolverr never see the files
+    expected = {name for name, app in values()["arr"].items() if app["media"]} | {"qbittorrent", "bazarr"}
+    assert mounting == expected == {"sonarr", "radarr", "qbittorrent", "bazarr"}  # Bazarr writes subtitles next to the videos; Prowlarr/FlareSolverr never see the files
 
 
 def test_arr_apps_never_run_twice_and_never_overlap_during_a_rollout() -> None:
@@ -188,8 +188,8 @@ def test_arr_apps_are_hardened_and_the_only_root_container_has_just_cap_chown() 
         for init in spec.get("initContainers", []):
             sc = init["securityContext"]
             assert sc["allowPrivilegeEscalation"] is False and sc["readOnlyRootFilesystem"] is True, f"{name}/{init['name']}"
-            if init["name"] in {"copy-app", "seed-config"}:  # unprivileged helpers: copy /app (FlareSolverr) / seed qBittorrent.conf
-                assert name in {"flaresolverr", "qbittorrent"} and "add" not in sc["capabilities"], name
+            if init["name"] in {"copy-app", "seed-config"}:  # unprivileged helpers: copy /app (FlareSolverr), seed qBittorrent.conf / Bazarr config.yaml
+                assert name in {"flaresolverr", "qbittorrent", "bazarr"} and "add" not in sc["capabilities"], name
                 assert sc["capabilities"]["drop"] == ["ALL"] and "runAsUser" not in sc, name
                 continue
             assert init["name"] == "chown-run" and init["command"][0] == "chown", f"{name}: unexpected initContainer {init['name']}"
@@ -228,7 +228,7 @@ def test_the_arrs_use_the_postgres_roles_of_arr_db_and_not_sqlite() -> None:
 def test_every_ui_admits_only_the_authentik_proxy_plus_the_listed_peers() -> None:
     v = values()
     docs = render()
-    for name, app in {**v["arr"], "flaresolverr": v["flaresolverr"]}.items():
+    for name, app in {**v["arr"], "flaresolverr": v["flaresolverr"], "bazarr": v["bazarr"]}.items():
         rules = policies(docs)[name]["spec"]["ingress"]
         sources = [source for rule in rules for source in rule["from"]]
         assert all("ipBlock" not in source for source in sources), f"{name}: no CIDR rules"
@@ -260,6 +260,11 @@ def test_every_arr_ui_has_an_sso_tool_and_the_upstream_matches_its_service() -> 
         assert tools[name]["teams"] == ["admins"], f"{name}: no read-only mode, so admins only"
         route = yaml.safe_load((CHART / f"templates/httproute-{name}.yaml").read_text())
         assert route["spec"]["hostnames"] == [tools[name]["host"]], name
+    bazarr = values()["bazarr"]
+    assert tools["bazarr"]["upstream"] == f"http://bazarr.media-stack.svc.cluster.local:{bazarr['port']}"
+    assert tools["bazarr"]["teams"] == ["admins"]
+    route = yaml.safe_load((CHART / "templates/httproute-bazarr.yaml").read_text())
+    assert route["spec"]["hostnames"] == [tools["bazarr"]["host"]]
 
 
 # --- qBittorrent: no VPN, so what it can reach is limited instead -------------------------------------------------------------
@@ -333,7 +338,7 @@ def test_bootstrap_job_gets_keys_from_the_secret_and_the_apps_let_it_in() -> Non
         ref = env[f"{app}_API_KEY"]["valueFrom"]["secretKeyRef"]
         assert (ref["name"], ref["key"]) == ("arr-api-keys", f"{app}_API_KEY")
     assert spec["metadata"]["labels"]["app"] == "arr-bootstrap"
-    for app in ("sonarr", "radarr", "prowlarr", "qbittorrent"):
+    for app in ("sonarr", "radarr", "prowlarr", "qbittorrent", "bazarr"):
         allowed = values()["arr"][app]["allowFrom"] if app in values()["arr"] else values()[app]["allowFrom"]
         assert "arr-bootstrap" in allowed, f"{app}: the NetworkPolicy would block the bootstrap job"
 
@@ -343,3 +348,71 @@ def test_every_pod_template_image_is_pinned() -> None:
     for name, spec in pod_specs(render()):
         for container in [*spec["containers"], *spec.get("initContainers", [])]:
             assert "@sha256:" in container["image"], f"{name}/{container['name']}: {container['image']} is not pinned by digest"
+
+
+# --- Bazarr (subtitles), Configarr (profiles / custom formats) and the owner's accounts ------------------------------------------
+
+
+def test_bazarr_and_configarr_may_call_the_arrs_and_nothing_else_may() -> None:
+    arr = values()["arr"]
+    for app in ("sonarr", "radarr"):
+        assert {"bazarr", "configarr"} <= set(arr[app]["allowFrom"]), f"{app}: Bazarr/Configarr would be blocked by the NetworkPolicy"
+    assert "bazarr" not in arr["prowlarr"]["allowFrom"] and "configarr" not in arr["prowlarr"]["allowFrom"]
+
+
+def test_bazarr_seeds_the_api_key_from_the_secret_and_its_config_is_not_in_git() -> None:
+    docs = render()
+    seed = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "bazarr-seed")
+    assert "__BAZARR_API_KEY__" in seed["data"]["config.yaml"] and "apikey: __BAZARR_API_KEY__" in seed["data"]["config.yaml"]
+    spec = deployments(docs)["bazarr"]["spec"]["template"]["spec"]
+    init = {i["name"]: i for i in spec["initContainers"]}
+    ref = next(e for e in init["seed-config"]["env"] if e["name"] == "BAZARR_API_KEY")["valueFrom"]["secretKeyRef"]
+    assert (ref["name"], ref["key"]) == ("arr-api-keys", "BAZARR_API_KEY")
+
+
+def configarr() -> tuple[dict[str, Any], dict[str, Any]]:
+    docs = render()
+    cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "configarr")
+    text = cm["data"]["config.yml"].replace("!env ", "")
+    job = next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"] == "configarr")
+    return yaml.safe_load(text), job
+
+
+def test_configarr_scores_bulgarian_audio_below_a_good_release_group_but_dual_audio_higher() -> None:
+    config, job = configarr()
+    bg = values()["configarr"]["bulgarian"]
+    assert 0 < bg["audioScore"] < bg["dualAudioScore"], "dual audio (EN+BG) must outrank Bulgarian-only"
+    # the language bonus may outrank release-group tiers (TRaSH: 1700-1800, wanted on purpose) but never TRaSH's "unwanted" formats (-10000)
+    assert bg["audioScore"] + bg["dualAudioScore"] + bg["dualTagScore"] < 10000
+    for app in ("sonarr", "radarr"):
+        defs = {d["trash_id"]: d for d in config["customFormatDefinitions"] if d["trash_id"].endswith(f"-{app}")}
+        assert set(defs) == {f"homelab-bg-audio-{app}", f"homelab-dual-audio-{app}", f"homelab-dual-tag-{app}"}
+        language_specs = lambda d: [s for s in d["specifications"] if s["implementation"] == "LanguageSpecification"]  # noqa: E731
+        assert len(language_specs(defs[f"homelab-bg-audio-{app}"])) == 1  # the Language spec stands ALONE: mixed with regex specs it never matched
+        assert len(language_specs(defs[f"homelab-dual-audio-{app}"])) == 2  # English AND Bulgarian, both required
+        assigned = {tid: s["assign_scores_to"][0]["score"] for s in config[app]["main"]["custom_formats"] for tid in s["trash_ids"]}
+        assert assigned[f"homelab-bg-audio-{app}"] == bg["audioScore"] and assigned[f"homelab-dual-audio-{app}"] == bg["dualAudioScore"]
+    assert job["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]["app"] == "configarr"
+    assert job["spec"]["concurrencyPolicy"] == "Forbid"
+
+
+def test_configarr_reads_the_arr_keys_from_the_secret_and_runs_hardened() -> None:
+    _, job = configarr()
+    spec = job["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    (container,) = spec["containers"]
+    env = {e["name"]: e for e in container["env"]}
+    for app in ("SONARR", "RADARR"):
+        ref = env[f"{app}_API_KEY"]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"]) == ("arr-api-keys", f"{app}_API_KEY")
+    assert env["TELEMETRY_ENABLED"]["value"] == "false"
+    assert container["securityContext"]["readOnlyRootFilesystem"] is True and spec["securityContext"]["runAsNonRoot"] is True
+    assert not any(v.get("persistentVolumeClaim") for v in spec["volumes"]), "Configarr never needs the media volume"
+
+
+def test_bootstrap_takes_the_owners_accounts_from_an_optional_secret() -> None:
+    job = next(d for d in render() if d["kind"] == "CronJob" and d["metadata"]["name"] == "arr-bootstrap")
+    env = {e["name"]: e for e in job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]}
+    for name in ("P2PBG_USERNAME", "P2PBG_PASSWORD", "OPENSUBTITLES_USERNAME", "OPENSUBTITLES_PASSWORD"):
+        ref = env[name]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"], ref["optional"]) == ("media-credentials", name, True), f"{name}: the stack must also run without the secret"
+    assert env["BAZARR_API_KEY"]["valueFrom"]["secretKeyRef"]["name"] == "arr-api-keys"
