@@ -129,6 +129,29 @@ data:
           meta_launch_url: https://sonarr.lan/
           open_in_new_tab: true
       - model: authentik_providers_proxy.proxyprovider
+        id: provider-qbittorrent
+        identifiers:
+          name: HomeLab - qBittorrent
+        attrs:
+          mode: proxy
+          external_host: https://qbittorrent.lan
+          internal_host: http://qbittorrent.media-stack.svc.cluster.local:8080
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: qbittorrent
+        attrs:
+          name: qBittorrent
+          provider: !KeyOf provider-qbittorrent
+          meta_launch_url: https://qbittorrent.lan/
+          open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
         id: provider-radarr
         identifiers:
           name: HomeLab - Radarr
@@ -169,4 +192,5 @@ data:
             - !KeyOf provider-mqtt
             - !KeyOf provider-prowlarr
             - !KeyOf provider-sonarr
+            - !KeyOf provider-qbittorrent
             - !KeyOf provider-radarr

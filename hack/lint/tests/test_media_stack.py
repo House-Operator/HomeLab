@@ -68,6 +68,7 @@ def test_there_is_at_least_one_pod_so_the_rules_below_are_not_vacuous() -> None:
         "CronJob/hardlink-audit",
         "Deployment/sonarr",
         "Deployment/radarr",
+        "Deployment/qbittorrent",
     }
 
 
@@ -164,8 +165,8 @@ def policies(docs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def test_only_the_apps_that_import_files_mount_the_media_volume() -> None:
     docs = render()
     mounting = {n.split("/")[1] for n, _, _ in media_pods(docs) if n.startswith("Deployment/")}
-    expected = {name for name, app in values()["arr"].items() if app["media"]}
-    assert mounting == expected == {"sonarr", "radarr"}  # Prowlarr and FlareSolverr never see the files
+    expected = {name for name, app in values()["arr"].items() if app["media"]} | {"qbittorrent"}
+    assert mounting == expected == {"sonarr", "radarr", "qbittorrent"}  # Prowlarr and FlareSolverr never see the files
 
 
 def test_arr_apps_never_run_twice_and_never_overlap_during_a_rollout() -> None:
@@ -187,8 +188,8 @@ def test_arr_apps_are_hardened_and_the_only_root_container_has_just_cap_chown() 
         for init in spec.get("initContainers", []):
             sc = init["securityContext"]
             assert sc["allowPrivilegeEscalation"] is False and sc["readOnlyRootFilesystem"] is True, f"{name}/{init['name']}"
-            if init["name"] == "copy-app":  # FlareSolverr: unprivileged copy of /app into an emptyDir
-                assert name == "flaresolverr" and "add" not in sc["capabilities"], name
+            if init["name"] in {"copy-app", "seed-config"}:  # unprivileged helpers: copy /app (FlareSolverr) / seed qBittorrent.conf
+                assert name in {"flaresolverr", "qbittorrent"} and "add" not in sc["capabilities"], name
                 assert sc["capabilities"]["drop"] == ["ALL"] and "runAsUser" not in sc, name
                 continue
             assert init["name"] == "chown-run" and init["command"][0] == "chown", f"{name}: unexpected initContainer {init['name']}"
@@ -259,3 +260,86 @@ def test_every_arr_ui_has_an_sso_tool_and_the_upstream_matches_its_service() -> 
         assert tools[name]["teams"] == ["admins"], f"{name}: no read-only mode, so admins only"
         route = yaml.safe_load((CHART / f"templates/httproute-{name}.yaml").read_text())
         assert route["spec"]["hostnames"] == [tools[name]["host"]], name
+
+
+# --- qBittorrent: no VPN, so what it can reach is limited instead -------------------------------------------------------------
+
+
+def qbittorrent_policy() -> dict[str, Any]:
+    return policies(render())["qbittorrent"]
+
+
+def test_qbittorrent_egress_is_dns_plus_the_public_internet_only() -> None:
+    spec = qbittorrent_policy()["spec"]
+    assert set(spec["policyTypes"]) == {"Ingress", "Egress"}
+    dns, internet = spec["egress"]  # exactly two rules: anything else is a new hole
+    assert dns["to"][0]["podSelector"]["matchLabels"] == {"k8s-app": "kube-dns"}
+    assert {p["port"] for p in dns["ports"]} == {53}
+    block = internet["to"][0]["ipBlock"]
+    assert block["cidr"] == "0.0.0.0/0" and "ports" not in internet
+    for private in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "100.64.0.0/10"):
+        assert private in block["except"], f"qBittorrent could reach {private} (LAN, nodes, pods, services or metadata)"
+
+
+def test_the_password_less_whitelist_is_exactly_the_pod_network_and_ingress_is_gated() -> None:
+    v = values()
+    seed = next(d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "qbittorrent-seed")
+    assert f"WebUI\\AuthSubnetWhitelist={v['qbittorrent']['podNetwork']}" in seed["data"]["qBittorrent.conf"]
+    # the whitelist is only acceptable because only these callers can connect
+    sources = [s for rule in qbittorrent_policy()["spec"]["ingress"] for s in rule["from"]]
+    peers = [s for s in sources if "namespaceSelector" not in s]
+    assert [s["podSelector"]["matchExpressions"][0]["values"] for s in peers] == [["sonarr", "radarr", "arr-bootstrap"]]
+    (sso,) = [s for s in sources if "namespaceSelector" in s]
+    assert sso["podSelector"]["matchLabels"] == v["sso"]["podLabels"]
+    assert all("ipBlock" not in s for s in sources)
+
+
+def test_qbittorrent_saves_where_the_arrs_look_and_never_moves_completed_files() -> None:
+    prefs = values()["bootstrap"]["qbittorrent"]["preferences"]
+    assert prefs["save_path"] == f"{values()['media']['mountPath']}/torrents"
+    assert prefs["temp_path_enabled"] is False  # an incomplete folder would make completion a move
+    assert prefs["auto_tmm_enabled"] is True and prefs["torrent_content_layout"] == "Original"
+
+
+# --- arr-bootstrap ----------------------------------------------------------------------------------------------------------
+
+
+def bootstrap_config() -> dict[str, Any]:
+    import json
+
+    cm = next(d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")
+    return json.loads(cm["data"]["bootstrap.json"])
+
+
+def test_bootstrap_paths_agree_with_the_volume_layout() -> None:
+    cfg, v = bootstrap_config(), values()
+    root = v["media"]["mountPath"]
+    assert cfg["qbittorrent"]["categories"] == {"tv": f"{root}/torrents/tv", "movies": f"{root}/torrents/movies"}
+    assert cfg["sonarr"]["rootFolders"] == [f"{root}/media/tv"] and cfg["radarr"]["rootFolders"] == [f"{root}/media/movies"]
+    assert {f"{root}/{p}" for p in v["layout"]} >= {*cfg["qbittorrent"]["categories"].values(), *cfg["sonarr"]["rootFolders"], *cfg["radarr"]["rootFolders"]}
+    for app in ("sonarr", "radarr"):
+        assert cfg[app]["mediaManagement"]["copyUsingHardlinks"] is True, f"{app}: hardlinks must never be switched off"
+        assert cfg[app]["downloadClient"]["host"] == "qbittorrent"
+    assert cfg["sonarr"]["downloadClient"]["category"] == "tv" and cfg["radarr"]["downloadClient"]["category"] == "movies"
+    assert cfg["sonarr"]["downloadClient"]["removeCompleted"] is False  # removing would delete what is still seeding/hardlinked
+
+
+def test_bootstrap_job_gets_keys_from_the_secret_and_the_apps_let_it_in() -> None:
+    docs = render()
+    job = next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"] == "arr-bootstrap")
+    spec = job["spec"]["jobTemplate"]["spec"]["template"]
+    env = {e["name"]: e for e in spec["spec"]["containers"][0]["env"]}
+    for app in ("SONARR", "RADARR", "PROWLARR"):
+        ref = env[f"{app}_API_KEY"]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"]) == ("arr-api-keys", f"{app}_API_KEY")
+    assert spec["metadata"]["labels"]["app"] == "arr-bootstrap"
+    for app in ("sonarr", "radarr", "prowlarr", "qbittorrent"):
+        allowed = values()["arr"][app]["allowFrom"] if app in values()["arr"] else values()[app]["allowFrom"]
+        assert "arr-bootstrap" in allowed, f"{app}: the NetworkPolicy would block the bootstrap job"
+
+
+
+def test_every_pod_template_image_is_pinned() -> None:
+    for name, spec in pod_specs(render()):
+        for container in [*spec["containers"], *spec.get("initContainers", [])]:
+            assert "@sha256:" in container["image"], f"{name}/{container['name']}: {container['image']} is not pinned by digest"

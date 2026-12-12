@@ -18,6 +18,16 @@ spec:
           annotations:
             summary: "Sonarr/Radarr copied files instead of hardlinking"
             description: "hardlink-audit found files of the same size unlinked in torrents/ and media/. See the job log and docs/media-architecture.md section 4."
+        - alert: ArrBootstrapFailing
+          expr: |
+            max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="{{ .Release.Namespace }}", cronjob="arr-bootstrap"})
+              - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="arr-bootstrap"}) > 120
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "The media stack cannot be (re)configured"
+            description: "arr-bootstrap fails: an app is down or its API/fields changed after an upgrade. `kubectl -n {{ .Release.Namespace }} logs job/<latest arr-bootstrap job>` names the target."
         - alert: MediaHardlinkSelfTestFailing
           expr: |
             max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="{{ .Release.Namespace }}", cronjob="media-selftest"})

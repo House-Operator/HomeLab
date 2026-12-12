@@ -39,6 +39,7 @@ misconfigurations:
   - id: AVD-KSV-0022
     paths:
       - k8s/apps/media/media-stack/templates/arr.yaml
+      - k8s/apps/media/media-stack/templates/qbittorrent.yaml
     statement: >-
       The `chown-run` initContainer adds CAP_CHOWN (and nothing else; drop ALL, read-only rootfs, mounts only the in-memory
       /run). s6-overlay in the linuxserver images refuses to start as uid 1000 when /run belongs to root ("lacking the
