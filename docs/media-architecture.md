@@ -12,7 +12,7 @@ a Sealed Secret.
 - [3. Storage: one filesystem, no copies](#3-storage-one-filesystem-no-copies)
 - [4. Why Sonarr/Radarr silently copy, and the guard rails](#4-why-sonarrradarr-silently-copy-and-the-guard-rails)
 - [5. Placement on the cluster](#5-placement-on-the-cluster)
-- [6. Network, VPN and access](#6-network-vpn-and-access)
+- [6. Network, exposure and access (no VPN)](#6-network-exposure-and-access-no-vpn)
 - [7. GitOps: what is declarative, what is not](#7-gitops-what-is-declarative-what-is-not)
 - [8. IO and performance tuning](#8-io-and-performance-tuning)
 - [9. Repository layout and rollout](#9-repository-layout-and-rollout)
@@ -25,7 +25,7 @@ a Sealed Secret.
 | Indexers | **Prowlarr** (v3.1) | Pushes indexers into Sonarr/Radarr by API (sync levels *Add and Remove only* / *Full* / *Disabled*, tags select which indexer goes where). **Jackett** (v0.25, still released daily) works too but every indexer must be added by hand to every app as a Torznab feed, and it has no sync. Pick Jackett only if a tracker exists solely there. |
 | Cloudflare-protected trackers | **FlareSolverr** (v3.5) or **Byparr** as a Prowlarr *indexer proxy* | Both are in an arms race with Cloudflare and CAPTCHA solving does not work; deploy it only when a needed indexer demands it. Optional, tag-scoped. |
 | TV / movies | **Sonarr** (v4.0 stable, v5 is pre-release) and **Radarr** (v7) | Radarr v7 and Sonarr v5 add OIDC; we do not need it (authentik proxy sits in front, `AUTH__METHOD=External`). Stay on stable Sonarr v4 until v5 leaves pre-release. |
-| Download client | **qBittorrent** (5.3) behind **gluetun** *and/or* a Usenet client (**SABnzbd**) | See [section 6](#6-network-vpn-and-access): torrents need a VPN with port forwarding (and a privileged namespace for gluetun); Usenet needs a paid provider but no VPN and imports by a pure rename. Deluge/Transmission are lighter but weaker and gain nothing here. |
+| Download client | **qBittorrent** (5.3) and/or a Usenet client (**SABnzbd**); **no VPN** (owner decision) | See [section 6](#6-network-exposure-and-access-no-vpn): qBittorrent connects directly from the home IP; Usenet needs a paid provider + indexer but is a private TLS connection to the provider and imports by a pure rename. Deluge/Transmission are lighter but weaker and gain nothing here. |
 | Media server | **Jellyfin** (v12.4) | NVENC on the RTX 4000 (driver >= 520.56). Plex/Emby are proprietary, no benefit. Jellyfin is SQLite-only (no Postgres): its config lives on an `nvme` PVC. |
 | Requests | **Seerr** (v3.5) | The merged successor of Overseerr + Jellyseerr (`ghcr.io/seerr-team/seerr`). Supports Jellyfin, Sonarr, Radarr, Postgres. **No native OIDC yet** (upstream PR #2715 is open): users sign in with their Jellyfin account. |
 | Subtitles | **Bazarr** (v1.6) | Worth it; reads/writes next to the media files. |
@@ -50,8 +50,7 @@ flowchart LR
   PR -->|Torznab / Newznab| IDX[(Indexers)]
   PR -. optional, tagged .-> FS[FlareSolverr]
   SO & RA -->|send torrent / nzb + category| QB[qBittorrent]
-  QB --- GL[gluetun VPN sidecar]
-  GL ==>|only egress path| NET((Internet / swarm))
+  QB ==>|direct egress + one forwarded port| NET((Internet / swarm))
   QB -->|writes /data/torrents/tv, /movies| DATA[("one volume, one mount: /data")]
   SO & RA -->|completed? hardlink into /data/media| DATA
   BA[Bazarr] -->|subtitles next to the file| DATA
@@ -71,7 +70,7 @@ sequenceDiagram
   participant SE as Seerr
   participant SO as Sonarr / Radarr
   participant PR as Prowlarr
-  participant QB as qBittorrent (+gluetun)
+  participant QB as qBittorrent
   participant FS as /data (one ext4/xfs filesystem)
   participant JF as Jellyfin
   U->>SE: request "Show S01"
@@ -162,7 +161,7 @@ The CSI volume is bound to one node, and Jellyfin needs the GPU, which exists on
 `nvidia.com/gpu.present:NoExecute`, 8 vCPU / 16 GiB, currently ~13% memory requested; Frigate has its own 2 Ti PVC there).
 So **the whole media stack is pinned to the GPU node**: `nodeSelector: nvidia.com/gpu: nvidia-rtx-4000` plus the existing
 toleration. Estimated requests (starting values): qBittorrent 512 Mi, Sonarr 384 Mi, Radarr 384 Mi, Prowlarr 256 Mi, Bazarr
-256 Mi, Seerr 384 Mi, Jellyfin 1 Gi (+ transcode), gluetun 128 Mi, Configarr/Cleanuparr small => about 3.5 GiB requested;
+256 Mi, Seerr 384 Mi, Jellyfin 1 Gi (+ transcode), Configarr/Cleanuparr small => about 3.5 GiB requested;
 limits larger. It fits next to Frigate and Ollama but makes the GPU VM the single point of failure of the stack (it already is
 for Frigate); the escape hatch if that stops being acceptable is an NFS server on the volume (section 3).
 
@@ -177,7 +176,7 @@ Pod topology options:
 (RWO + app-local config), one shared PVC, a dedicated namespace **`media-stack`** (a PVC is namespaced, so everything that
 shares it lives in one namespace). Jellyfin and Seerr mount `/data` **read-only**.
 
-## 6. Network, VPN and access
+## 6. Network, exposure and access (no VPN)
 
 ```mermaid
 flowchart TB
@@ -192,19 +191,19 @@ flowchart TB
     SE[Seerr]
     JF[Jellyfin]
     SO[Sonarr] --- RA[Radarr] --- PR[Prowlarr] --- BA[Bazarr]
-    subgraph QP["qBittorrent pod"]
-      QB[qBittorrent] --- GL[gluetun]
-    end
+    QB[qBittorrent]
     DB[(CNPG arr-db<br/>sonarr, radarr, prowlarr, seerr)]
     VOL[(media-data /data)]
   end
-  VPN((VPN provider))
+  RT[MikroTik: dst-nat of ONE torrent port]
+  NET((Internet / swarm))
   LAN -->|https://sonarr.lan ...| GW
   GW -->|admin tools only| AK --> SO & RA & PR & BA & QB
   LAN -->|https://jellyfin.lan, seerr.lan| GW --> JF & SE
   EXT --> CF --> GW
   SO & RA & PR --- DB
-  QB -.egress only via tun0.-> GL ==> VPN
+  QB ==>|egress policy: internet only, no RFC1918| NET
+  RT -.->|inbound peer port| QB
   SO & RA & QB & BA & JF --- VOL
 ```
 
@@ -214,23 +213,31 @@ flowchart TB
   name with API keys. *Repo change needed:* `TOOL_HOST` in `hack/lint/access.py` only accepts `*.hass.lan`; it becomes `*.lan`.
 - **Jellyfin** keeps its own login. LAN: `jellyfin.lan` through the Gateway (HTTPS, internal CA) **or** a dedicated
   LoadBalancer IP on plain HTTP (like `home-assistant-lan`): many TV/phone clients do not trust the internal CA, and direct
-  HTTP skips the Envoy hop for high-bitrate direct play. Remote: either WireGuard/VPN to the LAN, or a public name
+  HTTP skips the Envoy hop for high-bitrate direct play. Remote (optional): a public name
   (`jellyfin.ogizhelev.com`, one label) through the Cloudflare tunnel, **but check Cloudflare's terms on proxying video
-  before streaming media through the free tunnel**; the safe default is LAN + VPN.
+  before streaming media through the free tunnel**; the safe default is LAN only.
 - **Seerr**: LAN `seerr.lan`, optionally public `seerr.ogizhelev.com` (family requests, Jellyfin login). No OIDC upstream, so
   expose it only with its Jellyfin login and rate limiting, or keep it behind the tunnel plus authentik forward-auth.
 - Routes come from `access/exposure.yaml` (docs/exposure.md): one entry each; hosts join the `lan-tls` certificate automatically.
 
-**VPN for torrents.** gluetun (v3.41) runs as a sidecar in the qBittorrent pod; qBittorrent shares its network namespace, so
-there is no route out except the tunnel (kill switch by construction). Port forwarding (PIA, ProtonVPN, ...) is automated
-with `VPN_PORT_FORWARDING_UP_COMMAND` calling qBittorrent's `setPreferences`. gluetun needs `NET_ADMIN` and `/dev/net/tun`,
-which PodSecurity **baseline rejects**; the cluster has no per-capability exception, so **`media-stack` must be a
-`privileged` namespace** (like `frigate`) with every other container still declaring `drop: [ALL]`, non-root, seccomp
-`RuntimeDefault`, read-only rootfs where the image allows, and a default-deny NetworkPolicy. Alternatives:
-(a) **Usenet only** (SABnzbd, no VPN, no privileged namespace, paid provider + indexer), (b) policy-route one VLAN through a
-WireGuard tunnel on the MikroTik and give the qBittorrent pod a dedicated egress identity (more network work, no privileged
-namespace), (c) both clients. The VPN credentials are a Sealed Secret. Cilium `CiliumNetworkPolicy` additionally blocks
-qBittorrent's egress except the VPN endpoint, so a gluetun crash cannot leak.
+**No VPN: what that means and how it is contained.**
+
+- **Namespace stays at the cluster default PodSecurity (`baseline`).** The VPN sidecar (`NET_ADMIN`, `/dev/net/tun`) was the
+  only reason for a `privileged` namespace; without it `media-stack` needs no label, and every container declares
+  `drop: [ALL]`, non-root, seccomp `RuntimeDefault`, read-only rootfs where the image allows.
+- **Exposure:** with torrents, qBittorrent talks to the swarm directly and **your home IP is visible to peers and trackers**.
+  Mitigations that do not need a VPN: Usenet as the default path (SABnzbd, TLS to the provider, nothing is shared), torrents
+  only from private trackers, encryption "prefer", no UPnP, IPv6 off for the pod unless the router firewalls it.
+- **Containment instead of a tunnel (Cilium):** a `CiliumNetworkPolicy` on the qBittorrent pod allows egress to the internet
+  and DNS only, **denies all RFC1918 ranges and the cluster CIDRs** (a hostile peer or a bug cannot reach Vault, the API server
+  or other VLANs), and allows ingress only from Sonarr/Radarr/Prowlarr/Cleanuparr/authentik (UI) and the forwarded peer port.
+- **Inbound peer port (optional, better speeds):** one static TCP+UDP port on the MikroTik, `dst-nat`ed to a dedicated
+  LoadBalancer IP (L2 LB-IPAM, like `home-assistant-lan`) of qBittorrent, with a firewall rule limited to that port. Without it
+  qBittorrent still works outbound-only (slower, some peers unreachable). The port is fixed in `qBittorrent.conf` from Git.
+- **Usenet-only variant:** no inbound port, no home-IP exposure, still hardlink/rename imports; recommended first step.
+- No kill switch is needed because there is no tunnel to fall out of. Removed from the earlier draft: gluetun, VPN credentials,
+  privileged namespace.
+
 
 ## 7. GitOps: what is declarative, what is not
 
@@ -241,7 +248,7 @@ in its own DB/config PVC; those are backed up (config PVCs + CNPG), not re-creat
 |---|---|---|
 | Deployments, Services, PVCs, NetworkPolicies, routes, namespace | Helm chart `media-stack` (Argo CD), routes from `access/exposure.yaml` | declarative |
 | Image pins | `values.yaml`, Renovate "Format 1" (`# renovate: depName=` + `tag: "x@sha256:..."`) | declarative |
-| API keys of Sonarr/Radarr/Prowlarr/Bazarr/Seerr, qBittorrent password, DB passwords, VPN credentials | `scripts/media-secrets.py` generates once and seals into **one** `SealedSecret` (same pattern as `scripts/authentik-secrets.py`: both sides of every key always match; re-run rotates consistently) | declarative, sealed |
+| API keys of Sonarr/Radarr/Prowlarr/Bazarr/Seerr, qBittorrent password, DB passwords, Usenet provider credentials | `scripts/media-secrets.py` generates once and seals into **one** `SealedSecret` (same pattern as `scripts/authentik-secrets.py`: both sides of every key always match; re-run rotates consistently) | declarative, sealed |
 | Sonarr/Radarr/Prowlarr bootstrap | env vars: `SONARR__AUTH__METHOD=External`, `SONARR__AUTH__APIKEY` (from the Secret), `SONARR__SERVER__URLBASE`, `SONARR__SERVER__BINDADDRESS`, `SONARR__POSTGRES__HOST/PORT/USER/PASSWORD/MAINDB/LOGDB`, `SONARR__LOG__LEVEL`, `SONARR__UPDATE__MECHANISM=Docker` (same with `RADARR__`; Prowlarr `PROWLARR__` **[verify]**) | declarative |
 | Databases | CloudNativePG cluster `arr-db` (2 instances like `authentik-db`): `sonarr-main/-log`, `radarr-main/-log`, `prowlarr-main/-log`, `seerr`. The arrs do **not** create their databases: CNPG `Database` objects + managed roles with `passwordSecret` do. SQLite on a zvol stays the fallback. | declarative |
 | Quality profiles, custom formats (TRaSH), naming, media management (hardlinks), root folders, download client (qBittorrent host/category/credentials via `!env`), delay profiles | **Configarr CronJob** (`ghcr.io/raydak-labs/configarr`), config in a ConfigMap, secrets from the Secret; runs hourly and on every Sync (PostSync hook) | declarative |
@@ -275,7 +282,7 @@ Order matters in Argo (sync waves): namespace + storage (`-1`), `arr-db` (`0`), 
 k8s/apps/media/media-stack/
   application.yaml          # destination namespace media-stack, Prune=false,Delete=false on the PVC
   Chart.yaml  values.yaml   # one block per component: image pin, resources, env, ports, mounts
-  templates/                # namespace (privileged label), media-data PVC, per-component Deployment/Service/PVC/
+  templates/                # namespace (default PSS, no privileged label), media-data PVC, per-component Deployment/Service/PVC/
                             # NetworkPolicy, hardlink self-test init, hardlink-audit CronJob, Configarr CronJob,
                             # bootstrap Job, generated httproutes, ServiceMonitors, sealedsecret
   files/configarr.yaml      # profiles/CF/naming/media management/download client
@@ -285,10 +292,10 @@ scripts/media-secrets.py    # seals every key once, consistently
 access/exposure.yaml access/access.yaml   # new entries; TOOL_HOST widened to *.lan
 ```
 
-Rollout (each step one PR; the owner does the Proxmox/ZFS/VPN steps):
+Rollout (each step one PR; the owner does the Proxmox/ZFS and router steps):
 
 1. **Storage + guard rails**: owner raises the ZFS quota / adds the `hdd-media` storage; `StorageClass`, namespace, `media-data` PVC, conventions lint (no `subPath`/extra volumes on `media-data`), self-test init and `hardlink-audit` (so the contract exists before any app does).
-2. **Core**: `arr-db`, Prowlarr, Sonarr, Radarr, qBittorrent(+gluetun) or SABnzbd, `media-secrets.py`, Configarr, SSO tool entries. Acceptance test: import one file and check `stat -c %h` is 2 and the audit reports 0 copies.
+2. **Core**: `arr-db`, Prowlarr, Sonarr, Radarr, qBittorrent (egress policy, optional forwarded port) and/or SABnzbd, `media-secrets.py`, Configarr, SSO tool entries. Acceptance test: import one file and check `stat -c %h` is 2 and the audit reports 0 copies.
 3. **Jellyfin** (NVENC) and **Seerr**, exposure decisions, Bazarr.
 4. Cleanuparr, exportarr dashboards, alerts, backups of config PVCs/`arr-db`, FlareSolverr only if an indexer needs it.
 
@@ -296,14 +303,14 @@ Rollout (each step one PR; the owner does the Proxmox/ZFS/VPN steps):
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D1 | Torrents (VPN + privileged namespace), Usenet, or both | Both is the most flexible; if you want no privileged namespace start Usenet-only. Needs: VPN provider with port forwarding and/or Usenet provider + indexer |
+| D1 | Torrents direct (no VPN), Usenet, or both | Start with Usenet (SABnzbd; needs a Usenet provider + indexer); add qBittorrent behind the Cilium egress policy if wanted. Decide whether to forward one peer port on the MikroTik |
 | D2 | Volume size and filesystem | 3 Ti `hdd-media`, xfs, `noatime`, grown online |
 | D3 | Pin everything to the GPU node | Yes (hard requirement for a shared RWO volume + NVENC); revisit with NFS only if the GPU VM becomes a bottleneck |
-| D4 | Jellyfin reach | LAN HTTPS + LAN HTTP LoadBalancer IP for TVs; remote via VPN; public tunnel only after reading Cloudflare's terms |
+| D4 | Jellyfin reach | LAN HTTPS + LAN HTTP LoadBalancer IP for TVs; remote only through the tunnel (or none); public tunnel only after reading Cloudflare's terms |
 | D5 | Seerr public? | LAN first, public later with Jellyfin login |
 | D6 | Postgres vs SQLite | Postgres (`arr-db`) for Sonarr/Radarr/Prowlarr/Seerr |
 | D7 | FlareSolverr/Byparr, Unpackerr, Cleanuparr | Add only when an indexer or release type needs them |
 
 Sources used: TRaSH Guides *Hardlinks and Instant Moves* and *File and Folder Structure*, `link(2)` man page, Servarr wiki
-(environment variables, Postgres setup, settings), Prowlarr/Seerr/Jellyfin/gluetun/qBittorrent/Configarr/Recyclarr release
+(environment variables, Postgres setup, settings), Prowlarr/Seerr/Jellyfin/qBittorrent/Configarr/Recyclarr release
 pages and docs, Proxmox CSI plugin docs, Kubernetes volume docs.
