@@ -120,11 +120,11 @@ Chosen design:
 - **Same path everywhere**: qBittorrent, Sonarr, Radarr, Bazarr, Jellyfin all see `/data/...` identically. No Remote Path Mapping.
 - Pods mount it with `fsGroupChangePolicy: OnRootMismatch` (or no `fsGroup` and a one-time chown): the default recursive
   chown of a multi-TB volume at every mount would stall each pod start.
-- New StorageClass **`hdd-media`** next to `hdd`: same pool/`cache: none`, `mountOptions: [noatime]`, `allowVolumeExpansion`,
+- New StorageClass **`hdd-media`** next to `hdd`, backed by its own Proxmox storage `hdd-media` (ZFS dataset `hdd/k8s/prod-media`, `volblocksize 16k`, own quota; owner steps in section 9): `cache: none`, `mountOptions: [noatime]`, `allowVolumeExpansion`,
   fstype **xfs** (large files, 2^32 links per inode vs ext4's 65 000, reflink as a safety net **[verify]** that Sonarr/Radarr
   use it before copying) or ext4 if you prefer the same fs as the rest of the cluster; both hardlink fine.
-- Size: start at **3 Ti**, grow online (the ZFS quota on `hdd/k8s/prod` must grow with it, as for Frigate's 2 Ti; the pool is
-  4x4 TB raidz1, roughly 10.9 TiB usable, shared with Frigate).
+- Size: start at **500 Gi**, grow online (`kubectl patch` the PVC, then raise the ZFS quota of `hdd/k8s/prod-media` first; the pool is
+  4x4 TB raidz1, roughly 10.9 TiB usable, shared with Frigate's 2 Ti). xfs grows online, never shrinks.
 - Config/state PVCs are small and on `nvme` (`sonarr-config` 2 Gi, `radarr-config` 2 Gi, `prowlarr` 1 Gi, `qbittorrent` 1 Gi,
   `jellyfin-config` 5 Gi, `jellyfin-cache` 20 Gi, `bazarr` 1 Gi, `seerr` 1 Gi). They never need to share a filesystem with `/data`.
 - The media volume is **not backed up** (re-fetchable); config PVCs and the Postgres cluster are (section 7).
@@ -294,22 +294,31 @@ access/exposure.yaml access/access.yaml   # new entries; TOOL_HOST widened to *.
 
 Rollout (each step one PR; the owner does the Proxmox/ZFS and router steps):
 
-1. **Storage + guard rails**: owner raises the ZFS quota / adds the `hdd-media` storage; `StorageClass`, namespace, `media-data` PVC, conventions lint (no `subPath`/extra volumes on `media-data`), self-test init and `hardlink-audit` (so the contract exists before any app does).
+1. **Storage + guard rails**: owner runs the two commands in section 10 (dataset + `pvesm add`); `StorageClass`, namespace, `media-data` PVC, conventions lint (no `subPath`/extra volumes on `media-data`), self-test init and `hardlink-audit` (so the contract exists before any app does).
 2. **Core**: `arr-db`, Prowlarr, Sonarr, Radarr, qBittorrent (egress policy, optional forwarded port) and/or SABnzbd, `media-secrets.py`, Configarr, SSO tool entries. Acceptance test: import one file and check `stat -c %h` is 2 and the audit reports 0 copies.
 3. **Jellyfin** (NVENC) and **Seerr**, exposure decisions, Bazarr.
 4. Cleanuparr, exportarr dashboards, alerts, backups of config PVCs/`arr-db`, FlareSolverr only if an indexer needs it.
 
-## 10. Decisions for the owner
+## 10. Decisions (taken 2026-12-12)
 
-| # | Decision | Recommendation |
+| # | Decision | Outcome |
 |---|---|---|
-| D1 | Torrents direct (no VPN), Usenet, or both | Start with Usenet (SABnzbd; needs a Usenet provider + indexer); add qBittorrent behind the Cilium egress policy if wanted. Decide whether to forward one peer port on the MikroTik |
-| D2 | Volume size and filesystem | 3 Ti `hdd-media`, xfs, `noatime`, grown online |
-| D3 | Pin everything to the GPU node | Yes (hard requirement for a shared RWO volume + NVENC); revisit with NFS only if the GPU VM becomes a bottleneck |
-| D4 | Jellyfin reach | LAN HTTPS + LAN HTTP LoadBalancer IP for TVs; remote only through the tunnel (or none); public tunnel only after reading Cloudflare's terms |
-| D5 | Seerr public? | LAN first, public later with Jellyfin login |
-| D6 | Postgres vs SQLite | Postgres (`arr-db`) for Sonarr/Radarr/Prowlarr/Seerr |
-| D7 | FlareSolverr/Byparr, Unpackerr, Cleanuparr | Add only when an indexer or release type needs them |
+| D1 | Download path | **Both**: SABnzbd (Usenet) and qBittorrent (torrents, direct, no VPN, Cilium egress containment). Peer-port forwarding on the MikroTik stays optional and is not part of the first rollout |
+| D2 | Volume | **500 Gi** to start on `hdd-media` (own Proxmox storage, 16k volblocksize), **xfs**, `noatime`, grown online |
+| D3 | Placement | Everything pinned to the GPU node (shared RWO volume + NVENC); NFS only if that becomes a bottleneck |
+| D4 | Jellyfin | **LAN only**: `jellyfin.lan` over HTTPS through the Gateway + a dedicated LoadBalancer IP on plain HTTP for TVs/phones. No public exposure |
+| D5 | Seerr | **LAN only** (`seerr.lan`); public exposure later as one registry entry |
+| D6 | Databases | **Postgres** (`arr-db`, CNPG, 2 instances) for Sonarr, Radarr, Prowlarr, Seerr |
+| D7 | Existing library | **Fresh start**, nothing to import |
+| D8 | Indexers | **Public**: FlareSolverr (Prowlarr indexer proxy, tag-scoped) is part of the first rollout, Byparr is the drop-in alternative; Cleanuparr from phase 4 (stalled public torrents are common) |
+| D9 | Inputs only the owner can supply | Usenet provider + indexer credentials (sealed with `scripts/media-secrets.py`), a free LAN IP for the Jellyfin HTTP LoadBalancer |
+
+Owner steps on the Proxmox host before the volume can bind (step 1 of the rollout; the quota leaves room for ZFS metadata):
+
+```sh
+zfs create -p hdd/k8s/prod-media && zfs set quota=560G hdd/k8s/prod-media
+pvesm add zfspool hdd-media --pool hdd/k8s/prod-media --content images,rootdir --sparse 1 --blocksize 16k --nodes hp
+```
 
 Sources used: TRaSH Guides *Hardlinks and Instant Moves* and *File and Folder Structure*, `link(2)` man page, Servarr wiki
 (environment variables, Postgres setup, settings), Prowlarr/Seerr/Jellyfin/qBittorrent/Configarr/Recyclarr release
