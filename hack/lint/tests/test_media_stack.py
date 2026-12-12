@@ -183,13 +183,16 @@ def test_arr_apps_are_hardened_and_the_only_root_container_has_just_cap_chown() 
             sc = container["securityContext"]
             assert sc["allowPrivilegeEscalation"] is False and sc["capabilities"]["drop"] == ["ALL"], f"{name}/{container['name']}"
             assert "add" not in sc["capabilities"], f"{name}/{container['name']}"
-            if name != "flaresolverr":  # Chrome patches its driver in /app
-                assert sc["readOnlyRootFilesystem"] is True, f"{name}/{container['name']}"
+            assert sc["readOnlyRootFilesystem"] is True, f"{name}/{container['name']}"
         for init in spec.get("initContainers", []):
             sc = init["securityContext"]
+            assert sc["allowPrivilegeEscalation"] is False and sc["readOnlyRootFilesystem"] is True, f"{name}/{init['name']}"
+            if init["name"] == "copy-app":  # FlareSolverr: unprivileged copy of /app into an emptyDir
+                assert name == "flaresolverr" and "add" not in sc["capabilities"], name
+                assert sc["capabilities"]["drop"] == ["ALL"] and "runAsUser" not in sc, name
+                continue
             assert init["name"] == "chown-run" and init["command"][0] == "chown", f"{name}: unexpected initContainer {init['name']}"
             assert sc["capabilities"] == {"drop": ["ALL"], "add": ["CHOWN"]}, f"{name}: the root init may hold CAP_CHOWN only"
-            assert sc["allowPrivilegeEscalation"] is False and sc["readOnlyRootFilesystem"] is True, name
             assert [m["mountPath"] for m in init["volumeMounts"]] == ["/run"], f"{name}: the root init may only touch /run"
 
 

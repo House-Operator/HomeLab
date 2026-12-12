@@ -136,8 +136,9 @@ arr:
 arrConfig:
   storageClassName: nvme
 
-# Cloudflare challenge solver for public indexers. Only Prowlarr may call it. It is Chrome: needs a writable rootfs
-# (undetected-chromedriver patches /app/chromedriver) and /dev/shm, but runs as the image's own uid 1000, no capabilities.
+# Cloudflare challenge solver for public indexers. Only Prowlarr may call it. It is Chrome: needs /dev/shm and a writable
+# /app (undetected-chromedriver patches /app/chromedriver, so /app is copied into an emptyDir); rootfs stays read-only,
+# runs as the image's own uid 1000, no capabilities.
 flaresolverr:
   image:
     repository: ghcr.io/flaresolverr/flaresolverr
