@@ -1,8 +1,8 @@
-# media-stack — Jellyfin + the *arr apps (foundation)
+# media-stack — Jellyfin + the *arr apps
 
 Design, options and decisions: [`docs/media-architecture.md`](../../../../docs/media-architecture.md).
 
-This chart is the foundation every media app is added to. Today it holds:
+This chart is the foundation every media app is added to. Today it holds the foundation and the indexer/library managers:
 
 | Template | What |
 |---|---|
@@ -12,6 +12,22 @@ This chart is the foundation every media app is added to. Today it holds:
 | `cronjob-audit.yaml` | daily: finds files that were **copied** instead of hardlinked (same size, link count 1 in both trees); fails => alert |
 | `prometheusrule.yaml` | `MediaImportCopiedFiles`, `MediaHardlinkSelfTestFailing` |
 | `networkpolicy-default-deny.yaml` | default deny ingress; components add their own allow policies |
+| `arr-db.yaml`, `networkpolicy-arr-db.yaml`, `arr-*.sealedsecret.yaml` | Postgres (CloudNativePG `arr-db`) for the arrs + their random sealed secrets (`scripts/media-secrets.py`) |
+| `arr.yaml` | **Prowlarr, Sonarr, Radarr**: one template over `arr` in `values.yaml` (config PVC on `nvme`, Service, Deployment, NetworkPolicy) |
+| `flaresolverr.yaml` | Cloudflare challenge solver for Prowlarr's public indexers (only Prowlarr may call it) |
+| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr.lan`, `sonarr.lan`, `radarr.lan` behind the authentik login |
+
+## How the arr pods run
+
+- **Non-root, read-only rootfs, no capabilities** (uid/gid 1000 = `identity`), on PodSecurity `baseline`. The linuxserver images use s6-overlay,
+  which refuses to start as uid 1000 when `/run` belongs to root, so a tiny `chown-run` initContainer (root, **only `CAP_CHOWN`**, touches only the
+  in-memory `/run`) hands it over. Verified locally with the pinned digests: API answers, Postgres in use, a hardlink made in Radarr's container to a file
+  made in Sonarr's succeeds on the shared `/data`.
+- **Login**: `AUTH__METHOD=External`, `AUTH__REQUIRED=Enabled` — the UI trusts the reverse proxy (authentik), the **API stays behind the API key**
+  (`arr-api-keys`, same keys that Prowlarr/Seerr/Configarr use). The NetworkPolicy of each app admits only the authentik server pods and the apps in `allowFrom`.
+- **Database**: Postgres via `<APP>__POSTGRES__*` env (databases created by `arr-db.yaml`; the apps do not create them). No SQLite on a zvol.
+- **Update policy**: the apps' built-in updater is off (`UPDATE__MECHANISM=Docker`); Renovate bumps the digest-pinned tag (`version-<upstream>` for linuxserver, see `.github/renovate.json5`).
+- Add `<name>.lan` etc. to your LAN DNS only if external-dns/Pi-hole has not created it (the route's hostname is picked up automatically).
 
 ## Rules for adding a component (enforced by `hack/lint/tests/test_media_stack.py`)
 

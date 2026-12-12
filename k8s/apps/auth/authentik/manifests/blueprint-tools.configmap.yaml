@@ -82,6 +82,75 @@ data:
           provider: !KeyOf provider-mqtt
           meta_launch_url: https://mqtt.hass.lan/
           open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
+        id: provider-prowlarr
+        identifiers:
+          name: HomeLab - Prowlarr
+        attrs:
+          mode: proxy
+          external_host: https://prowlarr.lan
+          internal_host: http://prowlarr.media-stack.svc.cluster.local:9696
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: prowlarr
+        attrs:
+          name: Prowlarr
+          provider: !KeyOf provider-prowlarr
+          meta_launch_url: https://prowlarr.lan/
+          open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
+        id: provider-sonarr
+        identifiers:
+          name: HomeLab - Sonarr
+        attrs:
+          mode: proxy
+          external_host: https://sonarr.lan
+          internal_host: http://sonarr.media-stack.svc.cluster.local:8989
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: sonarr
+        attrs:
+          name: Sonarr
+          provider: !KeyOf provider-sonarr
+          meta_launch_url: https://sonarr.lan/
+          open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
+        id: provider-radarr
+        identifiers:
+          name: HomeLab - Radarr
+        attrs:
+          mode: proxy
+          external_host: https://radarr.lan
+          internal_host: http://radarr.media-stack.svc.cluster.local:7878
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: radarr
+        attrs:
+          name: Radarr
+          provider: !KeyOf provider-radarr
+          meta_launch_url: https://radarr.lan/
+          open_in_new_tab: true
       # The embedded outpost runs inside the authentik server pods; it serves every provider listed here.
       - model: authentik_outposts.outpost
         identifiers:
@@ -98,3 +167,6 @@ data:
             - !KeyOf provider-code
             - !KeyOf provider-esphome
             - !KeyOf provider-mqtt
+            - !KeyOf provider-prowlarr
+            - !KeyOf provider-sonarr
+            - !KeyOf provider-radarr

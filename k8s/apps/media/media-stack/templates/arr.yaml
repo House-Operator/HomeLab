@@ -1,0 +1,180 @@
+# Prowlarr / Sonarr / Radarr: one template, driven by `arr` in values.yaml. Per app: config PVC, Service, Deployment, NetworkPolicy.
+# Sonarr/Radarr mount the WHOLE media volume at /data (same path as the download client: hardlinks, no Remote Path Mapping).
+{{- range $name, $app := .Values.arr }}
+{{- $p := $app.envPrefix }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-config
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ $.Values.arrConfig.storageClassName }}
+  resources:
+    requests:
+      storage: {{ $app.configSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}
+spec:
+  selector:
+    app: {{ $name }}
+  ports:
+    - name: http
+      port: {{ $app.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: {{ $name }}
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  # One pod per config volume (RWO) and one writer per database: never two at once.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+        app.kubernetes.io/part-of: media-stack
+        {{- if $app.db }}
+        {{ $.Values.db.clientLabel }}: "true"
+        {{- end }}
+    spec:
+      {{- include "media-stack.podSpec" $ | nindent 6 }}
+      initContainers:
+        {{- include "media-stack.chownRunInit" $ | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $app.image.repository }}:{{ $app.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" $ | nindent 12 }}
+          env:
+            - name: UMASK
+              value: {{ $.Values.identity.umask | quote }}
+            # The reverse proxy (authentik) is the login; the API stays behind the API key.
+            - name: {{ $p }}__AUTH__METHOD
+              value: External
+            - name: {{ $p }}__AUTH__REQUIRED
+              value: Enabled
+            - name: {{ $p }}__AUTH__APIKEY
+              valueFrom:
+                secretKeyRef:
+                  name: arr-api-keys
+                  key: {{ $p }}_API_KEY
+            - name: {{ $p }}__UPDATE__MECHANISM
+              value: Docker
+            {{- if $app.db }}
+            - name: {{ $p }}__POSTGRES__HOST
+              value: {{ $.Values.db.name }}-rw
+            - name: {{ $p }}__POSTGRES__PORT
+              value: "5432"
+            - name: {{ $p }}__POSTGRES__USER
+              valueFrom:
+                secretKeyRef:
+                  name: arr-db-{{ $app.db }}
+                  key: username
+            - name: {{ $p }}__POSTGRES__PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: arr-db-{{ $app.db }}
+                  key: password
+            {{- range $database := index $.Values.db.roles $app.db }}
+            - name: {{ $p }}__POSTGRES__{{ if hasSuffix "-log" $database }}LOGDB{{ else }}MAINDB{{ end }}
+              value: {{ $database }}
+            {{- end }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $app.port }}
+          # /ping is unauthenticated; the first start runs the database migrations, hence the long startup window.
+          startupProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 5
+            failureThreshold: 72
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml $app.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: run
+              mountPath: /run
+            - name: tmp
+              mountPath: /tmp
+            {{- if $app.media }}
+            {{- include "media-stack.volumeMount" $ | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ $name }}-config
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+        {{- if $app.media }}
+        {{- include "media-stack.volume" $ | nindent 8 }}
+        {{- end }}
+---
+# Fail-closed: the UI has no login of its own, so only the authentik proxy (and the apps that use the API key) may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.sso.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $.Values.sso.podLabels | nindent 14 }}
+      ports:
+        - port: {{ $app.port }}
+          protocol: TCP
+    {{- with $app.allowFrom }}
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: {{ toJson . }}
+      ports:
+        - port: {{ $app.port }}
+          protocol: TCP
+    {{- end }}
+{{- end }}

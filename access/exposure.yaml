@@ -160,6 +160,45 @@ entries:
     note: |
       MQTT Explorer behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
 
+  prowlarr:
+    namespace: media-stack
+    tool: prowlarr
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: prowlarr.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-prowlarr.yaml
+    note: |
+      Prowlarr behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
+
+  sonarr:
+    namespace: media-stack
+    tool: sonarr
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: sonarr.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-sonarr.yaml
+    note: |
+      Sonarr behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
+
+  radarr:
+    namespace: media-stack
+    tool: radarr
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: radarr.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-radarr.yaml
+    note: |
+      Radarr behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
+
   # Routes rendered by the app's own chart from values: the registry only supplies the hosts and checks the values agree.
   argocd:
     namespace: argocd

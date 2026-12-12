@@ -1,0 +1,99 @@
+# FlareSolverr: Cloudflare challenge solver for Prowlarr's public indexers. Headless Chrome, so it is the one pod here with a
+# writable rootfs (undetected-chromedriver patches /app/chromedriver); it still runs as uid 1000 without capabilities, mounts no
+# volume of the media stack, and only Prowlarr can reach it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: flaresolverr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: flaresolverr
+spec:
+  selector:
+    app: flaresolverr
+  ports:
+    - name: http
+      port: {{ .Values.flaresolverr.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flaresolverr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: flaresolverr
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: flaresolverr
+  template:
+    metadata:
+      labels:
+        app: flaresolverr
+        app.kubernetes.io/part-of: media-stack
+    spec:
+      {{- include "media-stack.podSpec" . | nindent 6 }}
+      containers:
+        - name: flaresolverr
+          image: {{ .Values.flaresolverr.image.repository }}:{{ .Values.flaresolverr.image.tag }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: LOG_LEVEL
+              value: info
+            - name: HEADLESS
+              value: "true"
+          ports:
+            - name: http
+              containerPort: {{ .Values.flaresolverr.port }}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 60
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.flaresolverr.resources | nindent 12 }}
+          volumeMounts:
+            - name: shm
+              mountPath: /dev/shm
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flaresolverr
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: flaresolverr
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: {{ toJson .Values.flaresolverr.allowFrom }}
+      ports:
+        - port: {{ .Values.flaresolverr.port }}
+          protocol: TCP

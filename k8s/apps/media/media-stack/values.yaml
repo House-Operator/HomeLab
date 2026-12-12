@@ -70,3 +70,81 @@ db:
     seerr: [seerr]
   # Pods carrying this label may connect to the database (NetworkPolicy arr-db).
   clientLabel: media-stack.homelab/db-client
+
+# The admin UIs have no login of their own (AUTH__METHOD=External): authentik's embedded proxy outpost is the only door.
+# The NetworkPolicy of each app admits only these pods (+ the peers listed in `allowFrom`).
+sso:
+  namespace: authentik
+  podLabels:
+    app.kubernetes.io/name: authentik
+    app.kubernetes.io/component: server
+
+# The *arr apps (linuxserver images, run as uid 1000 with a read-only rootfs and no capabilities: a root-owned initContainer
+# with ONLY CAP_CHOWN gives s6-overlay its /run). One generic template (templates/arr.yaml) renders each entry.
+#   media:     mounts the whole media volume at /data (Sonarr/Radarr import = hardlink); Prowlarr never touches files.
+#   db:        role in arr-db (Postgres); the pod gets the db-client label and the SONARR__POSTGRES__* env.
+#   allowFrom: other apps (label `app`) that may call this one's API (they authenticate with the API key from arr-api-keys).
+# Image pins follow the repo's Renovate "Format 1"; lscr tags are `version-<upstream version>`, see .github/renovate.json5.
+arr:
+  prowlarr:
+    title: Prowlarr
+    image:
+      repository: ghcr.io/linuxserver/prowlarr
+      # renovate: depName=ghcr.io/linuxserver/prowlarr
+      tag: "version-3.1.0.5799@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67"
+    port: 9696
+    envPrefix: PROWLARR
+    db: prowlarr
+    media: false
+    configSize: 1Gi
+    allowFrom: [sonarr, radarr]
+    resources:
+      requests: {cpu: 20m, memory: 192Mi}
+      limits: {memory: 768Mi}
+  sonarr:
+    title: Sonarr
+    image:
+      repository: ghcr.io/linuxserver/sonarr
+      # renovate: depName=ghcr.io/linuxserver/sonarr
+      tag: "version-4.0.20.3014@sha256:b1741c12b620ed9345bafd5b0266c28ac8c44b46a3ee8548ab0f15c501d54156"
+    port: 8989
+    envPrefix: SONARR
+    db: sonarr
+    media: true
+    configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
+    allowFrom: [prowlarr]
+    resources:
+      requests: {cpu: 50m, memory: 320Mi}
+      limits: {memory: 1536Mi}
+  radarr:
+    title: Radarr
+    image:
+      repository: ghcr.io/linuxserver/radarr
+      # renovate: depName=ghcr.io/linuxserver/radarr
+      tag: "version-7.0.3.10918@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda"
+    port: 7878
+    envPrefix: RADARR
+    db: radarr
+    media: true
+    configSize: 2Gi
+    allowFrom: [prowlarr]
+    resources:
+      requests: {cpu: 50m, memory: 320Mi}
+      limits: {memory: 1536Mi}
+
+# Config volume of every arr app: small, random IO -> the fast pool (SQLite is not used, the databases are in arr-db).
+arrConfig:
+  storageClassName: nvme
+
+# Cloudflare challenge solver for public indexers. Only Prowlarr may call it. It is Chrome: needs a writable rootfs
+# (undetected-chromedriver patches /app/chromedriver) and /dev/shm, but runs as the image's own uid 1000, no capabilities.
+flaresolverr:
+  image:
+    repository: ghcr.io/flaresolverr/flaresolverr
+    # renovate: depName=ghcr.io/flaresolverr/flaresolverr
+    tag: "v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767"
+  port: 8191
+  allowFrom: [prowlarr]
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
+    limits: {memory: 1536Mi}
