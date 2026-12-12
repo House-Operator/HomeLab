@@ -334,7 +334,7 @@ jellyfin:
   # what you want to keep around: an hour of HD IPTV is roughly 3-6 GB. nvme = fast and proven here; it is node-local, so a bigger
   # archive belongs on the hdd class (raise the zfs quota of hdd/k8s/prod-media first, as for the media volume).
   recordingsPath: /recordings
-  recordingsSize: 50Gi
+  recordingsSize: 10Gi
   recordingsStorageClass: nvme
   hostAliases:
     - ip: 10.10.4.60
