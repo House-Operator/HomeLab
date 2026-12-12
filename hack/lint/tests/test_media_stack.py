@@ -422,7 +422,7 @@ def test_bootstrap_takes_the_owners_accounts_from_an_optional_secret() -> None:
     assert (ref["name"], ref["key"], ref["optional"]) == ("iptv-token", "IPTV_TOKEN", True)
 
 
-def test_jellyfin_live_tv_uses_the_in_cluster_gateway_and_keeps_the_public_stream_host_local() -> None:
+def test_jellyfin_live_tv_uses_the_in_cluster_gateway_only() -> None:
     docs = render()
     cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])
     live = cfg["jellyfin"]["liveTv"]
@@ -430,7 +430,7 @@ def test_jellyfin_live_tv_uses_the_in_cluster_gateway_and_keeps_the_public_strea
     assert live["guide"]["url"] == "http://bulsatcom.bulsatcom.svc.cluster.local:8080/epg.xml"
     assert "token" not in json.dumps(live).lower(), "the access token comes from the sealed secret, never from values"
     spec = deployments(docs)["jellyfin"]["spec"]["template"]["spec"]
-    assert spec["hostAliases"] == [{"ip": "10.10.4.60", "hostnames": ["m3u.ogizhelev.com"]}]
+    assert not spec.get("hostAliases"), "streams and logos follow the Service name; nothing is pinned to the public host any more"
 
 
 # --- Jellyfin (player, NVENC) and Seerr (requests) ------------------------------------------------------------------------------
@@ -571,3 +571,20 @@ def test_home_tile_pictures_ship_in_a_configmap_the_bootstrap_job_mounts() -> No
     assert any(v["name"] == "tiles" and v["configMap"]["name"] == "jellyfin-tiles" for v in job["volumes"])
     for name in tiles["binaryData"]:
         assert (CHART / "files/tiles" / name).read_bytes()[:3] == b"\xff\xd8\xff", f"{name} must be a JPEG"
+
+
+def test_the_tiles_configmap_is_applied_server_side_because_its_pictures_exceed_the_last_applied_annotation_limit() -> None:
+    tiles = next(d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "jellyfin-tiles")
+    assert "ServerSideApply=true" in tiles["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
+    assert sum(len(v) for v in tiles["binaryData"].values()) > 262_144, "if the pictures ever shrink below the limit this guard can go"
+
+
+def test_the_bulsatcom_gateway_is_in_cluster_only_and_threadfin_is_disabled() -> None:
+    root = CHART.parents[3]
+    values = yaml.safe_load((root / "k8s/apps/media/bulsatcom/values.yaml").read_text())
+    assert values["config"]["publicBaseUrl"] == "", "links must follow the Service name that was called"
+    assert not (root / "k8s/apps/media/bulsatcom/manifests/httproute.yaml").exists()
+    exposure = yaml.safe_load((root / "access/exposure.yaml").read_text())["entries"]
+    assert "bulsatcom" not in exposure and "threadfin" not in exposure
+    threadfin = root / "k8s/apps/media/threadfin"
+    assert not (threadfin / "application.yaml").exists() and (threadfin / "application.yaml.disabled").exists(), "disabled = kept in Git, not picked up by the root app"

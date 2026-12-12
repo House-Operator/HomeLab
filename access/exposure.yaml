@@ -31,18 +31,6 @@ entries:
     lan: frigate.lan
     route_file: k8s/apps/media/frigate/templates/httproute.yaml
 
-  threadfin:
-    namespace: threadfin
-    service: threadfin
-    port: 34400
-    scope: lan
-    lan: threadfin.lan
-    route_file: k8s/apps/media/threadfin/manifests/httproute.yaml
-    note: |
-      Threadfin - LAN only. external-dns (Pi-hole) creates the A record pointing at the Gateway address.
-    annotations:
-      external-dns.alpha.kubernetes.io/target: 10.10.4.60
-
   zigbee2mqtt:
     namespace: zigbee2mqtt
     service: zigbee2mqtt
@@ -52,18 +40,6 @@ entries:
     route_file: k8s/apps/home/zigbee2mqtt/manifests/zigbee2mqtt-httproute.yaml
     note: |
       zigbee2mqtt web UI - LAN only (Pi-hole DNS via external-dns).
-
-  bulsatcom:
-    namespace: bulsatcom
-    service: bulsatcom
-    port: 8080
-    scope: both
-    public: m3u.ogizhelev.com
-    lan: bulsatcom.lan
-    route_file: k8s/apps/media/bulsatcom/manifests/httproute.yaml
-    note: |
-      bulsatcom IPTV gateway - public via cloudflared (m3u.ogizhelev.com) + local via Pi-hole DNS (bulsatcom.lan).
-      external-dns (Cloudflare) creates the proxied CNAME to the tunnel; external-dns (Pi-hole) the A record.
 
   vault:
     namespace: vault
