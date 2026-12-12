@@ -20,6 +20,7 @@ from homelab_bootstrap.errors import BootstrapError
 from homelab_bootstrap.inputs import GitHub
 from homelab_bootstrap.proc import Runner
 from homelab_bootstrap.redact import REDACTOR
+from homelab_bootstrap.tls import trust_context
 
 API = "https://api.github.com"
 Transport = Callable[[Request], tuple[int, bytes]]
@@ -33,7 +34,9 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def default_transport(request: Request) -> tuple[int, bytes]:
-    opener = urllib.request.build_opener(_NoRedirect)
+    opener = urllib.request.build_opener(
+        _NoRedirect, urllib.request.HTTPSHandler(context=trust_context())
+    )
     try:
         with opener.open(request, timeout=30) as response:
             return response.status, response.read()

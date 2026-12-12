@@ -14,9 +14,9 @@
 # and refuses to run under OneDrive/CloudStorage.
 #
 # Prereqs: kubectl (KUBECONFIG), yq, jq, and a `vault` CLI already authenticated to
-# http://vault.lan (VAULT_ADDR + a valid token / `vault login`).
+# https://vault.lan (VAULT_ADDR + a valid token / `vault login`).
 #
-# Usage:  VAULT_ADDR=http://vault.lan ./scripts/dr-bundle.sh
+# Usage:  VAULT_ADDR=https://vault.lan ./scripts/dr-bundle.sh
 # Refresh: after any secret/key rotation, and on a quarterly review.
 
 set -euo pipefail
@@ -33,7 +33,9 @@ for b in kubectl yq jq vault; do
 done
 
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/homelab-prod.yaml}"
-export VAULT_ADDR="${VAULT_ADDR:-http://vault.lan}"
+export VAULT_ADDR="${VAULT_ADDR:-https://vault.lan}"
+# The internal CA (public cert, committed) - the vault CLI does not trust it by itself.
+export VAULT_CACERT="${VAULT_CACERT:-$(cd "$(dirname "$0")/.." && pwd)/ci/internal-ca.crt}"
 
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/dr-bundle.XXXXXX")"
 umask 077

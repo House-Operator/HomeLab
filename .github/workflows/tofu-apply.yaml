@@ -60,8 +60,11 @@ jobs:
       - name: Fetch secrets from Vault
         id: secrets
         uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        env:
+          # vault-action is Node: it ignores the OS trust store, so hand it the internal CA (public cert, ci/internal-ca.crt).
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/ci/internal-ca.crt
         with:
-          url: http://vault.lan
+          url: https://vault.lan
           method: jwt
           path: github-actions
           role: house-operator-deploy # main + environment: homelab + this workflow only (configure-auth.yaml)

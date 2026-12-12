@@ -17,12 +17,12 @@ the Vault roles are bound to the workflow file on `main`).
    cluster-upgrade and the bootstrap tool use) and waits up to 5 minutes for it; the lock is released
    before the Vault token is revoked, on success, error and SIGTERM.
 
-1. Logs in to Vault (`http://vault.lan`) with the job's OIDC token (no `vault-action`, so nothing
+1. Logs in to Vault (`https://vault.lan`, verified against the internal CA `ci/internal-ca.crt`) with the job's OIDC token (no `vault-action`, so nothing
    passes through step outputs or `GITHUB_ENV`).
 2. Reads only what the job needs from KV `house-operator/`: `r2` and `restic`; for `cluster` also
    `talos-backup` and the `k8s-secrets/kube-system/sealed-secrets-key*` entries (the Vault policy allows
    exactly that prefix, not the other secrets copied from kube-system).
-3. `apps` (no Kubernetes access): connects to Zigbee2MQTT's frontend websocket (`ws://zigbee2mqtt.lan/api`),
+3. `apps` (no Kubernetes access): connects to Zigbee2MQTT's frontend websocket (`wss://zigbee2mqtt.lan/api`),
    sends `bridge/request/backup` and gets a base64 zip of the data folder (it first forces a fresh coordinator
    backup). The zip is validated (must contain `database.db`) and streamed into `restic backup --stdin`
    as `zigbee2mqtt-backup.zip` (tags `app,zigbee2mqtt`). Mosquitto is not backed up: it has no backup API and
