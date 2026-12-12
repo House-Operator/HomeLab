@@ -8,12 +8,12 @@ from pathlib import Path
 
 from homelab_bootstrap.errors import ConfigurationError
 
-VAULT_ADDR = "http://vault.lan"
+VAULT_ADDR = "https://vault.lan"
 JWT_MOUNT = "github-actions"
 AUDIENCE = "https://github.com/House-Operator"
 KV_MOUNT = "house-operator"
 # Zigbee2MQTT frontend websocket (same LAN gateway route the UI uses; base_url is "/").
-ZIGBEE2MQTT_WS = "ws://zigbee2mqtt.lan/api"
+ZIGBEE2MQTT_WS = "wss://zigbee2mqtt.lan/api"
 TFVARS = Path("tofu/clusters/prod/talos_cluster.auto.tfvars")
 
 REPO_CLUSTER = "restic-cluster"

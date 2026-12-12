@@ -28,6 +28,7 @@ from homelab_backup.session import Session
 from homelab_bootstrap.console import log
 from homelab_bootstrap.errors import BootstrapError
 from homelab_bootstrap.redact import scrub
+from homelab_bootstrap.tls import trust_context
 
 FILENAME = "zigbee2mqtt-backup.zip"  # restic's stdin filename; the bootstrap restore looks for it
 REQUEST_TOPIC = "bridge/request/backup"
@@ -51,7 +52,12 @@ OpenSocket = Callable[[str], AbstractContextManager[Socket]]
 
 
 def _open(url: str) -> AbstractContextManager[Socket]:
-    return cast(AbstractContextManager[Socket], connect(url, open_timeout=15, max_size=MAX_MESSAGE))
+    # wss:// to the LAN gateway: system roots + the internal CA (ci/internal-ca.crt).
+    context = trust_context() if url.startswith("wss://") else None
+    return cast(
+        AbstractContextManager[Socket],
+        connect(url, open_timeout=15, max_size=MAX_MESSAGE, ssl=context),
+    )
 
 
 def request_backup(url: str, open_socket: OpenSocket = _open, timeout: float = TIMEOUT) -> bytes:
