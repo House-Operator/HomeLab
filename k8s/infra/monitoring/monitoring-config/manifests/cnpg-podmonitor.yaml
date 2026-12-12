@@ -1,0 +1,22 @@
+# Scrapes every PostgreSQL instance managed by CloudNativePG, in any namespace: one target per pod (primary AND replicas),
+# port `metrics` (9187, plain HTTP, served by the instance manager). New Clusters are picked up with no change here.
+# `Cluster.spec.monitoring.enablePodMonitor` is deprecated upstream, hence this standalone PodMonitor.
+# Series carry namespace/pod (+ the labels below); the CNPG dashboard and `cnpg_collector_up` build on those.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cnpg-instances
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      cnpg.io/podRole: instance
+  podTargetLabels:
+    - cnpg.io/cluster
+    - cnpg.io/instanceRole
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+      scrapeTimeout: 20s
