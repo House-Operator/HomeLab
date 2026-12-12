@@ -8,17 +8,12 @@ kind: Gateway
 metadata:
   name: shared
   namespace: gateway
-  annotations:
-    # cert-manager gateway shim: watches this annotation and mints the TLS cert
-    # (from the internal-ca ClusterIssuer) into the Secret named below.
-    cert-manager.io/cluster-issuer: internal-ca
 spec:
   gatewayClassName: cilium
   listeners:
     - name: http
       protocol: HTTP
       port: 80
-      # cert-manager derives the Certificate dnsNames from these hostnames.
       hostname: "*.ogizhelev.com"
       allowedRoutes:
         namespaces:
@@ -30,7 +25,7 @@ spec:
       tls:
         mode: Terminate
         certificateRefs:
-          # Created + populated by cert-manager (do NOT pre-create / seal this).
+          # Certificate: certificates.yaml (cert-manager populates the Secret).
           - kind: Secret
             group: ""
             name: shared-gateway-tls
@@ -52,6 +47,7 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    # Plain HTTP on the LAN is ONLY a redirect to HTTPS (https-redirect.yaml); no app route may attach here.
     - name: lan
       protocol: HTTP
       port: 80
@@ -59,6 +55,23 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    # HTTPS for EVERY *.lan host (also multi-label ones such as code.hass.lan): one listener, one certificate (`lan-tls`,
+    # certificates.yaml; its SAN list is generated from access/exposure.yaml). Apps reference this listener and nothing else.
+    - name: lan-tls
+      protocol: HTTPS
+      port: 443
+      hostname: "*.lan"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            group: ""
+            name: lan-tls
+      allowedRoutes:
+        namespaces:
+          from: All
+    # LEGACY per-host listeners (argocd/grafana/hass/hass-tools): no route uses them any more; removed in a follow-up once
+    # the single `lan-tls` listener is verified. Their certificates were created by the (now removed) cert-manager shim.
     # TLS for argocd.lan — OIDC login via authentik requires HTTPS (secure cookies +
     # redirect integrity). Exact hostname so the SAN is argocd.lan, not *.lan.
     # cert-manager mints the cert from internal-ca via the gateway-wide shim.

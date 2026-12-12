@@ -1,0 +1,148 @@
+# Everything that is reachable through the shared Gateway, defined ONCE. THE place to expose a service.
+#
+# scope:  lan     -> <name>.lan, HTTPS on the Gateway's `lan-tls` listener (one internal-CA certificate, SANs generated)
+#         public  -> <name>.<domain>, through the Cloudflare tunnel (`https` listener; external-dns creates the CNAME)
+#         both    -> both hostnames in one route
+# Plain HTTP on *.lan is only ever a redirect to HTTPS (k8s/infra/network/gateway/manifests/https-redirect.yaml).
+#
+# Each entry's HTTPRoute is GENERATED into `route_file`, which must sit inside the directory of the app that owns the
+# service (its Argo CD Application's destination namespace must equal `namespace`). A chart that renders its own route from
+# values is declared with `managed:` instead; the registry then only checks that the chart's values agree.
+#
+# After editing this file run:   python3 -I hack/lint/exposure.py          (writes routes + the lan-tls SAN list)
+# CI runs:                       python3 -I hack/lint/exposure.py --check  (fails on drift or a route outside this file)
+# How to add a deployment: docs/exposure.md. SSO-protected tools (code/esphome/mqtt .hass.lan) are in access/access.yaml;
+# their hosts join the same certificate automatically.
+#
+# Public hosts: exactly ONE label under `domain` (Cloudflare's free certificate covers *.domain only).
+domain: ogizhelev.com
+
+# Directories whose routes are hand-written on purpose (legacy proxies removed at the Home Assistant cutover).
+unmanaged:
+  - k8s/infra/network/temp-network/manifests
+
+# Route files another generator owns (hack/lint/access.py writes the SSO tool routes; their hosts join the certificate).
+generated_elsewhere:
+  - k8s/apps/auth/authentik/manifests/tools-httproute.yaml
+
+entries:
+  frigate:
+    namespace: frigate
+    service: frigate
+    port: 5000
+    scope: lan
+    lan: frigate.lan
+    route_file: k8s/apps/media/frigate/templates/httproute.yaml
+
+  threadfin:
+    namespace: threadfin
+    service: threadfin
+    port: 34400
+    scope: lan
+    lan: threadfin.lan
+    route_file: k8s/apps/media/threadfin/manifests/httproute.yaml
+    note: |
+      Threadfin - LAN only. external-dns (Pi-hole) creates the A record pointing at the Gateway address.
+    annotations:
+      external-dns.alpha.kubernetes.io/target: 10.10.4.60
+
+  zigbee2mqtt:
+    namespace: zigbee2mqtt
+    service: zigbee2mqtt
+    port: 8080
+    scope: lan
+    lan: zigbee2mqtt.lan
+    route_file: k8s/apps/home/zigbee2mqtt/manifests/zigbee2mqtt-httproute.yaml
+    note: |
+      zigbee2mqtt web UI - LAN only (Pi-hole DNS via external-dns).
+
+  bulsatcom:
+    namespace: bulsatcom
+    service: bulsatcom
+    port: 8080
+    scope: both
+    public: m3u.ogizhelev.com
+    lan: bulsatcom.lan
+    route_file: k8s/apps/media/bulsatcom/manifests/httproute.yaml
+    note: |
+      bulsatcom IPTV gateway - public via cloudflared (m3u.ogizhelev.com) + local via Pi-hole DNS (bulsatcom.lan).
+      external-dns (Cloudflare) creates the proxied CNAME to the tunnel; external-dns (Pi-hole) the A record.
+
+  vault:
+    namespace: vault
+    service: vault-ui
+    port: 8200
+    scope: lan
+    lan: vault.lan
+    route_file: k8s/apps/security/vault/manifests/httproute.yaml
+    # TEMPORARY: CI, the backup tool and the OIDC callbacks still use http://vault.lan until they are switched to HTTPS.
+    # Remove this flag (and the redirect exception it implies) once they are.
+    plain_http: true
+    note: |
+      The raft snapshot API must be answered by the ACTIVE node: a standby replies with a redirect to its (unroutable) pod
+      IP. vault-active selects only the active pod, so backup-cluster can GET the snapshot from the runner. Everything else
+      (UI, login, KV) stays on vault-ui, which keeps serving the sealed/unseal page and has no failover gap.
+    rules:
+      - path_exact: /v1/sys/storage/raft/snapshot
+        service: vault-active
+        port: 8200
+
+  authentik:
+    namespace: authentik
+    service: authentik-server
+    port: 80
+    scope: public
+    public: auth.ogizhelev.com
+    route_file: k8s/apps/auth/authentik/manifests/httproute.yaml
+    note: |
+      authentik - public SSO via the Cloudflare tunnel + the shared Gateway `https` listener (wildcard *.ogizhelev.com).
+      The public host is required: the kube-apiserver and kubelogin fetch the issuer from the internet-facing URL, and every
+      in-cluster client (Argo CD, Vault, Grafana) must use the SAME host so the token `iss` matches.
+      TLS to public clients terminates at Cloudflare; the in-cluster hop uses the internal-CA certificate (noTLSVerify).
+
+  grafana:
+    namespace: monitoring
+    service: kube-prometheus-stack-grafana
+    port: 80
+    scope: both
+    public: grafana.ogizhelev.com
+    lan: grafana.lan
+    route_file: k8s/infra/monitoring/monitoring-config/manifests/grafana-httproute.yaml
+    note: |
+      Grafana - public via Cloudflare + LAN via Pi-hole. Auth is authentik SSO (auth.ogizhelev.com). Grafana has a single
+      root_url (= the public host), so browser SSO + sessions work on the public host; grafana.lan stays reachable on the
+      LAN but login canonicalizes to the public host.
+
+  home-assistant:
+    namespace: haos
+    service: home-assistant
+    port: 8123
+    scope: lan
+    lan: hass.lan
+    route_file: k8s/apps/home/home-assistant/templates/httproute.yaml
+    note: |
+      Home Assistant - LAN only (Pi-hole DNS via external-dns -> shared Gateway), HTTPS only; plain HTTP is redirected by the
+      central redirect. The tools next to it (code|esphome|mqtt .hass.lan) have their own hosts behind authentik SSO, so Home
+      Assistant's service worker on this origin can never shadow them.
+      The public apex route moves here at the cutover (replacing k8s/infra/network/temp-network/manifests/homeassistant.yaml).
+
+  # Routes rendered by the app's own chart from values: the registry only supplies the hosts and checks the values agree.
+  argocd:
+    namespace: argocd
+    scope: both
+    public: argocd.ogizhelev.com
+    lan: argocd.lan
+    managed:
+      values_file: k8s/infra/controllers/argocd/values.yaml
+      hostnames: [server.httproute.hostnames]
+      sections: server.httproute.parentRefs
+
+  lpr:
+    namespace: lpr-management
+    scope: both
+    public: lpr.ogizhelev.com
+    lan: lpr.lan
+    managed:
+      values_file: k8s/apps/home/lpr-management/values.yaml
+      hostnames: [httpRoute.hostname, httpRoute.extraHostnames]
+      sections: httpRoute.parentRefs

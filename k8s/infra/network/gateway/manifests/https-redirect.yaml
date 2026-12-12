@@ -1,0 +1,23 @@
+# The ONE plain-HTTP route on the LAN: every http://<anything>.lan request is redirected to HTTPS. Apps only ever define their
+# HTTPS route (access/exposure.yaml); nothing else may attach to the plain-HTTP `lan` listener (hack/lint/exposure.py --check).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect-lan
+  namespace: gateway
+  annotations:
+    # A wildcard hostname: the Pi-hole external-dns must not try to publish a `*.lan` record for it.
+    external-dns.alpha.kubernetes.io/controller: none
+spec:
+  parentRefs:
+    - name: shared
+      namespace: gateway
+      sectionName: lan
+  hostnames:
+    - "*.lan"
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301

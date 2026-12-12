@@ -31,9 +31,7 @@ config:
 # is a stable VLAN-4 address for clients that need an IP (Cilium LB-IPAM pool 10.10.4.60-90;
 # .60 gateway, .61 mosquitto, .62 frigate webrtc).
 lan:
-  host: hass.lan
-  tlsSection: lan-tls-hass # HTTPS listener of the shared Gateway for this host
-  httpSection: lan # plain-HTTP listener: only redirects to HTTPS
+  # hass.lan itself (host, HTTPS listener, route) is defined in access/exposure.yaml.
   loadBalancerIP: 10.10.4.63
 
 # Namespace of the authentik server pods (k8s/apps/auth/authentik): the only client allowed to reach code-server.
