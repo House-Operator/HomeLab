@@ -72,9 +72,6 @@ entries:
     scope: lan
     lan: vault.lan
     route_file: k8s/apps/security/vault/manifests/httproute.yaml
-    # TEMPORARY: Vault's http:// OIDC callbacks are still allowed (and the plain route kept) until the follow-up drops
-    # them; CI and the backup tool already use https://vault.lan. Remove this flag together with those callbacks.
-    plain_http: true
     note: |
       The raft snapshot API must be answered by the ACTIVE node: a standby replies with a redirect to its (unroutable) pod
       IP. vault-active selects only the active pod, so backup-cluster can GET the snapshot from the runner. Everything else

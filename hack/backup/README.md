@@ -37,9 +37,8 @@ The restic repositories and tags are unchanged. The restore side (`house-operato
 turns the Zigbee2MQTT zip into a tar for the data volume and skips `configuration.yaml`, `secret.yaml`
 and `automations.yaml` (mounted from git); older tar snapshots still restore.
 
-**Trade-off:** the Zigbee2MQTT route is plain HTTP on the LAN, so the zip (including the Zigbee network key)
-crosses the LAN unencrypted from VLAN 4 to the runner on VLAN 6. Setting `frontend.auth_token` and putting
-the route behind TLS are possible follow-ups.
+**Note:** the Zigbee2MQTT websocket is `wss://` (internal CA), so the zip (including the Zigbee network key)
+is encrypted on its way from VLAN 4 to the runner on VLAN 6. Setting `frontend.auth_token` is a possible follow-up.
 
 ## Credentials hygiene
 
