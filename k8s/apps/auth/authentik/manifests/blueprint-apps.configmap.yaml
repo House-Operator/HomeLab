@@ -104,8 +104,6 @@ data:
             - matching_mode: strict
               url: https://vault.lan/ui/vault/auth/oidc/oidc/callback
             - matching_mode: strict
-              url: http://vault.lan/ui/vault/auth/oidc/oidc/callback
-            - matching_mode: strict
               url: http://localhost:8200/ui/vault/auth/oidc/oidc/callback
             - matching_mode: strict
               url: http://localhost:8250/oidc/callback

@@ -12,9 +12,6 @@ spec:
     - name: shared
       namespace: gateway
       sectionName: lan-tls
-    - name: shared
-      namespace: gateway
-      sectionName: lan
   hostnames:
     - vault.lan
   rules:
