@@ -36,6 +36,16 @@ misconfigurations:
       Frigate (s6-overlay, go2rtc, ffmpeg, nginx) writes to its root filesystem
       (runtime dirs, caches, logs); a read-only rootfs crashloops it.
 
+  - id: AVD-KSV-0022
+    paths:
+      - k8s/apps/media/media-stack/templates/arr.yaml
+    statement: >-
+      The `chown-run` initContainer adds CAP_CHOWN (and nothing else; drop ALL, read-only rootfs, mounts only the in-memory
+      /run). s6-overlay in the linuxserver images refuses to start as uid 1000 when /run belongs to root ("lacking the
+      privileges to fix it", verified with and without S6_READ_ONLY_ROOT), and a Kubernetes emptyDir is always root-owned.
+      Alternative would be running the whole app as root. Pinned by hack/lint/tests/test_media_stack.py (the root init may
+      hold CAP_CHOWN only and touch only /run).
+
   - id: AVD-KSV-0012
     paths:
       - k8s/infra/monitoring/nvidia-gpu-exporter/manifests/daemonset.yaml

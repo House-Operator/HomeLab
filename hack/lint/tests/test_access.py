@@ -206,6 +206,8 @@ def test_vault_removes_groups_of_teams_that_left_access_yaml(monkeypatch: pytest
     [
         (lambda t: t.update(host="code.example.com"), "hass.lan"),
         (lambda t: t.update(host="a.b.hass.lan"), "hass.lan"),
+        (lambda t: t.update(host="a.b.lan"), "hass.lan"),
+        (lambda t: t.update(host="Sonarr.lan"), "hass.lan"),
         (lambda t: t.update(upstream="ftp://x"), "http(s)"),
         (lambda t: t.update(teams=[]), "non-empty"),
         (lambda t: t.update(teams=["nobody"]), "not listed under teams"),
@@ -216,6 +218,12 @@ def test_validate_rejects_bad_tools(change, message: str) -> None:  # noqa: ANN0
     d = data()
     change(d["systems"]["tools"]["code"])
     assert any(message in e for e in access.validate(d))
+
+
+def test_validate_accepts_single_label_lan_hosts_for_tools() -> None:
+    d = data()
+    d["systems"]["tools"]["code"]["host"] = "sonarr.lan"
+    assert access.validate(d) == []
 
 
 def test_validate_rejects_duplicate_tool_host_and_reserved_name() -> None:
