@@ -1,0 +1,63 @@
+# The arrs' database. 2 instances (primary + streaming replica) on nvme, preferred anti-affinity over the workers: unlike the
+# media pods this cluster is NOT pinned to the GPU node (its volumes are plain nvme zvols that follow the pod).
+# Passwords come from the Secrets arr-db-<role> (kubernetes.io/basic-auth, sealed by scripts/media-secrets.py): CNPG applies
+# them to the managed roles, the apps read the same Secrets. Backups: not configured here (see docs/media-architecture.md).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Values.db.name }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  instances: {{ .Values.db.instances }}
+  imageName: {{ .Values.db.image }}
+  enableSuperuserAccess: false
+  storage:
+    size: {{ .Values.db.storage.size }}
+    storageClass: {{ .Values.db.storage.class }}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+  affinity:
+    podAntiAffinityType: preferred
+  postgresql:
+    parameters:
+      shared_buffers: 64MB
+      max_connections: "100"
+  bootstrap:
+    initdb:
+      # An unused default database; the real ones are the Database objects below.
+      database: arr
+      owner: arr
+  managed:
+    roles:
+      {{- range $role, $databases := .Values.db.roles }}
+      - name: {{ $role }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: arr-db-{{ $role }}
+      {{- end }}
+{{- range $role, $databases := .Values.db.roles }}
+{{- range $database := $databases }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $database }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  name: {{ $database }}
+  owner: {{ $role }}
+  cluster:
+    name: {{ $.Values.db.name }}
+  # Deleting the Kubernetes object (or the Argo app) must never drop the data.
+  databaseReclaimPolicy: retain
+{{- end }}
+{{- end }}
