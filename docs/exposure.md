@@ -41,7 +41,9 @@ A chart that renders its own route from values (Argo CD, lpr) is declared with `
 the chart's values (hosts and `sectionName`s) agree with the registry.
 
 SSO-protected tools without a login of their own (`code|esphome|mqtt .hass.lan`) are declared in `access/access.yaml`
-([access.md](access.md)); their hosts join the same certificate automatically.
+([access.md](access.md): host, upstream, teams) AND get a registry entry with `tool: <name>` (CI fails without one). Their
+route is generated into the tool's own directory/namespace and points at `authentik-server` (`backend_namespace: authentik`,
+`grant_file`: the ReferenceGrant in the authentik unit); their host joins the same certificate.
 
 ## What CI enforces (`hack/lint/exposure.py --check`)
 

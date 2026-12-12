@@ -146,9 +146,17 @@ def test_smoke_check_names_are_unique() -> None:
     assert len(names) == len(set(names))
 
 
-def test_every_haos_service_has_a_smoke_check() -> None:
-    covered = {c.name for c in DEFAULT_SMOKE_CHECKS if c.namespace == "haos"}
+def test_every_local_chart_service_has_a_smoke_check() -> None:
+    covered = {c.name for c in DEFAULT_SMOKE_CHECKS if c.name in LOCAL_CHART_SMOKE}
     assert covered == set(LOCAL_CHART_SMOKE)
+
+
+def test_smoke_check_namespaces_match_the_applications() -> None:
+    """Each local chart's Application deploys to the namespace its smoke check forwards into."""
+    by_name = {check.name: check for check in DEFAULT_SMOKE_CHECKS}
+    for name, (chart, _template) in LOCAL_CHART_SMOKE.items():
+        application = load_documents(REPO_ROOT / chart / "application.yaml")[0]
+        assert by_name[name].namespace == get_in(application, "spec", "destination", "namespace"), name
 
 
 def test_haos_smoke_checks_match_the_chart_services() -> None:

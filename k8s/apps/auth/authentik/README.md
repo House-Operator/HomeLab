@@ -16,7 +16,8 @@ Access model and how to add teams/tools: [`docs/access.md`](../../../../docs/acc
 | `manifests/blueprint-github` | GitHub source, team→group mapping, org-membership policy (hand-written) |
 | `manifests/blueprint-flows` | GitHub-only sign-in flow (hand-written; own flow so upgrades cannot reset it; passkey objects kept but unreachable) |
 | `manifests/blueprint-apps` | OIDC providers/applications: kubernetes, argocd, vault, grafana (hand-written) |
-| `manifests/blueprint-access`, `blueprint-tools`, `tools-httproute` | **generated** from `access/access.yaml` — `python3 -I hack/lint/access.py` |
+| `manifests/blueprint-access`, `blueprint-tools` | **generated** from `access/access.yaml` — `python3 -I hack/lint/access.py` |
+| `manifests/tools-referencegrant.yaml` | **generated** from `access/exposure.yaml` — lets the tool routes (in the tools' own namespaces) reach `authentik-server` |
 | `manifests/authentik-secrets.sealedsecret.yaml` | `AUTHENTIK_*` settings + the values blueprints read with `!Env` — `scripts/authentik-secrets.py` |
 
 ## Things to know

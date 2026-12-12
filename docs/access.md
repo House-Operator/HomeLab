@@ -20,7 +20,7 @@ refresh for kubectl, 4 h for the proxied tools) — to cut someone off immediate
 | Vault | policies + external groups/aliases block in `k8s/apps/security/vault/manifests/configure-auth.yaml` (also deletes `github-*` identity groups that are no longer listed) | policy name (`admin`, or `access/vault-policies/<name>.hcl`) |
 | Grafana | `role_attribute_path` in `k8s/infra/monitoring/kube-prometheus-stack/values.yaml` | `Admin`, `Editor`, `Viewer` (users in no listed team are rejected) |
 | Who may **launch** each OIDC app | `k8s/apps/auth/authentik/manifests/blueprint-access.configmap.yaml` (whole file): authentik groups + application policy bindings | derived: every team listed for that system |
-| hass.lan tools (code-server, ESPHome, MQTT Explorer) | `systems.tools` in `access/access.yaml` → `blueprint-tools.configmap.yaml` (proxy providers) and `tools-httproute.yaml` (both whole files) | list of teams per tool (none has a read-only mode, so `viewonly` is not listed) |
+| hass.lan tools (code-server, ESPHome, MQTT Explorer) | `systems.tools` in `access/access.yaml` → `blueprint-tools.configmap.yaml` (proxy providers, whole file); the routes are generated from `access/exposure.yaml` into each tool's own namespace | list of teams per tool (none has a read-only mode, so `viewonly` is not listed) |
 
 A team that is **not** listed under a system has no access there — and cannot even launch the application in authentik.
 
@@ -57,7 +57,9 @@ refresh token 3 h); tool hosts 3 h; Argo CD UI session 3 h (`users.session.durat
 
 - **Tool without a login of its own** (the common case): add one entry under `systems.tools` in `access/access.yaml`
   (`title`, `host: <name>.hass.lan`, in-cluster `upstream`, `teams`) and regenerate. That creates the proxy provider, the
-  application, the group binding and the HTTPRoute. Then add a NetworkPolicy in the tool's chart that admits **only** the
+  application and the group binding. Then give the tool its own namespace (its Argo CD Application) and an entry in
+  `access/exposure.yaml` with `tool: <name>`, `service: authentik-server`, `backend_namespace: authentik`, which generates the
+  route inside the tool's directory and the ReferenceGrant towards authentik ([exposure.md](exposure.md)). Add a NetworkPolicy in the tool's chart that admits **only** the
   authentik server pods (copy `k8s/apps/home/esphome/templates/networkpolicy.yaml`) — without it the tool is reachable
   around the login. Its host joins the `lan-tls` certificate automatically (`python3 -I hack/lint/exposure.py`, see
   [exposure.md](exposure.md)); the LAN DNS name must resolve to the Gateway.

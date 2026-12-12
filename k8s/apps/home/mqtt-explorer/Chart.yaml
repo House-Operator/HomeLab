@@ -1,7 +1,7 @@
 apiVersion: v2
 name: mqtt-explorer
 description: >-
-  MQTT Explorer (browser build) for the HomeLab cluster, namespace `haos`: deployment, settings PVC,
+  MQTT Explorer (browser build) for the HomeLab cluster, namespace `mqtt-explorer`: deployment, settings PVC,
   service and a LAN HTTPRoute. Replaces the Home Assistant MQTT Explorer add-on.
 type: application
 version: 0.1.0

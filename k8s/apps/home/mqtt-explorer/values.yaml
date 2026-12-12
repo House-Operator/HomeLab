@@ -1,4 +1,4 @@
-# MQTT Explorer, browser build (namespace `haos`). Image pin = repo Renovate "Format 1".
+# MQTT Explorer, browser build (namespace `mqtt-explorer`). Image pin = repo Renovate "Format 1".
 replicas: 1
 
 image:

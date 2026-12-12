@@ -11,8 +11,9 @@
 #
 # After editing this file run:   python3 -I hack/lint/exposure.py          (writes routes + the lan-tls SAN list)
 # CI runs:                       python3 -I hack/lint/exposure.py --check  (fails on drift or a route outside this file)
-# How to add a deployment: docs/exposure.md. SSO-protected tools (code/esphome/mqtt .hass.lan) are in access/access.yaml;
-# their hosts join the same certificate automatically.
+# How to add a deployment: docs/exposure.md. SSO-protected tools (code/esphome/mqtt .hass.lan) have an entry here too
+# (`tool:` names their systems.tools entry in access/access.yaml, which owns the login: host, upstream, teams); their route
+# lives in the tool's own namespace and sends traffic to authentik's server (backend_namespace + generated ReferenceGrant).
 #
 # Public hosts: exactly ONE label under `domain` (Cloudflare's free certificate covers *.domain only).
 domain: ogizhelev.com
@@ -20,10 +21,6 @@ domain: ogizhelev.com
 # Directories whose routes are hand-written on purpose (legacy proxies removed at the Home Assistant cutover).
 unmanaged:
   - k8s/infra/network/temp-network/manifests
-
-# Route files another generator owns (hack/lint/access.py writes the SSO tool routes; their hosts join the certificate).
-generated_elsewhere:
-  - k8s/apps/auth/authentik/manifests/tools-httproute.yaml
 
 entries:
   frigate:
@@ -125,6 +122,46 @@ entries:
       central redirect. The tools next to it (code|esphome|mqtt .hass.lan) have their own hosts behind authentik SSO, so Home
       Assistant's service worker on this origin can never shadow them.
       The public apex route moves here at the cutover (replacing k8s/infra/network/temp-network/manifests/homeassistant.yaml).
+
+  code:
+    namespace: haos
+    tool: code
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: code.hass.lan
+    route_file: k8s/apps/home/home-assistant/templates/code-httproute.yaml
+    note: |
+      code-server (sidecar of the Home Assistant pod) behind authentik SSO: the route goes to the authentik server, whose
+      embedded outpost authenticates and proxies by Host to the upstream in access/access.yaml.
+
+  esphome:
+    namespace: esphome
+    tool: esphome
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: esphome.hass.lan
+    route_file: k8s/apps/home/esphome/templates/httproute.yaml
+    note: |
+      ESPHome Device Builder behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
+
+  mqtt:
+    namespace: mqtt-explorer
+    tool: mqtt
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: mqtt.hass.lan
+    route_file: k8s/apps/home/mqtt-explorer/templates/httproute.yaml
+    note: |
+      MQTT Explorer behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
 
   # Routes rendered by the app's own chart from values: the registry only supplies the hosts and checks the values agree.
   argocd:
