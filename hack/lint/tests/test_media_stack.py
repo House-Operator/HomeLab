@@ -521,3 +521,15 @@ def test_bootstrap_hands_jellyfin_and_seerr_what_the_stack_decided() -> None:
     for name in ("JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"):
         ref = env[name]["valueFrom"]["secretKeyRef"]
         assert (ref["name"], ref["key"], ref["optional"]) == ("jellyfin-admin", name, True)
+
+
+def test_jellyfin_trusts_the_internal_ca_next_to_the_system_roots() -> None:
+    """Channel logos come from the Gateway (internal CA); .NET must verify them, without losing the public roots (TMDB images)."""
+    docs = render()
+    ca = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "internal-ca")
+    assert ca["data"]["internal-ca.crt"].strip() == (CHART.parents[3] / "ci/internal-ca.crt").read_text().strip(), "keep files/internal-ca.crt equal to ci/internal-ca.crt"
+    spec = deployments(docs)["jellyfin"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+    assert env["SSL_CERT_DIR"] == "/etc/ssl/certs:/internal-ca"
+    (mount,) = [m for m in spec["containers"][0]["volumeMounts"] if m["name"] == "internal-ca"]
+    assert mount["mountPath"] == "/internal-ca" and mount["readOnly"] is True

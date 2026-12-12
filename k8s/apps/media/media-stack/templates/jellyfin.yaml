@@ -2,6 +2,17 @@
 # nvme, transcodes on an emptyDir, the library mounted READ-ONLY at the same /data path as everything else.
 {{- $j := .Values.jellyfin }}
 ---
+# The public internal CA (cert only, same file as ci/internal-ca.crt): Jellyfin's .NET HTTP client verifies TLS and does not know it, so
+# without this the bulsatcom channel logos (https://m3u.ogizhelev.com, served by the Gateway with an internal-CA certificate) fail with PartialChain.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: internal-ca
+  namespace: {{ .Release.Namespace }}
+data:
+  internal-ca.crt: |
+    {{- .Files.Get "files/internal-ca.crt" | nindent 4 }}
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -107,6 +118,9 @@ spec:
             {{- end }}
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: compute,video,utility
+            # .NET reads root certificates from these directories (the system store first, then ours): the internal CA is trusted in addition.
+            - name: SSL_CERT_DIR
+              value: /etc/ssl/certs:/internal-ca
           ports:
             - name: http
               containerPort: {{ $j.port }}
@@ -138,8 +152,14 @@ spec:
               mountPath: /cache/transcodes
             - name: tmp
               mountPath: /tmp
+            - name: internal-ca
+              mountPath: /internal-ca
+              readOnly: true
             {{- include "media-stack.volumeMountReadOnly" . | nindent 12 }}
       volumes:
+        - name: internal-ca
+          configMap:
+            name: internal-ca
         - name: config
           persistentVolumeClaim:
             claimName: jellyfin-config
