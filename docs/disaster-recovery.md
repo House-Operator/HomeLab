@@ -29,7 +29,7 @@ No large/regenerable data is backed up (see the loss table).
 | State | Lives in | Outcome |
 |---|---|---|
 | Manifests, Helm values, routes, Grafana dashboards (ConfigMaps) | git | ✅ GitOps re-sync |
-| App secrets/configs: Frigate `config`+`credentials`, Threadfin `sealed-settings`, lpr, bulsatcom, noip, mosquitto passwd, authentik (+ its OIDC client secrets), cloudflared, external-dns, grafana admin/oidc, pve-exporter, ghcr-pull, proxmox-csi, nebula-sync, uptimerobot | git SealedSecrets | ✅ — **iff** the sealed-secrets key is restored |
+| App secrets/configs: Frigate `config`+`credentials`, lpr, bulsatcom, noip, mosquitto passwd, authentik (+ its OIDC client secrets), cloudflared, external-dns, grafana admin/oidc, pve-exporter, ghcr-pull, proxmox-csi, nebula-sync, uptimerobot | git SealedSecrets | ✅ — **iff** the sealed-secrets key is restored |
 | Sealed Secrets controller key | cluster + `restic-cluster` + offline bundle | 🟢 restored; **without it all the above are lost** |
 | Vault KV (Proxmox, tofu passphrase, R2, GitHub App, restic pw) | Vault PVC + `restic-cluster` (raft snapshot) | 🟢 restored; unseal keys in git `vault-init` |
 | Full k8s object store | etcd + `restic-cluster` | 🟢 etcd snapshot (fast path) or GitOps re-sync |
@@ -38,9 +38,8 @@ No large/regenerable data is backed up (see the loss table).
 | Frigate recordings / event DB / model_cache | PVC | ❌ lost/regenerates (config.yaml is a git SealedSecret → ✅) |
 | Prometheus TSDB | PVC | ❌ lost (accepted) |
 | Grafana local DB (users/ad-hoc dashboards) | PVC | ❌ lost; provisioned dashboards return from git |
-| Threadfin cache/EPG | PVC | ❌ regenerates; settings return from git |
 
-**Accepted loss:** Frigate recordings & history, Prometheus history, Grafana ad-hoc state, Threadfin cache.
+**Accepted loss:** Frigate recordings & history, Prometheus history, Grafana ad-hoc state.
 
 ---
 

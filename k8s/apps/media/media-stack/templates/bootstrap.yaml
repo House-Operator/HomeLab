@@ -54,6 +54,10 @@ kind: ConfigMap
 metadata:
   name: jellyfin-tiles
   namespace: {{ $ns }}
+  annotations:
+    # Client-side apply stores the whole object (the base64 pictures, > 256 KiB) in the last-applied annotation, which the API server
+    # refuses ("metadata.annotations: Too long"). Server-side apply keeps no such annotation.
+    argocd.argoproj.io/sync-options: ServerSideApply=true
 binaryData:
   {{- range $name := list "movies" "shows" "livetv" "recordings" }}
   {{ $name }}.jpg: {{ $.Files.Get (printf "files/tiles/%s.jpg" $name) | b64enc }}

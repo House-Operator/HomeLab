@@ -3,7 +3,8 @@
 {{- $j := .Values.jellyfin }}
 ---
 # The public internal CA (cert only, same file as ci/internal-ca.crt): Jellyfin's .NET HTTP client verifies TLS and does not know it, so
-# without this the bulsatcom channel logos (https://m3u.ogizhelev.com, served by the Gateway with an internal-CA certificate) fail with PartialChain.
+# anything it fetches from a homelab host served by the Gateway (internal-CA certificate) would fail with PartialChain. Added next to the
+# system roots through SSL_CERT_DIR. (Live TV no longer needs it: the bulsatcom gateway is reached over the in-cluster Service.)
 apiVersion: v1
 kind: ConfigMap
 metadata:

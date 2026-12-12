@@ -1,6 +1,6 @@
 # Helm values override for the bulsatcom chart (helm/bulsatcom in the
-# House-Operator/bulsatcom-k8s repo). Chart ingress is disabled — exposure is
-# via the shared Gateway HTTPRoute in this directory.
+# House-Operator/bulsatcom-k8s repo). Chart ingress is disabled and there is no
+# HTTPRoute: the gateway is reachable in-cluster only (Service bulsatcom.bulsatcom:8080).
 
 image:
   repository: ghcr.io/house-operator/bulsatcom-k8s
@@ -32,7 +32,10 @@ auth:
   tokenKey: token
 
 config:
-  publicBaseUrl: "https://m3u.ogizhelev.com"
+  # Not exposed outside the cluster any more (no HTTPRoute): only Jellyfin reads it, through the Service. Empty = the playlist is built
+  # per request from the Host the client used (http://bulsatcom.bulsatcom.svc.cluster.local:8080/...), so stream and logo links
+  # always point back at the Service that was called.
+  publicBaseUrl: ""
   debug: false
 
 service:
