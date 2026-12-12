@@ -19,6 +19,8 @@ resources:
   limits:
     memory: 256Mi
 
-# PodMonitor + dashboard are a follow-up (needs the Grafana sidecar namespace list).
+# Operator metrics (port 8080, used by the CNPG dashboard's operator panels). The PostgreSQL instances are scraped by the
+# standalone PodMonitor `cnpg-instances` in k8s/infra/monitoring/monitoring-config (Cluster.spec.monitoring.enablePodMonitor
+# is deprecated); the dashboard ConfigMap lives next to it.
 monitoring:
-  podMonitorEnabled: false
+  podMonitorEnabled: true
