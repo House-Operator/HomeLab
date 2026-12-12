@@ -112,11 +112,17 @@ Seerr (seerr.lan: search, Request) -> Radarr/Sonarr (Configarr profiles) -> Prow
 - **Users**: create them in Jellyfin (Dashboard -> Users); they sign in to Seerr with the same account (Seerr imports them on first sign-in).
   Users who have no audio/subtitle preference get Bulgarian audio + Bulgarian subtitles when the audio is in another language (once; their own
   choice is never overwritten).
+- **New files show up on their own**: Sonarr and Radarr each get a Connect > "Emby / Jellyfin" notification (arr-bootstrap creates a Jellyfin API key `arr-bootstrap` for it) that updates the library right after an import, upgrade, rename or delete. Jellyfin's real-time monitor (inotify on the shared volume) is on as well and catches manual changes; the 12-hourly library scan is the last fallback. Events: `bootstrap.jellyfin.libraryUpdate`.
+- **Recording Live TV**: arr-bootstrap sets Jellyfin's recording folder to `/recordings` (60 s early, 120 s late, sub-folders per series/movie). That is the
+  separate `jellyfin-recordings` volume (`jellyfin.recordingsSize`, 50Gi on nvme by default): the media volume stays whole, once and read-only for the player,
+  and a runaway recording can only fill its own volume. Schedule from the guide (Live TV > Guide > record). Keep what you want by moving it into the library.
+- **Home-screen tile pictures**: `files/tiles/{movies,shows,livetv,recordings}.jpg` (1280x720) are uploaded by arr-bootstrap as the picture of the Movies, Shows, Live TV
+  and Recordings tiles; replace a file and the next run (10 min) uploads it. Live TV needs a tuner and Recordings a recording folder before their tiles exist (retried).
 - **Live TV (bulsatcom IPTV)**: arr-bootstrap adds one M3U tuner and one XMLTV guide to Jellyfin, pointing at the gateway's in-cluster Service
   (`bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u` and `/epg.xml`), both with the gateway's access token from the sealed `iptv-token`
   secret (`scripts/media-credentials.py --secret iptv-token`; rotate = run it again, the bootstrap updates both URLs in place). Threadfin is not needed
   for Jellyfin. The playlist's stream URLs name the gateway's public host (`m3u.ogizhelev.com`); `jellyfin.hostAliases` pins that name to the shared
-  Gateway so streams stay inside the cluster (ffmpeg does not verify TLS; channel logos from that host may not load). Set `tuner.options.TunerCount`
+  Gateway so streams stay inside the cluster (ffmpeg does not verify TLS; Jellyfin's own HTTP client does, so the internal CA from `files/internal-ca.crt` - keep it equal to `ci/internal-ca.crt` - is mounted and added to `SSL_CERT_DIR`, which is what lets the channel logos load). Set `tuner.options.TunerCount`
   to the number of simultaneous streams your Bulsat plan allows. Live TV only works while the gateway itself can log in to Bulsat (check its logs first).
 - **Gateway access** needs a `CiliumNetworkPolicy` per app (`fromEntities: ingress`): the namespace is default-deny and a Kubernetes
   NetworkPolicy cannot name the Gateway proxy. The LAN address adds `world`/`host`/`remote-node` on port 8096 only.

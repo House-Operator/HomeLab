@@ -449,7 +449,7 @@ def test_jellyfin_only_reads_the_library_and_keeps_transcodes_off_the_hdd_volume
     assert volumes["transcodes"].get("emptyDir") and "persistentVolumeClaim" not in volumes["transcodes"]
     mounts = {m["name"]: m["mountPath"] for m in spec["containers"][0]["volumeMounts"]}
     assert mounts["transcodes"] == "/cache/transcodes" and mounts["config"] == "/config" and mounts["cache"] == "/cache"
-    assert {v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v} == {"media-data", "jellyfin-config", "jellyfin-cache"}
+    assert {v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v} == {"media-data", "jellyfin-config", "jellyfin-cache", "jellyfin-recordings"}
 
 
 def test_jellyfin_gets_one_time_sliced_gpu_through_the_nvidia_runtime() -> None:
@@ -521,3 +521,53 @@ def test_bootstrap_hands_jellyfin_and_seerr_what_the_stack_decided() -> None:
     for name in ("JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"):
         ref = env[name]["valueFrom"]["secretKeyRef"]
         assert (ref["name"], ref["key"], ref["optional"]) == ("jellyfin-admin", name, True)
+
+
+def test_jellyfin_trusts_the_internal_ca_next_to_the_system_roots() -> None:
+    """Channel logos come from the Gateway (internal CA); .NET must verify them, without losing the public roots (TMDB images)."""
+    docs = render()
+    ca = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "internal-ca")
+    assert ca["data"]["internal-ca.crt"].strip() == (CHART.parents[3] / "ci/internal-ca.crt").read_text().strip(), "keep files/internal-ca.crt equal to ci/internal-ca.crt"
+    spec = deployments(docs)["jellyfin"]["spec"]["template"]["spec"]
+    env = {e["name"]: e.get("value") for e in spec["containers"][0]["env"]}
+    assert env["SSL_CERT_DIR"] == "/etc/ssl/certs:/internal-ca"
+    (mount,) = [m for m in spec["containers"][0]["volumeMounts"] if m["name"] == "internal-ca"]
+    assert mount["mountPath"] == "/internal-ca" and mount["readOnly"] is True
+
+
+def test_sonarr_and_radarr_may_call_jellyfin_for_the_library_update_notification() -> None:
+    docs = render()
+    policy = next(d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "jellyfin")
+    allowed = {v for rule in policy["spec"]["ingress"] for peer in rule.get("from", []) for e in peer.get("podSelector", {}).get("matchExpressions", []) for v in e.get("values", [])}
+    assert {"sonarr", "radarr"} <= allowed
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])
+    assert cfg["jellyfin"]["host"] == "jellyfin" and set(cfg["jellyfin"]["libraryUpdate"]) == {"sonarr", "radarr"}
+    assert "onDownload" in cfg["jellyfin"]["libraryUpdate"]["sonarr"] and "onMovieDelete" in cfg["jellyfin"]["libraryUpdate"]["radarr"]
+
+
+def test_jellyfin_records_onto_its_own_volume_never_the_media_volume() -> None:
+    """The library volume stays whole, once, read-only for the player; recordings get a small volume of their own."""
+    docs = render()
+    spec = deployments(docs)["jellyfin"]["spec"]["template"]["spec"]
+    mounts = {m["mountPath"]: m for m in spec["containers"][0]["volumeMounts"]}
+    assert mounts["/data"]["readOnly"] is True and "subPath" not in mounts["/data"]
+    assert mounts["/recordings"]["name"] == "recordings" and not mounts["/recordings"].get("readOnly")
+    (volume,) = [v for v in spec["volumes"] if v["name"] == "recordings"]
+    pvc = next(d for d in docs if d["kind"] == "PersistentVolumeClaim" and d["metadata"]["name"] == volume["persistentVolumeClaim"]["claimName"])
+    assert pvc["spec"]["storageClassName"] != "hdd-media" and "Prune=false" in pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])
+    assert cfg["jellyfin"]["liveTv"]["recording"]["path"] == "/recordings", "Jellyfin must record where the writable volume is mounted"
+
+
+def test_home_tile_pictures_ship_in_a_configmap_the_bootstrap_job_mounts() -> None:
+    docs = render()
+    tiles = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "jellyfin-tiles")
+    assert sorted(tiles["binaryData"]) == ["livetv.jpg", "movies.jpg", "recordings.jpg", "shows.jpg"]
+    assert sum(len(v) for v in tiles["binaryData"].values()) < 900_000, "a ConfigMap is limited to 1 MiB"
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])["jellyfin"]
+    assert set(cfg["tiles"]) == {"Movies", "Shows", "Live TV", "Recordings"} and set(cfg["tiles"].values()) == set(tiles["binaryData"])
+    job = next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"] == "arr-bootstrap")["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert [m["mountPath"] for m in job["containers"][0]["volumeMounts"] if m["name"] == "tiles"] == [cfg["tilesDir"]]
+    assert any(v["name"] == "tiles" and v["configMap"]["name"] == "jellyfin-tiles" for v in job["volumes"])
+    for name in tiles["binaryData"]:
+        assert (CHART / "files/tiles" / name).read_bytes()[:3] == b"\xff\xd8\xff", f"{name} must be a JPEG"

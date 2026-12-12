@@ -8,6 +8,7 @@ target does not stop the others.
 from __future__ import annotations
 
 import importlib.util
+import base64
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -152,6 +153,8 @@ def servarr_fake(category_field: str, masked: bool = False) -> Fake:
         schema("QBittorrent", ["host", "port", "useSsl", category_field, "initialState", "password"]),
         schema("Other", ["x"]),
     ]
+    fake.lists["/api/v3/notification"] = []
+    fake.schemas["/api/v3/notification"] = [schema("MediaBrowser", ["host", "port", "useSsl", "urlBase", "apiKey", "notify", "updateLibrary"]), schema("Other", ["x"])]
     return fake
 
 
@@ -365,7 +368,7 @@ def serve_script(handler):  # noqa: ANN001, ANN201
         def any(self) -> None:
             parsed = urlparse(self.path)
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            body = json.loads(raw) if raw and "json" in self.headers.get("Content-Type", "") else None
+            body = (json.loads(raw) if "json" in self.headers.get("Content-Type", "") else raw) if raw else None  # raw bytes: an image upload
             status, payload, extra = handler(self.command, parsed.path, {k: v[0] for k, v in parse_qs(parsed.query).items()}, body, self.headers)
             out = json.dumps(payload).encode() if payload is not None else b""
             self.send_response(status)
@@ -389,6 +392,9 @@ class JellyfinFake:
         self.password = ""
         self.folders: list[dict[str, Any]] = []
         self.encoding: dict[str, Any] = {"HardwareAccelerationType": "none", "EnableTonemapping": False, "HardwareDecodingCodecs": ["h264"], "Other": 1}
+        self.keys: list[dict[str, Any]] = []
+        self.livetv: dict[str, Any] = {"PrePaddingSeconds": 0, "PostPaddingSeconds": 0, "EnableRecordingSubfolders": False, "RecordingPath": None}
+        self.images: dict[str, bytes] = {}
         self.tuners: list[dict[str, Any]] = []
         self.guides: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
@@ -424,8 +430,25 @@ class JellyfinFake:
                 self.encoding = body
                 return 204, None, {}
             return 200, self.encoding, {}
+        if path == "/Auth/Keys":
+            if method == "POST":
+                self.keys.append({"AppName": query["app"], "AccessToken": f"key{len(self.keys)}" + "0" * 20})
+                return 204, None, {}
+            return 200, {"Items": self.keys}, {}
         if path == "/System/Configuration/livetv":
-            return 200, {"TunerHosts": self.tuners, "ListingProviders": self.guides, "PrePaddingSeconds": 0}, {}
+            if method == "POST":
+                self.livetv = {k: v for k, v in body.items() if k not in {"TunerHosts", "ListingProviders"}}
+                return 204, None, {}
+            return 200, {**self.livetv, "TunerHosts": self.tuners, "ListingProviders": self.guides}, {}
+        if path == "/UserViews":  # Live TV needs a tuner, Recordings a recording path (as in Jellyfin)
+            names = ["Movies", "Shows"] + (["Live TV"] if self.tuners else []) + (["Recordings"] if self.livetv["RecordingPath"] else [])
+            return 200, {"Items": [{"Name": n, "Id": n.replace(" ", "").lower()} for n in names]}, {}
+        if path.startswith("/Items/") and path.endswith("/Images") and method == "GET":
+            item = path.split("/")[2]
+            return 200, ([{"ImageType": "Primary", "Size": len(self.images[item])}] if item in self.images else []), {}
+        if path.startswith("/Items/") and path.endswith("/Images/Primary") and method == "POST":
+            self.images[path.split("/")[2]] = base64.b64decode(body)  # Jellyfin stores the upload as is
+            return 204, None, {}
         if path in {"/LiveTv/TunerHosts", "/LiveTv/ListingProviders"} and method == "POST":
             items = self.tuners if path.endswith("TunerHosts") else self.guides
             saved = {**body, "Id": body.get("Id") or f"id{len(items)}"}  # same Id = update in place
@@ -498,14 +521,21 @@ class SeerrFake:
 LIBRARIES = [{"name": "Movies", "type": "movies", "path": "/data/media/movies"}, {"name": "Shows", "type": "tvshows", "path": "/data/media/tv"}]
 
 
+TILES_DIR = str(Path(__file__).resolve().parents[3] / "k8s/apps/media/media-stack/files/tiles")
+
+
 def jellyfin_cfg(url: str) -> dict[str, Any]:
     return {
-        "url": url, "serverName": "HomeLab", "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
+        "url": url, "host": "jellyfin", "port": 8096, "serverName": "HomeLab",
+        "libraryUpdate": {"sonarr": ["onDownload", "onRename"], "radarr": ["onDownload", "onMovieDelete"]},
+        "tiles": {"Movies": "movies.jpg", "Shows": "shows.jpg", "Live TV": "livetv.jpg", "Recordings": "recordings.jpg"}, "tilesDir": TILES_DIR,
+         "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
         "liveTv": {
             "tuner": {"name": "Bulsatcom", "url": "http://bulsat:8080/playlist.m3u", "options": {"AllowStreamSharing": True, "IgnoreDts": True, "TunerCount": 0}},
             "guide": {"url": "http://bulsat:8080/epg.xml"},
+            "recording": {"path": "/recordings", "subfolders": True, "prePaddingSeconds": 60, "postPaddingSeconds": 120},
         },
     }  # fmt: skip
 
@@ -567,6 +597,72 @@ def test_jellyfin_live_tv_is_skipped_without_a_token(media_servers, capsys) -> N
     jelly, _, cfg, _ = media_servers
     arr.jellyfin(cfg, ADMIN)
     assert jelly.tuners == [] and jelly.guides == [] and "live tv skipped" in capsys.readouterr().out
+
+
+def test_sonarr_and_radarr_tell_jellyfin_to_rescan_with_one_api_key_and_converge(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    jelly = arr.jellyfin(cfg["jellyfin"], ADMIN)
+    assert arr.jellyfin_notify(cfg, keys, jelly) is not None
+    (key,) = fakes["jellyfin"].keys
+    assert key["AppName"] == "arr-bootstrap"
+    for app, events in (("sonarr", ["onDownload", "onRename"]), ("radarr", ["onDownload", "onMovieDelete"])):
+        (note,) = fakes[app].lists["/api/v3/notification"]
+        values = arr.field_values(note)
+        assert (note["name"], note["implementation"]) == ("Jellyfin", "MediaBrowser")
+        assert (values["host"], values["port"], values["apiKey"], values["updateLibrary"], values["notify"]) == ("jellyfin", 8096, key["AccessToken"], True, False)
+        assert sorted(e for e, v in note.items() if e.startswith("on") and v is True) == sorted(events)
+    before = {n: len(writes(fakes[n])) for n in ("sonarr", "radarr")}
+    key_posts = [c for c in fakes["jellyfin"].calls if c == ("POST", "/Auth/Keys")]
+    arr.jellyfin_notify(cfg, keys, jelly)
+    assert {n: len(writes(fakes[n])) for n in ("sonarr", "radarr")} == before, "a converged run writes nothing"
+    assert [c for c in fakes["jellyfin"].calls if c == ("POST", "/Auth/Keys")] == key_posts and len(fakes["jellyfin"].keys) == 1
+
+
+def test_the_jellyfin_notification_is_repaired_when_someone_turns_library_update_off(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    jelly = arr.jellyfin(cfg["jellyfin"], ADMIN)
+    arr.jellyfin_notify(cfg, keys, jelly)
+    note = fakes["radarr"].lists["/api/v3/notification"][0]
+    note["onDownload"] = False
+    arr.jellyfin_notify(cfg, keys, jelly)
+    assert fakes["radarr"].lists["/api/v3/notification"][0]["onDownload"] is True
+
+
+def test_the_jellyfin_notification_is_skipped_until_jellyfin_is_set_up(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    assert arr.jellyfin_notify(cfg, keys, None) is None
+    assert fakes["sonarr"].lists["/api/v3/notification"] == []
+
+
+def test_live_tv_recording_is_configured_once_and_converges(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN, "tok")
+    assert (jelly.livetv["RecordingPath"], jelly.livetv["EnableRecordingSubfolders"], jelly.livetv["PrePaddingSeconds"], jelly.livetv["PostPaddingSeconds"]) == ("/recordings", True, 60, 120)
+    jelly.calls.clear()
+    client = arr.jellyfin(cfg, ADMIN, "tok")
+    assert client.writes == 0 and [c for c in jelly.calls if c[0] != "GET" and c[1] != "/Users/AuthenticateByName"] == []
+
+
+def test_live_tv_recording_is_set_even_without_an_iptv_token(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN)
+    assert jelly.livetv["RecordingPath"] == "/recordings" and jelly.tuners == []
+
+
+def test_home_tiles_are_uploaded_when_their_view_exists_and_only_when_the_file_changed(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN)  # no token: no tuner, so no Live TV tile yet; the recording path creates Recordings
+    assert set(jelly.images) == {"movies", "shows", "recordings"}
+    arr.jellyfin(cfg, ADMIN, "tok")  # the tuner now exists: the Live TV tile follows
+    assert set(jelly.images) == {"movies", "shows", "recordings", "livetv"}
+    for name, tile in (("movies", "movies.jpg"), ("shows", "shows.jpg"), ("livetv", "livetv.jpg"), ("recordings", "recordings.jpg")):
+        assert jelly.images[name] == (Path(TILES_DIR) / tile).read_bytes()
+    jelly.calls.clear()
+    client = arr.jellyfin(cfg, ADMIN, "tok")
+    assert client.writes == 0 and [c for c in jelly.calls if c[0] == "POST" and "Images" in c[1]] == []
+    jelly.images["shows"] = b"somebody replaced it"
+    arr.jellyfin(cfg, ADMIN, "tok")
+    assert jelly.images["shows"] == (Path(TILES_DIR) / "shows.jpg").read_bytes()
 
 
 def test_jellyfin_is_skipped_without_an_admin_account_and_never_overrides_a_users_choice(media_servers, capsys) -> None:  # noqa: ANN001

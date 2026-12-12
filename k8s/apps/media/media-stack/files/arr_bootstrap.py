@@ -20,6 +20,7 @@ A public indexer that cannot be created (site down/blocked) is only a warning. E
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -46,14 +47,17 @@ class Client:
         self.cookie = ""
         self.last_headers: Any = {}
 
-    def call(self, method: str, path: str, body: Json = None, form: dict[str, str] | list[tuple[str, str]] | None = None, query: str = "") -> Json:
+    def call(self, method: str, path: str, body: Json = None, form: dict[str, str] | list[tuple[str, str]] | None = None, query: str = "", raw: tuple[bytes, str] | None = None) -> Json:
+        """`raw` = (payload, content type) for non-JSON bodies such as an image."""
         url = f"{self.base}{self.prefix}{path}{query}"
         data, headers = None, {}
         if self.api_key:
             headers[self.header] = self.api_key
         if self.cookie:
             headers["Cookie"] = self.cookie
-        if form is not None:
+        if raw is not None:
+            data, headers["Content-Type"] = raw
+        elif form is not None:
             data = urllib.parse.urlencode(form).encode()
             headers["Content-Type"] = "application/x-www-form-urlencoded"
         elif body is not None:
@@ -362,6 +366,36 @@ def live_tv(client: Client, cfg: dict[str, Any], token: str) -> None:
         log(f"jellyfin: live tv guide {'updated' if guide else 'added'}")
 
 
+def live_tv_recording(client: Client, cfg: dict[str, Any]) -> None:
+    """Where recordings go (a writable folder on the media volume) and the padding around a programme."""
+    desired = {"RecordingPath": cfg["path"], "EnableRecordingSubfolders": cfg["subfolders"], "PrePaddingSeconds": cfg["prePaddingSeconds"], "PostPaddingSeconds": cfg["postPaddingSeconds"]}
+    current = client.get("/System/Configuration/livetv")
+    drift = {k: v for k, v in desired.items() if not same(current.get(k), v)}
+    if drift:
+        client.call("POST", "/System/Configuration/livetv", {**current, **drift})
+        log(f"jellyfin: live tv recording set {sorted(drift)}")
+
+
+def home_tiles(client: Client, session: dict[str, Any], tiles: dict[str, str], directory: str) -> None:
+    """Custom pictures for the home-screen tiles (Movies, Shows, Live TV, Recordings): uploaded when missing or when the file changed.
+
+    A tile only exists once its view does (Live TV needs a tuner, Recordings a recording path): until then it is skipped and the next
+    run (10 min) picks it up. Jellyfin stores the upload byte for byte, so its `Size` tells whether ours is already there.
+    """
+    views = {v["Name"]: v["Id"] for v in client.get(f"/UserViews?userId={session['User']['Id']}")["Items"]}
+    for name, filename in tiles.items():
+        if name not in views:
+            continue
+        with open(os.path.join(directory, filename), "rb") as handle:
+            picture = handle.read()
+        have = next((i.get("Size") for i in client.get(f"/Items/{views[name]}/Images") if i["ImageType"] == "Primary"), None)
+        if have == len(picture):
+            continue
+        content_type = "image/png" if picture[:4] == b"\x89PNG" else "image/jpeg"
+        client.call("POST", f"/Items/{views[name]}/Images/Primary", raw=(base64.b64encode(picture), content_type))
+        log(f"jellyfin: tile picture set for {name}")
+
+
 def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") -> Client | None:
     """First-start wizard, libraries, NVENC, language defaults, Live TV. None = skipped (no admin credentials sealed yet)."""
     user, password = creds
@@ -410,7 +444,48 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
         log(f"jellyfin: language defaults set for {person['Name']}")
     if "liveTv" in cfg:
         live_tv(client, cfg["liveTv"], iptv_token)
+        if "recording" in cfg["liveTv"]:
+            live_tv_recording(client, cfg["liveTv"]["recording"])
+    if cfg.get("tiles"):
+        home_tiles(client, session, cfg["tiles"], cfg.get("tilesDir", "/tiles"))
     return client
+
+
+JF_KEY_APP = "arr-bootstrap"
+
+
+def jellyfin_api_key(client: Client) -> str:
+    """The Jellyfin API key Sonarr/Radarr use to tell Jellyfin about changes (created once, found again by its app name)."""
+
+    def find() -> str:
+        return next((k["AccessToken"] for k in client.get("/Auth/Keys")["Items"] if k["AppName"] == JF_KEY_APP), "")
+
+    key = find()
+    if not key:
+        client.call("POST", "/Auth/Keys", query="?" + urllib.parse.urlencode({"app": JF_KEY_APP}))
+        key = find()
+        log(f"jellyfin: API key {JF_KEY_APP} created")
+    return key
+
+
+def jellyfin_notify(cfg: dict[str, Any], keys: dict[str, str], jelly: Client | None) -> Client | None:
+    """Sonarr and Radarr tell Jellyfin to rescan the moment they import, upgrade, rename or delete something.
+
+    Jellyfin's own real-time monitor (inotify) stays on as the fallback, but it misses changes made while Jellyfin was down and
+    batches slowly; this notification is the dependable path. None = skipped (Jellyfin not set up yet).
+    """
+    if jelly is None:
+        return None
+    key = jellyfin_api_key(jelly)
+    last: Client | None = None
+    for app, events in cfg["jellyfin"]["libraryUpdate"].items():
+        client = Client(cfg[app]["url"], keys[app], "/api/v3")
+        fields = {"host": cfg["jellyfin"]["host"], "port": cfg["jellyfin"]["port"], "useSsl": False, "apiKey": key, "updateLibrary": True, "notify": False}
+        result = ensure_object(client, "/notification", "Jellyfin", "MediaBrowser", fields, {event: True for event in events})
+        if result != "ok":
+            log(f"{app}: Jellyfin library update {result}")
+        last = client
+    return last
 
 
 def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str]) -> Client | None:
@@ -472,10 +547,13 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
     admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
     steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys))]
+    results: dict[str, Client] = {}
+    steps.append(("jellyfin-notify", lambda: jellyfin_notify(cfg, keys, results.get("jellyfin"))))
     for name, step in steps:
         try:
             client = step()
             if client is not None:
+                results[name] = client
                 log(f"{name}: converged ({client.writes} write calls)")
         except (ApiError, KeyError) as error:
             failures += 1
