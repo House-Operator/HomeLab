@@ -396,6 +396,23 @@ def home_tiles(client: Client, session: dict[str, Any], tiles: dict[str, str], d
         log(f"jellyfin: tile picture set for {name}")
 
 
+def branding(client: Client, directory: str) -> None:
+    """The Jellyfin look: custom CSS (Dashboard > General > Branding) with the wordmark inlined as a data URI.
+
+    files/branding/jellyfin.css holds `__LOGO__` where the picture goes (files/branding/logo.png), so the whole theme is one
+    self-contained string and no extra file has to be served. The stored CSS is compared as-is: converged = no write.
+    """
+    with open(os.path.join(directory, "jellyfin.css")) as handle:
+        css = handle.read()
+    with open(os.path.join(directory, "logo.png"), "rb") as handle:
+        logo = "data:image/png;base64," + base64.b64encode(handle.read()).decode()
+    css = css.replace("__LOGO__", logo)
+    current = client.get("/System/Configuration/branding")
+    if current.get("CustomCss") != css:
+        client.call("POST", "/System/Configuration/branding", {**current, "CustomCss": css})
+        log("jellyfin: branding css set")
+
+
 def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") -> Client | None:
     """First-start wizard, libraries, NVENC, language defaults, Live TV. None = skipped (no admin credentials sealed yet)."""
     user, password = creds
@@ -448,6 +465,8 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
             live_tv_recording(client, cfg["liveTv"]["recording"])
     if cfg.get("tiles"):
         home_tiles(client, session, cfg["tiles"], cfg.get("tilesDir", "/tiles"))
+    if cfg.get("branding"):
+        branding(client, cfg.get("brandingDir", "/branding"))
     return client
 
 

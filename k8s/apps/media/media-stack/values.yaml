@@ -262,6 +262,10 @@ bootstrap:
     # Pictures for the four home-screen tiles (name of the Jellyfin view -> file in files/tiles/, 1280x720 JPEG; a ConfigMap, so keep each
     # well under 1 MiB in total). Uploaded when the tile has none or the file changed; a tile whose view does not exist yet is retried.
     tiles: {Movies: movies.jpg, Shows: shows.jpg, Live TV: livetv.jpg, Recordings: recordings.jpg}
+    # The Jellyfin theme: files/branding/jellyfin.css (colours, rounded cards, ...) + files/branding/logo.png (the wordmark, inlined into the
+    # CSS as a data URI) become Jellyfin's Custom CSS (Dashboard > General > Branding). Edit the files, not the UI: the next run (10 min) puts
+    # them back. false = leave the Custom CSS alone.
+    branding: true
     # Sonarr/Radarr tell Jellyfin to rescan right after they import, upgrade, rename or delete (Connect > "Emby / Jellyfin", library update on).
     # Jellyfin's own real-time monitor stays on too (it catches manual changes), but this is the dependable path: it does not depend on
     # inotify and does not miss anything that happened while Jellyfin was restarting. Lists = which Sonarr/Radarr events trigger it.

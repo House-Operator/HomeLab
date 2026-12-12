@@ -573,6 +573,20 @@ def test_home_tile_pictures_ship_in_a_configmap_the_bootstrap_job_mounts() -> No
         assert (CHART / "files/tiles" / name).read_bytes()[:3] == b"\xff\xd8\xff", f"{name} must be a JPEG"
 
 
+def test_jellyfin_theme_ships_in_a_configmap_the_bootstrap_job_mounts() -> None:
+    docs = render()
+    theme = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "jellyfin-branding")
+    assert theme["data"]["jellyfin.css"] == (CHART / "files/branding/jellyfin.css").read_text()
+    assert "binaryData" in theme and (CHART / "files/branding/logo.png").read_bytes()[:4] == b"\x89PNG"
+    assert theme["data"]["jellyfin.css"].count("__LOGO__") == 1, "the placeholder is replaced by the bootstrap job, once, in the variable"
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])["jellyfin"]
+    assert cfg["branding"] is True
+    job = next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"] == "arr-bootstrap")["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    assert [m["mountPath"] for m in job["containers"][0]["volumeMounts"] if m["name"] == "branding"] == [cfg["brandingDir"]]
+    assert any(v["name"] == "branding" and v["configMap"]["name"] == "jellyfin-branding" for v in job["volumes"])
+    assert sum(len(str(v)) for v in (*theme["data"].values(), *theme["binaryData"].values())) < 262_144, "must fit the last-applied annotation without SSA"
+
+
 def test_the_tiles_configmap_is_applied_server_side_because_its_pictures_exceed_the_last_applied_annotation_limit() -> None:
     tiles = next(d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "jellyfin-tiles")
     assert "ServerSideApply=true" in tiles["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]

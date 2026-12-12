@@ -118,6 +118,10 @@ Seerr (seerr.lan: search, Request) -> Radarr/Sonarr (Configarr profiles) -> Prow
   and a runaway recording can only fill its own volume. Schedule from the guide (Live TV > Guide > record). Keep what you want by moving it into the library.
 - **Home-screen tile pictures**: `files/tiles/{movies,shows,livetv,recordings}.jpg` (1280x720) are uploaded by arr-bootstrap as the picture of the Movies, Shows, Live TV
   and Recordings tiles; replace a file and the next run (10 min) uploads it. Live TV needs a tuner and Recordings a recording folder before their tiles exist (retried).
+- **Branding / theme**: `files/branding/jellyfin.css` (orange accent from the wordmark, dark palette, rounded hover-lifting cards, pill buttons, themed
+  scrollbars) and `files/branding/logo.png` (the wordmark, replaces the Jellyfin logo in the header and on the login page) are applied by arr-bootstrap as
+  Jellyfin's Custom CSS (the logo is inlined into the CSS as a data URI). Edit the files, not the UI (the next run, 10 min, restores them); set
+  `bootstrap.jellyfin.branding: false` to hand the CSS back to the UI. Jellyfin 12 themes through `--jf-*` CSS variables: change the colours in the `:root` block.
 - **Live TV (bulsatcom IPTV)**: arr-bootstrap adds one M3U tuner and one XMLTV guide to Jellyfin, pointing at the gateway's in-cluster Service
   (`bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u` and `/epg.xml`), both with the gateway's access token from the sealed `iptv-token`
   secret (`scripts/media-credentials.py --secret iptv-token`; rotate = run it again, the bootstrap updates both URLs in place). Threadfin is not needed
