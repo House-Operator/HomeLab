@@ -259,6 +259,24 @@ bootstrap:
     # Bulgarian audio when the file has it, otherwise the original track with Bulgarian subtitles ("Smart" shows subtitles when the
     # audio language differs from the preferred one). Jellyfin uses ISO 639-2 codes.
     userDefaults: {AudioLanguagePreference: bul, SubtitleLanguagePreference: bul, SubtitleMode: Smart}
+    # Live TV from the bulsatcom IPTV gateway (k8s/apps/media/bulsatcom), via its in-cluster Service: one M3U tuner + one XMLTV guide.
+    # Both URLs take the gateway's shared access token (`?token=`), read from IPTV_TOKEN in the `iptv-token` secret
+    # (scripts/media-credentials.py --secret iptv-token); without it Live TV is skipped. The playlist's own stream URLs point at the
+    # gateway's `publicBaseUrl` (m3u.ogizhelev.com), which `jellyfin.hostAliases` keeps inside the cluster. Threadfin is not needed.
+    liveTv:
+      tuner:
+        name: Bulsatcom
+        url: http://bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u
+        options:
+          ImportFavoritesOnly: false
+          AllowHWTranscoding: true       # NVENC for the re-encode when a client cannot play the stream as is
+          AllowStreamSharing: true       # a second viewer of the same channel reuses the one upstream stream (Bulsat limits streams per account)
+          EnableStreamLooping: false
+          IgnoreDts: true                # live MPEG-TS from IPTV has unreliable DTS
+          ReadAtNativeFramerate: false
+          TunerCount: 0                  # 0 = unlimited; set to the number of simultaneous streams the Bulsat plan allows
+      guide:
+        url: http://bulsatcom.bulsatcom.svc.cluster.local:8080/epg.xml
   # Seerr: signs in with the Jellyfin admin (first run = setup), enables the libraries, connects Sonarr/Radarr with the Configarr
   # profiles (names come from `configarr` below) and finishes the setup wizard. Users sign in to Seerr with their Jellyfin account.
   seerr: {}
@@ -297,6 +315,12 @@ jellyfin:
   # (pool 10.10.4.60-.90; .60 gateway, .61 mosquitto, .62 frigate-webrtc, .63 home-assistant). Empty = no extra address.
   lan:
     loadBalancerIP: 10.10.4.64
+  # The bulsatcom playlist names its streams `https://m3u.ogizhelev.com/...` (the gateway's public base URL). From inside the cluster
+  # that name would leave through Cloudflare and come back; pin it to the shared Gateway's LB address (pool .60) so it stays local.
+  # ffmpeg does not verify TLS, so the Gateway's internal-CA certificate is fine for the streams. Empty list = off.
+  hostAliases:
+    - ip: 10.10.4.60
+      hostnames: [m3u.ogizhelev.com]
   resources:
     requests: {cpu: 250m, memory: 1Gi}
     limits: {memory: 4Gi}

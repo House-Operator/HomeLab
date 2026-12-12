@@ -112,6 +112,12 @@ Seerr (seerr.lan: search, Request) -> Radarr/Sonarr (Configarr profiles) -> Prow
 - **Users**: create them in Jellyfin (Dashboard -> Users); they sign in to Seerr with the same account (Seerr imports them on first sign-in).
   Users who have no audio/subtitle preference get Bulgarian audio + Bulgarian subtitles when the audio is in another language (once; their own
   choice is never overwritten).
+- **Live TV (bulsatcom IPTV)**: arr-bootstrap adds one M3U tuner and one XMLTV guide to Jellyfin, pointing at the gateway's in-cluster Service
+  (`bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u` and `/epg.xml`), both with the gateway's access token from the sealed `iptv-token`
+  secret (`scripts/media-credentials.py --secret iptv-token`; rotate = run it again, the bootstrap updates both URLs in place). Threadfin is not needed
+  for Jellyfin. The playlist's stream URLs name the gateway's public host (`m3u.ogizhelev.com`); `jellyfin.hostAliases` pins that name to the shared
+  Gateway so streams stay inside the cluster (ffmpeg does not verify TLS; channel logos from that host may not load). Set `tuner.options.TunerCount`
+  to the number of simultaneous streams your Bulsat plan allows. Live TV only works while the gateway itself can log in to Bulsat (check its logs first).
 - **Gateway access** needs a `CiliumNetworkPolicy` per app (`fromEntities: ingress`): the namespace is default-deny and a Kubernetes
   NetworkPolicy cannot name the Gateway proxy. The LAN address adds `world`/`host`/`remote-node` on port 8096 only.
 - Jellyfin transcodes with **NVENC**: the GPU is shared by time-slicing with Frigate and Ollama (4 replicas), so a heavy transcode and Frigate

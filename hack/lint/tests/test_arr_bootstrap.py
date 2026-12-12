@@ -389,6 +389,8 @@ class JellyfinFake:
         self.password = ""
         self.folders: list[dict[str, Any]] = []
         self.encoding: dict[str, Any] = {"HardwareAccelerationType": "none", "EnableTonemapping": False, "HardwareDecodingCodecs": ["h264"], "Other": 1}
+        self.tuners: list[dict[str, Any]] = []
+        self.guides: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
@@ -422,6 +424,13 @@ class JellyfinFake:
                 self.encoding = body
                 return 204, None, {}
             return 200, self.encoding, {}
+        if path == "/System/Configuration/livetv":
+            return 200, {"TunerHosts": self.tuners, "ListingProviders": self.guides, "PrePaddingSeconds": 0}, {}
+        if path in {"/LiveTv/TunerHosts", "/LiveTv/ListingProviders"} and method == "POST":
+            items = self.tuners if path.endswith("TunerHosts") else self.guides
+            saved = {**body, "Id": body.get("Id") or f"id{len(items)}"}  # same Id = update in place
+            items[:] = [i for i in items if i["Id"] != saved["Id"]] + [saved]
+            return 200, saved, {}
         if path == "/Users" and method == "GET":
             return 200, [self.user], {}
         if path == "/Users/Configuration" and method == "POST":
@@ -494,6 +503,10 @@ def jellyfin_cfg(url: str) -> dict[str, Any]:
         "url": url, "serverName": "HomeLab", "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
+        "liveTv": {
+            "tuner": {"name": "Bulsatcom", "url": "http://bulsat:8080/playlist.m3u", "options": {"AllowStreamSharing": True, "IgnoreDts": True, "TunerCount": 0}},
+            "guide": {"url": "http://bulsat:8080/epg.xml"},
+        },
     }  # fmt: skip
 
 
@@ -525,6 +538,35 @@ def test_jellyfin_wizard_libraries_nvenc_and_language_defaults_then_nothing_to_d
     jelly.calls.clear()
     client = arr.jellyfin(cfg, ADMIN)
     assert client.writes == 0 and [c for c in jelly.calls if c[0] != "GET" and c[1] != "/Users/AuthenticateByName"] == []
+
+
+def test_jellyfin_live_tv_adds_the_tuner_and_guide_with_the_token_then_nothing_to_do(media_servers, capsys) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN, "tok123")
+    (tuner,), (guide,) = jelly.tuners, jelly.guides
+    assert (tuner["Type"], tuner["FriendlyName"], tuner["Url"]) == ("m3u", "Bulsatcom", "http://bulsat:8080/playlist.m3u?token=tok123")
+    assert tuner["AllowStreamSharing"] is True and tuner["IgnoreDts"] is True
+    assert (guide["Type"], guide["Path"], guide["EnableAllTuners"]) == ("xmltv", "http://bulsat:8080/epg.xml?token=tok123", True)
+    assert "tok123" not in capsys.readouterr().out, "the token must never be logged"
+    jelly.calls.clear()
+    client = arr.jellyfin(cfg, ADMIN, "tok123")
+    assert client.writes == 0 and [c for c in jelly.calls if c[0] != "GET" and c[1] != "/Users/AuthenticateByName"] == []
+
+
+def test_jellyfin_live_tv_follows_a_rotated_token_in_place_and_keeps_what_the_owner_changed(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN, "old")
+    jelly.guides[0]["ChannelMappings"] = [{"Name": "bTV", "Value": "btv"}]  # edited in the UI
+    arr.jellyfin(cfg, ADMIN, "new")
+    (tuner,), (guide,) = jelly.tuners, jelly.guides  # updated, not duplicated
+    assert tuner["Url"].endswith("?token=new") and guide["Path"].endswith("?token=new")
+    assert guide["ChannelMappings"] == [{"Name": "bTV", "Value": "btv"}]
+
+
+def test_jellyfin_live_tv_is_skipped_without_a_token(media_servers, capsys) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN)
+    assert jelly.tuners == [] and jelly.guides == [] and "live tv skipped" in capsys.readouterr().out
 
 
 def test_jellyfin_is_skipped_without_an_admin_account_and_never_overrides_a_users_choice(media_servers, capsys) -> None:  # noqa: ANN001

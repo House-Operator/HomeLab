@@ -91,6 +91,10 @@ spec:
     spec:
       {{- include "media-stack.podSpec" . | nindent 6 }}
       runtimeClassName: nvidia
+      {{- with $j.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: jellyfin
           image: {{ $j.image.repository }}:{{ $j.image.tag }}
