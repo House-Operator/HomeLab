@@ -189,12 +189,6 @@ def test_blueprint_tools_creates_provider_application_and_outpost_binding() -> N
     assert outpost["identifiers"] == {"managed": "goauthentik.io/outposts/embedded"}
 
 
-def test_tools_route_is_https_only_on_the_single_lan_listener() -> None:
-    (route,) = list(yaml.safe_load_all(access.tools_route(data())))  # plain-HTTP redirect is the gateway's central route
-    assert route["spec"]["hostnames"] == ["code.hass.lan", "mqtt.hass.lan"]
-    assert [ref["sectionName"] for ref in route["spec"]["parentRefs"]] == ["lan-tls"]
-
-
 def test_github_org_line_comes_from_the_org() -> None:
     assert access.github_org_lines(data()) == ['organization = "House-Operator"']
 

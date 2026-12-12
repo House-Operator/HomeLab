@@ -20,7 +20,7 @@ spec:
         - values.yaml
   destination:
     server: https://kubernetes.default.svc
-    namespace: haos
+    namespace: mqtt-explorer
   syncPolicy:
     automated:
       prune: true

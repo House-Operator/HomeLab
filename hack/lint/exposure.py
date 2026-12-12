@@ -13,10 +13,12 @@ listener) or `both`. From it this script writes
     every `*.lan` host of the registry plus the hosts of `systems.tools` in access/access.yaml.
 
 `--check` (CI) fails when a generated file drifted, and enforces the rules that keep exposure uniform:
+  - every `systems.tools` entry of access/access.yaml has exactly one registry entry with `tool: <name>` (same host), so
+    its route is generated like any other, in the tool's own namespace, towards the authentik server (ReferenceGrant);
   - the route's namespace equals the destination namespace of the Argo CD Application whose directory holds it;
   - entries with `managed:` (a chart renders its own route from values, e.g. Argo CD, lpr) must agree with those values;
   - no HTTPRoute exists outside the registry (the central redirect, `unmanaged` paths and files another generator
-    owns - `generated_elsewhere`, e.g. the SSO tool routes of hack/lint/access.py - excepted);
+    owns - `generated_elsewhere` - excepted);
   - nothing but the central redirect (and entries explicitly flagged `plain_http`) attaches to the plain-HTTP `lan` listener;
   - the listeners the routes use exist in the Gateway.
 
@@ -69,13 +71,18 @@ def load(root: Path) -> dict[str, Any]:
     return data
 
 
-def tool_hosts(root: Path) -> list[str]:
-    """Hosts of the SSO-protected tools (access/access.yaml); they sit behind the same LAN certificate."""
+def tools(root: Path) -> dict[str, dict[str, Any]]:
+    """The SSO-protected tools of access/access.yaml (name -> {host, upstream, ...}); they own the login, not the route."""
     path = root / ACCESS
     if not path.is_file():
-        return []
-    tools = ((yaml.safe_load(path.read_text()) or {}).get("systems") or {}).get("tools") or {}
-    return [str(spec["host"]) for spec in tools.values() if isinstance(spec, dict) and spec.get("host")]
+        return {}
+    found = ((yaml.safe_load(path.read_text()) or {}).get("systems") or {}).get("tools") or {}
+    return {str(name): spec for name, spec in found.items() if isinstance(spec, dict)}
+
+
+def tool_hosts(root: Path) -> list[str]:
+    """Hosts of the SSO-protected tools; they sit behind the same LAN certificate."""
+    return [str(spec["host"]) for spec in tools(root).values() if spec.get("host")]
 
 
 def hosts_of(spec: dict[str, Any]) -> list[str]:
@@ -148,9 +155,27 @@ def validate(data: dict[str, Any], root: Path) -> list[str]:
         for index, rule in enumerate(spec.get("rules") or []):
             if not isinstance(rule, dict) or not {"path_exact", "service", "port"} <= set(rule):
                 errors.append(f"{where}.rules[{index}]: needs path_exact, service, port")
+    known = tools(root)
+    claimed: dict[str, str] = {}
+    for name, spec in entries.items():
+        tool = spec.get("tool") if isinstance(spec, dict) else None
+        if not tool:
+            continue
+        where = f"entries.{name}.tool"
+        if tool not in known:
+            errors.append(f"{where}: '{tool}' is not under systems.tools in {ACCESS}")
+            continue
+        if tool in claimed:
+            errors.append(f"{where}: tool '{tool}' is also the tool of entry {claimed[tool]}")
+        claimed[tool] = name
+        if spec.get("scope") != "lan" or spec.get("lan") != known[tool].get("host"):
+            errors.append(f"{where}: must be scope 'lan' with lan = {known[tool].get('host')} (the host in {ACCESS})")
+    for tool in known:
+        if tool not in claimed:
+            errors.append(f"{ACCESS}: tool '{tool}' has no entry with `tool: {tool}` in {SOURCE} (it would have no route)")
     for host in tool_hosts(root):
-        if host in seen:
-            errors.append(f"access.yaml tool host {host} is also in exposure.yaml ({seen[host]})")
+        if seen.get(host) not in claimed.values():
+            errors.append(f"{ACCESS}: tool host {host} is claimed by exposure entry '{seen.get(host)}', which is not its tool entry")
     return errors
 
 

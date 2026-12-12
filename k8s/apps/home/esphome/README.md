@@ -1,4 +1,4 @@
-# ESPHome Device Builder (namespace `haos`)
+# ESPHome Device Builder (namespace `esphome`)
 
 LAN-only dashboard at `https://esphome.hass.lan/`, behind authentik SSO (`k8s/apps/auth/authentik`, admins only; the dashboard has
 no login of its own, and the NetworkPolicy lets only the authentik server pods reach it). The 11 devices keep their API keys; Home Assistant connects to them

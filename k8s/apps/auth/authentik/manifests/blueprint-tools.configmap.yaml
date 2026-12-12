@@ -43,7 +43,7 @@ data:
         attrs:
           mode: proxy
           external_host: https://esphome.hass.lan
-          internal_host: http://esphome.haos.svc.cluster.local:6052
+          internal_host: http://esphome.esphome.svc.cluster.local:6052
           authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
           invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
           property_mappings:
@@ -66,7 +66,7 @@ data:
         attrs:
           mode: proxy
           external_host: https://mqtt.hass.lan
-          internal_host: http://mqtt-explorer.haos.svc.cluster.local:4000
+          internal_host: http://mqtt-explorer.mqtt-explorer.svc.cluster.local:4000
           authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
           invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
           property_mappings:

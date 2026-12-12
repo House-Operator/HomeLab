@@ -1,4 +1,4 @@
-# ESPHome Device Builder (namespace `haos`). Image pin = repo Renovate "Format 1": the `# renovate:`
+# ESPHome Device Builder (namespace `esphome`). Image pin = repo Renovate "Format 1": the `# renovate:`
 # comment directly above `tag:`, tag "<tag>@sha256:<digest>".
 replicas: 1
 
