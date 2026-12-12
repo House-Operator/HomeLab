@@ -1,0 +1,30 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: media-stack
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+    - name: media-stack-hardlinks
+      rules:
+        # last run of the CronJob is newer than its last success => the last run failed (the job stays visible for a day)
+        - alert: MediaImportCopiedFiles
+          expr: |
+            max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="{{ .Release.Namespace }}", cronjob="hardlink-audit"})
+              - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="hardlink-audit"}) > 120
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Sonarr/Radarr copied files instead of hardlinking"
+            description: "hardlink-audit found files of the same size unlinked in torrents/ and media/. See the job log and docs/media-architecture.md section 4."
+        - alert: MediaHardlinkSelfTestFailing
+          expr: |
+            max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="{{ .Release.Namespace }}", cronjob="media-selftest"})
+              - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="media-selftest"}) > 120
+          for: 2h
+          labels:
+            severity: critical
+          annotations:
+            summary: "The media volume cannot hardlink between torrents/ and media/"
+            description: "media-selftest fails: /data is not a single mount, the folders are on different devices, or link(2) is denied. Imports would be copies."

@@ -1,0 +1,9 @@
+# Default PodSecurity (baseline) is enforced on purpose: nothing in this stack needs more (no VPN sidecar, no NET_ADMIN).
+# `warn: restricted` shows in `kubectl apply`/Argo output what would fail the stricter profile.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Release.Namespace }}
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

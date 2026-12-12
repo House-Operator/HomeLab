@@ -1,0 +1,21 @@
+# Media library + downloads (k8s/apps/media/media-stack, docs/media-architecture.md).
+# Own Proxmox storage `hdd-media` = ZFS dataset hdd/k8s/prod-media on the HDD raidz1 pool, volblocksize 16k (the downloads are
+# small random writes; 64k blocks of `hdd` would amplify them) and its own quota. Created by the owner on `hp`:
+#   zfs create -p hdd/k8s/prod-media && zfs set quota=560G hdd/k8s/prod-media
+#   pvesm add zfspool hdd-media --pool hdd/k8s/prod-media --content images,rootdir --sparse 1 --blocksize 16k --nodes hp
+# xfs: large files, no hardlink limit worth mentioning (ext4: 65000), grows online. noatime: reads never write metadata.
+# Not the default; workloads opt in with storageClassName: hdd-media.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hdd-media
+provisioner: csi.proxmox.sinextra.dev
+parameters:
+  storage: hdd-media
+  cache: none
+  csi.storage.k8s.io/fstype: xfs
+mountOptions:
+  - noatime
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer

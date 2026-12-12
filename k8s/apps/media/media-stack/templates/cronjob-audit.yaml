@@ -1,0 +1,65 @@
+# Finds imports that were COPIED instead of hardlinked. A seeding torrent that was hardlinked into media/ has link count 2
+# on both names. A copy leaves two independent files of the same size with link count 1: one in torrents/, one in media/.
+# Reports only (never deletes); the job FAILS when it finds any, which fires the MediaImportCopiedFiles alert.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: hardlink-audit
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.audit.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app: hardlink-audit
+        spec:
+          restartPolicy: Never
+          {{- include "media-stack.podSpec" . | nindent 10 }}
+          containers:
+            - name: audit
+              image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+              securityContext:
+                {{- include "media-stack.containerSecurity" . | nindent 16 }}
+              command:
+                - sh
+                - -c
+                - |
+                  set -eu
+                  cd {{ .Values.media.mountPath }}
+                  min="+{{ mul .Values.audit.minSizeMiB 1024 }}k"
+                  sizes() { find "$1" -type f -links 1 -size "$min" -exec stat -c '%s' {} + 2>/dev/null | sort -u; }
+                  sizes torrents > /tmp/torrent-sizes
+                  sizes media > /tmp/media-sizes
+                  comm -12 /tmp/torrent-sizes /tmp/media-sizes > /tmp/suspect-sizes
+                  n=$(wc -l < /tmp/suspect-sizes)
+                  echo "files >= {{ .Values.audit.minSizeMiB }} MiB with link count 1: torrents=$(wc -l < /tmp/torrent-sizes) distinct sizes, media=$(wc -l < /tmp/media-sizes) distinct sizes; copied suspects=$n"
+                  [ "$n" -eq 0 ] && exit 0
+                  while read -r s; do
+                    echo "same size $s bytes, both unlinked:"
+                    find media -type f -links 1 -size "${s}c" | head -5 | sed 's/^/  /'
+                    find torrents -type f -links 1 -size "${s}c" | head -5 | sed 's/^/  /'
+                  done < /tmp/suspect-sizes | head -60
+                  echo "These imports look COPIED, not hardlinked: check 'Use Hardlinks instead of Copy', identical /data paths, uid/gid and umask (docs/media-architecture.md section 4)." >&2
+                  exit 1
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                {{- include "media-stack.volumeMount" . | nindent 16 }}
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            {{- include "media-stack.volume" . | nindent 12 }}
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi
