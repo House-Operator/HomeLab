@@ -107,6 +107,13 @@ spec:
                       key: {{ $name }}
                       optional: true
                 {{- end }}
+                # The bulsatcom gateway's access token (scripts/media-credentials.py --secret iptv-token): Jellyfin's Live TV tuner + guide.
+                - name: IPTV_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: iptv-token
+                      key: IPTV_TOKEN
+                      optional: true
               resources:
                 requests:
                   cpu: 10m

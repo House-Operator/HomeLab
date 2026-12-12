@@ -11,6 +11,11 @@
       JELLYFIN_ADMIN_USERNAME JELLYFIN_ADMIN_PASSWORD   the Jellyfin administrator YOU choose: arr-bootstrap completes
       Jellyfin's first-start wizard with it, Seerr signs in with it (that sign-in is Seerr's setup) and you log in with it
 
+  scripts/media-credentials.py --secret iptv-token
+  k8s/apps/media/media-stack/templates/iptv-token.sealedsecret.yaml              media-stack/iptv-token
+      IPTV_TOKEN                                  the shared access token of the bulsatcom gateway (its playlist/EPG `?token=`):
+                                                  arr-bootstrap adds it to Jellyfin's Live TV tuner and guide URLs
+
 Every account is optional: leave the username empty to skip it (arr-bootstrap then skips that indexer/provider/app and
 logs it). The chart references the Secrets with `optional: true`, so the stack also runs without the files.
 A Secret is replaced as a whole: to add an account to media-credentials later, run this again and enter ALL its accounts.
@@ -36,7 +41,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UNIT = ROOT / "k8s/apps/media/media-stack/templates"
 NAMESPACE = "media-stack"
-# Secret name -> (output file, [(label shown at the prompt, username key, password key)])
+# Secret name -> (output file, [(label shown at the prompt, username key, password key)]); password key None = a single token value
 SECRETS = {
     "media-credentials": (
         UNIT / "media-credentials.sealedsecret.yaml",
@@ -47,6 +52,7 @@ SECRETS = {
     ),
     "jellyfin-admin": (UNIT / "jellyfin-admin.sealedsecret.yaml", (("Jellyfin admin", "JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"),)),
 }
+SECRETS["iptv-token"] = (UNIT / "iptv-token.sealedsecret.yaml", (("Bulsatcom gateway token", "IPTV_TOKEN", None),))
 # kept for the tests: every key any of the Secrets can hold
 ACCOUNTS = tuple(account for _, accounts in SECRETS.values() for account in accounts)
 
@@ -103,6 +109,9 @@ def build(
         username, password = accounts.get(label, ("", ""))
         if not username:
             continue
+        if password_key is None:  # a bare token: the first field carries it
+            values[user_key] = username
+            continue
         if not password:
             sys.exit(f"ERROR: {label}: a username needs a password")
         values[user_key], values[password_key] = username, password
@@ -118,7 +127,10 @@ def main(argv: list[str] | None = None) -> int:
     if subprocess.run(["which", "kubeseal"], capture_output=True, check=False).returncode:  # noqa: S603,S607
         sys.exit("ERROR: 'kubeseal' not found in PATH")
     accounts: dict[str, tuple[str, str]] = {}
-    for label, *_ in SECRETS[args.secret][1]:
+    for label, _, password_key in SECRETS[args.secret][1]:
+        if password_key is None:
+            accounts[label] = (getpass.getpass(f"{label} (empty = skip): ").strip(), "")
+            continue
         username = input(f"{label} username (empty = skip): ").strip()
         accounts[label] = (username, getpass.getpass(f"{label} password: ") if username else "")
     for path, text in build(accounts, secret=args.secret).items():

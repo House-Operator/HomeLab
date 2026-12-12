@@ -338,8 +338,32 @@ def same(have: Any, want: Any) -> bool:
     return sorted(have) == sorted(want) if isinstance(want, list) and isinstance(have, list) else have == want
 
 
-def jellyfin(cfg: dict[str, Any], creds: tuple[str, str]) -> Client | None:
-    """First-start wizard, libraries, NVENC and language defaults. None = skipped (no admin credentials sealed yet)."""
+def live_tv(client: Client, cfg: dict[str, Any], token: str) -> None:
+    """IPTV: one M3U tuner and one XMLTV guide, both with the gateway's access token. Skipped (logged) without a token.
+
+    The tuner is matched by its name and the guide by its URL without the query string, so a rotated token updates them in
+    place (same Id) instead of piling up duplicates. Everything else the owner changes in the UI (channel mappings, categories) stays.
+    """
+    if not token:
+        log("jellyfin: live tv skipped: no IPTV token (seal it with scripts/media-credentials.py --secret iptv-token)")
+        return
+    query = "?" + urllib.parse.urlencode({"token": token})
+    tuner_want = {**cfg["tuner"]["options"], "Type": "m3u", "FriendlyName": cfg["tuner"]["name"], "Url": cfg["tuner"]["url"] + query}
+    configured = client.get("/System/Configuration/livetv")
+    tuner = next((t for t in configured["TunerHosts"] if t.get("FriendlyName") == tuner_want["FriendlyName"]), None)
+    if tuner is None or any(not same(tuner.get(k), v) for k, v in tuner_want.items()):
+        client.call("POST", "/LiveTv/TunerHosts", {**(tuner or {}), **tuner_want})
+        log(f"jellyfin: live tv tuner {tuner_want['FriendlyName']} {'updated' if tuner else 'added'}")
+    guide_url = cfg["guide"]["url"]
+    guide_want = {"Type": "xmltv", "Path": guide_url + query, "EnableAllTuners": True}
+    guide = next((g for g in configured["ListingProviders"] if g.get("Type") == "xmltv" and str(g.get("Path", "")).split("?")[0] == guide_url), None)
+    if guide is None or any(not same(guide.get(k), v) for k, v in guide_want.items()):
+        client.call("POST", "/LiveTv/ListingProviders", {**(guide or {}), **guide_want})
+        log(f"jellyfin: live tv guide {'updated' if guide else 'added'}")
+
+
+def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") -> Client | None:
+    """First-start wizard, libraries, NVENC, language defaults, Live TV. None = skipped (no admin credentials sealed yet)."""
     user, password = creds
     if not (user and password):
         log("jellyfin: skipped: no admin account (seal it with scripts/media-credentials.py --secret jellyfin-admin, or finish the wizard in the browser)")
@@ -384,6 +408,8 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str]) -> Client | None:
             continue  # the user chose something: never overwrite it
         client.call("POST", "/Users/Configuration", {**conf, **defaults}, query=f"?userId={person['Id']}")
         log(f"jellyfin: language defaults set for {person['Name']}")
+    if "liveTv" in cfg:
+        live_tv(client, cfg["liveTv"], iptv_token)
     return client
 
 
@@ -445,7 +471,7 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     steps += [(n, lambda n=n: servarr(n, cfg[n], keys[n])) for n in ("sonarr", "radarr")]
     steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
     admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
-    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin)), ("seerr", lambda: seerr(cfg["seerr"], admin, keys))]
+    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys))]
     for name, step in steps:
         try:
             client = step()

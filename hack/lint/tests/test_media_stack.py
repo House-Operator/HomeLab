@@ -418,6 +418,19 @@ def test_bootstrap_takes_the_owners_accounts_from_an_optional_secret() -> None:
         ref = env[name]["valueFrom"]["secretKeyRef"]
         assert (ref["name"], ref["key"], ref["optional"]) == ("media-credentials", name, True), f"{name}: the stack must also run without the secret"
     assert env["BAZARR_API_KEY"]["valueFrom"]["secretKeyRef"]["name"] == "arr-api-keys"
+    ref = env["IPTV_TOKEN"]["valueFrom"]["secretKeyRef"]
+    assert (ref["name"], ref["key"], ref["optional"]) == ("iptv-token", "IPTV_TOKEN", True)
+
+
+def test_jellyfin_live_tv_uses_the_in_cluster_gateway_and_keeps_the_public_stream_host_local() -> None:
+    docs = render()
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])
+    live = cfg["jellyfin"]["liveTv"]
+    assert live["tuner"]["url"] == "http://bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u"
+    assert live["guide"]["url"] == "http://bulsatcom.bulsatcom.svc.cluster.local:8080/epg.xml"
+    assert "token" not in json.dumps(live).lower(), "the access token comes from the sealed secret, never from values"
+    spec = deployments(docs)["jellyfin"]["spec"]["template"]["spec"]
+    assert spec["hostAliases"] == [{"ip": "10.10.4.60", "hostnames": ["m3u.ogizhelev.com"]}]
 
 
 # --- Jellyfin (player, NVENC) and Seerr (requests) ------------------------------------------------------------------------------

@@ -131,7 +131,7 @@ def test_credential_keys_match_what_the_chart_reads() -> None:
     """Every key the script can seal is one the chart references (bootstrap env) and vice versa - a typo would silently skip an indexer."""
     chart_text = (CHART / "templates/bootstrap.yaml").read_text() + (CHART / "values.yaml").read_text()
     for _, user_key, password_key in credentials.ACCOUNTS:
-        assert user_key in chart_text and password_key in chart_text
+        assert user_key in chart_text and (password_key is None or password_key in chart_text)
 
 
 def test_the_jellyfin_admin_has_its_own_secret_so_the_other_accounts_need_not_be_retyped(tmp_path: Path) -> None:
