@@ -39,7 +39,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: hack/ci # only the gate script; nothing is built from it
+          # only the gate script and the public internal CA (vault-action needs the CA file; nothing is built from either)
+          sparse-checkout: |
+            hack/ci
+            ci
           persist-credentials: false
 
       - name: Require a verified-signed commit before Vault
