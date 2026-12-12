@@ -112,7 +112,7 @@ arr:
     db: sonarr
     media: true
     configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -127,7 +127,7 @@ arr:
     db: radarr
     media: true
     configSize: 2Gi
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -237,6 +237,31 @@ bootstrap:
     # priority 10 (lower = preferred): the releases here usually carry Bulgarian audio/subs. Seed rules of the tracker are NOT
     # enforced by this stack: qBittorrent pauses at ratio 1.0 (bootstrap.qbittorrent.preferences) - raise it if the tracker demands more.
     - {definition: p2pbg, flaresolverr: false, priority: 10, credentials: {username: P2PBG_USERNAME, password: P2PBG_PASSWORD}}
+  # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the
+  # `jellyfin-admin` secret (scripts/media-credentials.py --secret jellyfin-admin); without it Jellyfin is set up by hand in
+  # the browser and this step (and Seerr's) is skipped. Existing users that have no audio/subtitle preference yet get ours
+  # (applied once: a later choice of the user is never overwritten).
+  jellyfin:
+    serverName: HomeLab
+    metadata: {language: en, country: BG}
+    libraries:
+      - {name: Movies, type: movies, path: /data/media/movies}
+      - {name: Shows, type: tvshows, path: /data/media/tv}
+    # Turing (RTX 4000): NVENC/NVDEC for h264/hevc/vp9/vc1/mpeg2, no AV1 decode. HEVC output stays off (browsers/TVs can't take it).
+    encoding:
+      HardwareAccelerationType: nvenc
+      EnableHardwareEncoding: true
+      EnableTonemapping: true
+      AllowHevcEncoding: false
+      EnableDecodingColorDepth10Hevc: true
+      EnableDecodingColorDepth10Vp9: true
+      HardwareDecodingCodecs: [h264, hevc, mpeg2video, vc1, vp9]
+    # Bulgarian audio when the file has it, otherwise the original track with Bulgarian subtitles ("Smart" shows subtitles when the
+    # audio language differs from the preferred one). Jellyfin uses ISO 639-2 codes.
+    userDefaults: {AudioLanguagePreference: bul, SubtitleLanguagePreference: bul, SubtitleMode: Smart}
+  # Seerr: signs in with the Jellyfin admin (first run = setup), enables the libraries, connects Sonarr/Radarr with the Configarr
+  # profiles (names come from `configarr` below) and finishes the setup wizard. Users sign in to Seerr with their Jellyfin account.
+  seerr: {}
 
 # Bazarr: subtitles for EVERY series/movie, automatically, in English and Bulgarian (language profile below, set as the default
 # for new series and movies). Reads Sonarr/Radarr, writes `<video>.<lang>.srt` next to the file on the same /data volume
@@ -252,6 +277,42 @@ bazarr:
   allowFrom: [arr-bootstrap]
   resources:
     requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+# Jellyfin: the player. Official image (runs as any uid; no s6-overlay, so no root init), NVENC through the `nvidia` runtime class
+# and one time-sliced GPU replica (like Frigate). SQLite only: config + metadata and the image cache are `nvme` volumes; the transcode
+# directory is an emptyDir (node disk), never the HDD volume. /data is mounted READ-ONLY: it plays, it never writes the library
+# (no local metadata/NFO files; subtitles come from Bazarr). Keeps its own accounts (LAN only); Seerr and arr-bootstrap call its API.
+jellyfin:
+  image:
+    repository: docker.io/jellyfin/jellyfin
+    # renovate: depName=docker.io/jellyfin/jellyfin
+    tag: "12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
+  port: 8096
+  configSize: 5Gi
+  cacheSize: 20Gi
+  transcodeSize: 20Gi
+  allowFrom: [seerr, arr-bootstrap]
+  # Plain HTTP for TVs/phones that do not trust the internal CA (https://jellyfin.lan works for browsers). One Cilium LB-IPAM address
+  # (pool 10.10.4.60-.90; .60 gateway, .61 mosquitto, .62 frigate-webrtc, .63 home-assistant). Empty = no extra address.
+  lan:
+    loadBalancerIP: 10.10.4.64
+  resources:
+    requests: {cpu: 250m, memory: 1Gi}
+    limits: {memory: 4Gi}
+
+# Seerr: the request UI (movies and series -> Radarr/Sonarr with the Configarr profiles). Postgres (`arr-db`, role seerr), config on
+# its own small volume (settings.json). Users sign in with their Jellyfin account (no OIDC upstream yet). LAN only.
+seerr:
+  image:
+    repository: ghcr.io/seerr-team/seerr
+    # renovate: depName=ghcr.io/seerr-team/seerr
+    tag: "v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2"
+  port: 5055
+  configSize: 1Gi
+  allowFrom: [arr-bootstrap]
+  resources:
+    requests: {cpu: 50m, memory: 384Mi}
     limits: {memory: 1Gi}
 
 # Configarr (TRaSH Guides): quality profiles, custom formats, quality definitions and naming in Sonarr/Radarr, from Git. Runs

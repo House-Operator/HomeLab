@@ -193,12 +193,15 @@ def qb_fake() -> Fake:
 def world():
     fakes = {"qb": qb_fake(), "sonarr": servarr_fake("tvCategory"), "radarr": servarr_fake("movieCategory"), "prowlarr": prowlarr_fake(), "bazarr": bazarr_fake()}
     servers = {name: serve(fake) for name, fake in fakes.items()}
+    fakes["jellyfin"], fakes["seerr"] = JellyfinFake(), SeerrFake({"radarr": ["Any", "HD Bluray + WEB"], "sonarr": ["WEB-1080p"]})
+    servers.update({name: serve_script(fakes[name]) for name in ("jellyfin", "seerr")})
     url = {name: f"http://127.0.0.1:{s.server_address[1]}" for name, s in servers.items()}
     cfg = {
         "qbittorrent": {"url": url["qb"], "preferences": {"save_path": "/data/torrents", "auto_tmm_enabled": True}, "categories": {"tv": "/data/torrents/tv", "movies": "/data/torrents/movies"}},
         "sonarr": {"url": url["sonarr"], "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
         "radarr": {"url": url["radarr"], "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
+        "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
     keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
@@ -347,3 +350,254 @@ def test_an_unreachable_public_indexer_is_a_warning_not_a_failed_job(world, caps
     out = capsys.readouterr().out
     assert "WARN prowlarr: indexer eztv not created" in out and "WARN prowlarr: indexer yts not created" in out
     assert fakes["prowlarr"].lists["/api/v1/indexer"] == []
+
+
+# --- Jellyfin and Seerr: stateful in-process fakes (wizard, sessions, libraries, settings) ----------------------------------
+
+
+def serve_script(handler):  # noqa: ANN001, ANN201
+    """Tiny server: handler(method, path, query, body, headers) -> (status, payload, response headers)."""
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            return
+
+        def any(self) -> None:
+            parsed = urlparse(self.path)
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = json.loads(raw) if raw and "json" in self.headers.get("Content-Type", "") else None
+            status, payload, extra = handler(self.command, parsed.path, {k: v[0] for k, v in parse_qs(parsed.query).items()}, body, self.headers)
+            out = json.dumps(payload).encode() if payload is not None else b""
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(out)))
+            for key, value in extra.items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(out)
+
+        do_GET = do_POST = do_PUT = any  # noqa: N815
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+class JellyfinFake:
+    def __init__(self) -> None:
+        self.completed = False
+        self.user: dict[str, Any] | None = None
+        self.password = ""
+        self.folders: list[dict[str, Any]] = []
+        self.encoding: dict[str, Any] = {"HardwareAccelerationType": "none", "EnableTonemapping": False, "HardwareDecodingCodecs": ["h264"], "Other": 1}
+        self.calls: list[tuple[str, str]] = []
+
+    def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
+        self.calls.append((method, path))
+        if path == "/System/Info/Public":
+            return 200, {"StartupWizardCompleted": self.completed}, {}
+        if path == "/Startup/Configuration" and method == "POST":
+            return 204, None, {}
+        if path == "/Startup/User":
+            if method == "POST":
+                self.user, self.password = {"Id": "u1", "Name": body["Name"], "Configuration": {"PlayDefaultAudioTrack": True, "SubtitleMode": "Default"}}, body["Password"]
+            return 200, {"Name": "MyJellyfinUser"}, {}
+        if path == "/Startup/RemoteAccess":
+            return 204, None, {}
+        if path == "/Startup/Complete":
+            self.completed = True
+            return 204, None, {}
+        if path == "/Users/AuthenticateByName":
+            if self.user and body["Username"] == self.user["Name"] and body["Pw"] == self.password:
+                return 200, {"AccessToken": "tok", "User": self.user}, {}
+            return 401, {"error": "bad credentials"}, {}
+        if 'Token="tok"' not in (headers.get("Authorization") or ""):
+            return 401, {"error": "not signed in"}, {}
+        if path == "/Library/VirtualFolders":
+            if method == "POST":
+                self.folders.append({"Name": query["name"], "CollectionType": query["collectionType"], "Locations": [p["Path"] for p in body["LibraryOptions"]["PathInfos"]]})
+                return 204, None, {}
+            return 200, self.folders, {}
+        if path == "/System/Configuration/encoding":
+            if method == "POST":
+                self.encoding = body
+                return 204, None, {}
+            return 200, self.encoding, {}
+        if path == "/Users" and method == "GET":
+            return 200, [self.user], {}
+        if path == "/Users/Configuration" and method == "POST":
+            assert self.user and query["userId"] == self.user["Id"]
+            self.user["Configuration"] = body
+            return 204, None, {}
+        return 404, {"error": f"no route {method} {path}"}, {}
+
+
+class SeerrFake:
+    def __init__(self, profiles: dict[str, list[str]]) -> None:
+        self.profiles = profiles  # app -> quality profile names that exist in Sonarr/Radarr
+        self.server_type = 4  # NOT_CONFIGURED
+        self.initialized = False
+        self.libraries: list[dict[str, Any]] = []
+        self.arr: dict[str, list[dict[str, Any]]] = {"radarr": [], "sonarr": []}
+        self.logins: list[dict[str, Any]] = []
+        self.calls: list[tuple[str, str]] = []
+
+    def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
+        self.calls.append((method, path))
+        path = path.removeprefix("/api/v1")
+        if path == "/status":
+            return 200, {"version": "x"}, {}
+        if path == "/settings/public":
+            return 200, {"initialized": self.initialized, "mediaServerType": self.server_type}, {}
+        if path == "/auth/jellyfin":
+            self.logins.append(body)
+            if self.server_type != 4 and "hostname" in body:
+                return 500, {"error": "Jellyfin hostname already configured"}, {}
+            if body["password"] != "pw":
+                return 401, {"error": "bad credentials"}, {}
+            self.server_type = 2
+            return 200, {"id": 1}, {"Set-Cookie": "connect.sid=s%3Aabc; Path=/; HttpOnly"}
+        if "connect.sid=s%3Aabc" not in (headers.get("Cookie") or ""):
+            return 403, {"message": "cookie 'connect.sid' required"}, {}
+        if path == "/settings/jellyfin/library" and method == "GET":
+            return 200, self.libraries, {}
+        if path == "/settings/jellyfin/library/sync":
+            self.libraries = [{"id": f"id-{n}", "name": n, "enabled": False} for n in ("Movies", "Shows")]
+            return 200, self.libraries, {}
+        if path.startswith("/settings/jellyfin/library/") and method == "PUT":
+            (lib,) = [x for x in self.libraries if x["id"] == path.rsplit("/", 1)[1]]
+            lib["enabled"] = body["enabled"]
+            return 200, lib, {}
+        for app in ("radarr", "sonarr"):
+            if path == f"/settings/{app}/test":
+                return 200, {"profiles": [{"id": i + 10, "name": n} for i, n in enumerate(self.profiles[app])], "rootFolders": []}, {}
+            if path == f"/settings/{app}" and method == "GET":
+                return 200, self.arr[app], {}
+            if path == f"/settings/{app}" and method == "POST":
+                if app == "radarr" and "minimumAvailability" not in body:
+                    return 400, {"message": "must have required property 'minimumAvailability'"}, {}
+                self.arr[app].append({**body, "id": len(self.arr[app])})
+                return 201, body, {}
+            if path.startswith(f"/settings/{app}/") and method == "PUT":
+                self.arr[app][int(path.rsplit("/", 1)[1])] = body
+                return 200, body, {}
+        if path == "/settings/initialize":
+            self.initialized = True
+            return 200, {"initialized": True}, {}
+        return 404, {"error": f"no route {method} {path}"}, {}
+
+
+LIBRARIES = [{"name": "Movies", "type": "movies", "path": "/data/media/movies"}, {"name": "Shows", "type": "tvshows", "path": "/data/media/tv"}]
+
+
+def jellyfin_cfg(url: str) -> dict[str, Any]:
+    return {
+        "url": url, "serverName": "HomeLab", "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
+        "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
+        "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
+    }  # fmt: skip
+
+
+def seerr_cfg(url: str) -> dict[str, Any]:
+    return {
+        "url": url, "jellyfin": {"host": "jellyfin", "port": 8096, "libraries": LIBRARIES},
+        "radarr": {"host": "radarr", "port": 7878, "profile": "HD Bluray + WEB", "rootFolder": "/data/media/movies", "extra": {"minimumAvailability": "released"}},
+        "sonarr": {"host": "sonarr", "port": 8989, "profile": "WEB-1080p", "rootFolder": "/data/media/tv", "extra": {"seriesType": "standard"}},
+    }  # fmt: skip
+
+
+@pytest.fixture
+def media_servers(world):  # noqa: ANN001, ANN201
+    fakes, cfg, _ = world
+    return fakes["jellyfin"], fakes["seerr"], cfg["jellyfin"], cfg["seerr"]
+
+
+ADMIN = ("owner", "pw")
+KEYS = {"radarr": "r" * 32, "sonarr": "s" * 32}  # the keys in the `world` fixture
+
+
+def test_jellyfin_wizard_libraries_nvenc_and_language_defaults_then_nothing_to_do(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    assert arr.jellyfin(cfg, ADMIN) is not None
+    assert jelly.completed and jelly.user["Name"] == "owner"
+    assert {(f["Name"], f["CollectionType"], tuple(f["Locations"])) for f in jelly.folders} == {("Movies", "movies", ("/data/media/movies",)), ("Shows", "tvshows", ("/data/media/tv",))}
+    assert jelly.encoding["HardwareAccelerationType"] == "nvenc" and jelly.encoding["Other"] == 1  # unmanaged settings survive
+    assert jelly.user["Configuration"]["AudioLanguagePreference"] == "bul" and jelly.user["Configuration"]["SubtitleMode"] == "Smart"
+    jelly.calls.clear()
+    client = arr.jellyfin(cfg, ADMIN)
+    assert client.writes == 0 and [c for c in jelly.calls if c[0] != "GET" and c[1] != "/Users/AuthenticateByName"] == []
+
+
+def test_jellyfin_is_skipped_without_an_admin_account_and_never_overrides_a_users_choice(media_servers, capsys) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    assert arr.jellyfin(cfg, ("", "")) is None and jelly.calls == []
+    assert "jellyfin: skipped" in capsys.readouterr().out
+    arr.jellyfin(cfg, ADMIN)
+    jelly.user["Configuration"].update({"AudioLanguagePreference": "eng", "SubtitleMode": "None"})  # the user chose
+    arr.jellyfin(cfg, ADMIN)
+    assert jelly.user["Configuration"]["AudioLanguagePreference"] == "eng" and jelly.user["Configuration"]["SubtitleMode"] == "None"
+
+
+def test_jellyfin_wrong_admin_password_is_an_error_not_a_second_wizard(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN)
+    with pytest.raises(arr.ApiError, match="401"):
+        arr.jellyfin(cfg, ("owner", "wrong"))
+
+
+def test_seerr_setup_is_the_first_sign_in_and_connects_the_arrs_with_the_configarr_profiles(media_servers) -> None:  # noqa: ANN001
+    _, seerr, _, cfg = media_servers
+    client = arr.seerr(cfg, ADMIN, KEYS)
+    assert client is not None and seerr.initialized
+    assert seerr.logins[0]["hostname"] == "jellyfin" and seerr.logins[0]["serverType"] == 2
+    assert all(lib["enabled"] for lib in seerr.libraries) and {lib["name"] for lib in seerr.libraries} == {"Movies", "Shows"}
+    (radarr,) = seerr.arr["radarr"]
+    assert (radarr["activeProfileName"], radarr["activeProfileId"], radarr["activeDirectory"], radarr["isDefault"]) == ("HD Bluray + WEB", 11, "/data/media/movies", True)
+    (sonarr,) = seerr.arr["sonarr"]
+    assert (sonarr["activeProfileName"], sonarr["apiKey"], sonarr["seriesType"]) == ("WEB-1080p", "s" * 32, "standard")
+
+
+def test_seerr_later_runs_sign_in_without_naming_the_server_and_write_nothing(media_servers) -> None:  # noqa: ANN001
+    _, seerr, _, cfg = media_servers
+    arr.seerr(cfg, ADMIN, KEYS)
+    seerr.calls.clear()
+    client = arr.seerr(cfg, ADMIN, KEYS)
+    assert client.writes == 0
+    assert "hostname" not in seerr.logins[-1]  # Seerr answers 500 "already configured" when it is sent again
+    assert [c for c in seerr.calls if c[0] in {"PUT", "POST"} and c[1] != "/api/v1/auth/jellyfin" and not c[1].endswith("/test")] == []
+
+
+def test_seerr_repairs_drift_and_waits_for_a_profile_that_configarr_has_not_created_yet(media_servers, capsys) -> None:  # noqa: ANN001
+    _, seerr, _, cfg = media_servers
+    seerr.profiles["radarr"] = ["Any"]  # Configarr has not run yet
+    assert arr.seerr(cfg, ADMIN, KEYS) is not None
+    out = capsys.readouterr().out
+    assert "WARN seerr: radarr has no quality profile 'HD Bluray + WEB' yet" in out and seerr.arr["radarr"] == [] and len(seerr.arr["sonarr"]) == 1
+    seerr.profiles["radarr"] = ["Any", "HD Bluray + WEB"]
+    arr.seerr(cfg, ADMIN, KEYS)
+    assert len(seerr.arr["radarr"]) == 1
+    seerr.arr["sonarr"][0]["activeDirectory"] = "/elsewhere"  # edited in the UI
+    arr.seerr(cfg, ADMIN, KEYS)
+    assert seerr.arr["sonarr"][0]["activeDirectory"] == "/data/media/tv"
+
+
+def test_run_skips_jellyfin_and_seerr_without_credentials_and_still_succeeds(world, monkeypatch, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    for name in ("JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    assert arr.run(cfg, keys) == 0
+    out = capsys.readouterr().out
+    assert "jellyfin: skipped" in out and "seerr: skipped" in out
+    assert fakes["jellyfin"].calls == [] and fakes["seerr"].calls == []
+
+
+def test_run_with_the_admin_account_sets_up_jellyfin_then_seerr_and_converges(world, monkeypatch) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
+    assert arr.run(cfg, keys) == 0
+    assert fakes["jellyfin"].completed and fakes["seerr"].initialized and len(fakes["seerr"].arr["radarr"]) == 1
+    for name in ("jellyfin", "seerr"):
+        fakes[name].calls.clear()
+    assert arr.run(cfg, keys) == 0
+    changes = [c for n in ("jellyfin", "seerr") for c in fakes[n].calls if c[0] != "GET" and "AuthenticateByName" not in c[1] and "/auth/jellyfin" not in c[1] and not c[1].endswith("/test")]
+    assert changes == []

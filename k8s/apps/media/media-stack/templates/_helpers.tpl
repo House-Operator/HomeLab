@@ -35,6 +35,12 @@ capabilities:
 - name: data
   mountPath: {{ .Values.media.mountPath }}
 {{- end }}
+{{/* Same mount for consumers that only read the library (Jellyfin). */}}
+{{- define "media-stack.volumeMountReadOnly" -}}
+- name: data
+  mountPath: {{ .Values.media.mountPath }}
+  readOnly: true
+{{- end }}
 
 {{/*
 s6-overlay (linuxserver images) refuses to run as uid 1000 when /run belongs to root. A root initContainer with ONLY

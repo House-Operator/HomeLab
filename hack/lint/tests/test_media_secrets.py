@@ -132,3 +132,12 @@ def test_credential_keys_match_what_the_chart_reads() -> None:
     chart_text = (CHART / "templates/bootstrap.yaml").read_text() + (CHART / "values.yaml").read_text()
     for _, user_key, password_key in credentials.ACCOUNTS:
         assert user_key in chart_text and password_key in chart_text
+
+
+def test_the_jellyfin_admin_has_its_own_secret_so_the_other_accounts_need_not_be_retyped(tmp_path: Path) -> None:
+    sealer = FakeSealer()
+    out = credentials.build({"Jellyfin admin": ("owner", "pw")}, secret="jellyfin-admin", seal=sealer)
+    assert [p.name for p in out] == ["jellyfin-admin.sealedsecret.yaml"]
+    assert sealer.docs["jellyfin-admin"]["stringData"] == {"JELLYFIN_ADMIN_USERNAME": "owner", "JELLYFIN_ADMIN_PASSWORD": "pw"}
+    with pytest.raises(SystemExit):  # an account of another Secret is not accepted here
+        credentials.build({"p2pbg.com": ("alice", "x")}, secret="jellyfin-admin", seal=FakeSealer())

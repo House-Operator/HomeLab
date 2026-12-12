@@ -29,6 +29,13 @@
       "applications" (list (dict "name" "Sonarr" "url" $url.sonarr) (dict "name" "Radarr" "url" $url.radarr))
       "indexers" $b.indexers) }}
 {{- $_ := set $cfg "bazarr" (merge (dict "url" (printf "http://bazarr:%v" .Values.bazarr.port)) $b.bazarr) }}
+{{- $_ := set $cfg "jellyfin" (merge (dict "url" (printf "http://jellyfin:%v" .Values.jellyfin.port)) $b.jellyfin) }}
+{{- /* Seerr talks to Jellyfin (libraries come from `bootstrap.jellyfin`) and to Sonarr/Radarr with the Configarr profiles */ -}}
+{{- $_ := set $cfg "seerr" (dict
+      "url" (printf "http://seerr:%v" .Values.seerr.port)
+      "jellyfin" (dict "host" "jellyfin" "port" .Values.jellyfin.port "libraries" $b.jellyfin.libraries)
+      "radarr" (dict "host" "radarr" "port" .Values.arr.radarr.port "profile" .Values.configarr.radarr.profile "rootFolder" (printf "%s/media/movies" .Values.media.mountPath) "extra" (dict "minimumAvailability" "released"))
+      "sonarr" (dict "host" "sonarr" "port" .Values.arr.sonarr.port "profile" .Values.configarr.sonarr.profile "rootFolder" (printf "%s/media/tv" .Values.media.mountPath) "extra" (dict "seriesType" "standard" "animeSeriesType" "anime" "enableSeasonFolders" true))) }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -88,6 +95,15 @@ spec:
                   valueFrom:
                     secretKeyRef:
                       name: media-credentials
+                      key: {{ $name }}
+                      optional: true
+                {{- end }}
+                # The Jellyfin admin the owner picked (scripts/media-credentials.py --secret jellyfin-admin): sets Jellyfin up and signs Seerr in.
+                {{- range $name := list "JELLYFIN_ADMIN_USERNAME" "JELLYFIN_ADMIN_PASSWORD" }}
+                - name: {{ $name }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: jellyfin-admin
                       key: {{ $name }}
                       optional: true
                 {{- end }}

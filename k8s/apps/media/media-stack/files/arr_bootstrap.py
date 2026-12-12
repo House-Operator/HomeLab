@@ -9,6 +9,9 @@ Declarative: it reads /config/bootstrap.json (rendered from `bootstrap` in value
                credentials are present in the environment (p2pbg)
   Bazarr       Sonarr/Radarr connection, subtitle languages + the default language profile (so EVERY new series/movie gets
                subtitles in English and Bulgarian), subtitle providers
+  Jellyfin     (needs the admin account in the `jellyfin-admin` secret) first-start wizard, Movies/Shows libraries, NVENC, the
+               audio/subtitle language defaults of users that have none
+  Seerr        sign-in with that Jellyfin admin (= Seerr's setup), enabled libraries, Radarr/Sonarr with the Configarr profiles
 
 An object is only written when it differs, so a converged run changes nothing. Secrets are never printed; the apps mask them
 when they are read back, so a masked field is not compared (set ARR_BOOTSTRAP_FORCE=1 to rewrite after rotating an API key).
@@ -40,12 +43,16 @@ class Client:
     def __init__(self, base: str, api_key: str = "", prefix: str = "", header: str = "X-Api-Key") -> None:
         self.base, self.api_key, self.prefix, self.header = base.rstrip("/"), api_key, prefix, header
         self.writes = 0
+        self.cookie = ""
+        self.last_headers: Any = {}
 
     def call(self, method: str, path: str, body: Json = None, form: dict[str, str] | list[tuple[str, str]] | None = None, query: str = "") -> Json:
         url = f"{self.base}{self.prefix}{path}{query}"
         data, headers = None, {}
         if self.api_key:
             headers[self.header] = self.api_key
+        if self.cookie:
+            headers["Cookie"] = self.cookie
         if form is not None:
             data = urllib.parse.urlencode(form).encode()
             headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -58,6 +65,7 @@ class Client:
         try:
             with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
                 raw = response.read()
+                self.last_headers = response.headers
         except urllib.error.HTTPError as error:
             raise ApiError(f"{method} {path}: HTTP {error.code} {error.read()[:300].decode(errors='replace')}") from error
         except (urllib.error.URLError, TimeoutError) as error:
@@ -71,6 +79,15 @@ class Client:
 
     def get(self, path: str) -> Json:
         return self.call("GET", path)
+
+    def login(self, path: str, body: Json) -> Json:
+        """Sign in (POST) and keep the session cookie. Not a configuration change, so it is not counted as a write."""
+        result = self.call("POST", path, body)
+        self.writes -= 1
+        pairs = [c.split(";", 1)[0] for c in self.last_headers.get_all("Set-Cookie") or []]
+        if pairs:
+            self.cookie = "; ".join(pairs)
+        return result
 
 
 def wait_ready(client: Client, path: str, seconds: int = 120) -> None:
@@ -313,15 +330,127 @@ def bazarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     return client
 
 
+NOT_CONFIGURED, JELLYFIN = 4, 2  # Seerr media server types
+JF_AUTH = 'MediaBrowser Client="arr-bootstrap", Device="k8s", DeviceId="arr-bootstrap", Version="1"'
+
+
+def same(have: Any, want: Any) -> bool:
+    return sorted(have) == sorted(want) if isinstance(want, list) and isinstance(have, list) else have == want
+
+
+def jellyfin(cfg: dict[str, Any], creds: tuple[str, str]) -> Client | None:
+    """First-start wizard, libraries, NVENC and language defaults. None = skipped (no admin credentials sealed yet)."""
+    user, password = creds
+    if not (user and password):
+        log("jellyfin: skipped: no admin account (seal it with scripts/media-credentials.py --secret jellyfin-admin, or finish the wizard in the browser)")
+        return None
+    client = Client(cfg["url"], JF_AUTH, "", header="Authorization")
+    wait_ready(client, "/System/Info/Public")
+    meta = {"UICulture": "en-US", "MetadataCountryCode": cfg["metadata"]["country"], "PreferredMetadataLanguage": cfg["metadata"]["language"]}
+    if not client.get("/System/Info/Public").get("StartupWizardCompleted"):
+        client.call("POST", "/Startup/Configuration", {"ServerName": cfg["serverName"], **meta})
+        client.get("/Startup/User")  # the wizard creates its first user lazily on this read
+        client.call("POST", "/Startup/User", {"Name": user, "Password": password})
+        client.call("POST", "/Startup/RemoteAccess", {"EnableRemoteAccess": True, "EnableAutomaticPortMapping": False})
+        client.call("POST", "/Startup/Complete")
+        log("jellyfin: setup wizard completed")
+    session = client.login("/Users/AuthenticateByName", {"Username": user, "Pw": password})
+    client.api_key = f'{JF_AUTH}, Token="{session["AccessToken"]}"'
+    folders = {f["Name"]: f for f in client.get("/Library/VirtualFolders")}
+    for lib in cfg["libraries"]:
+        if lib["name"] in folders:
+            if lib["path"] not in folders[lib["name"]].get("Locations", []):
+                log(f"WARN jellyfin: library {lib['name']} does not point at {lib['path']} (left alone: change it in Jellyfin)")
+            continue
+        options = {
+            "PathInfos": [{"Path": lib["path"]}],
+            "EnableRealtimeMonitor": True,
+            "SaveLocalMetadata": False,  # /data is mounted read-only
+            "PreferredMetadataLanguage": cfg["metadata"]["language"],
+            "MetadataCountryCode": cfg["metadata"]["country"],
+        }
+        query = "?" + urllib.parse.urlencode({"name": lib["name"], "collectionType": lib["type"], "refreshLibrary": "true"})
+        client.call("POST", "/Library/VirtualFolders", {"LibraryOptions": options}, query=query)
+        log(f"jellyfin: library {lib['name']} created")
+    encoding = client.get("/System/Configuration/encoding")
+    drift = {k: v for k, v in cfg["encoding"].items() if not same(encoding.get(k), v)}
+    if drift:
+        client.call("POST", "/System/Configuration/encoding", {**encoding, **drift})
+        log(f"jellyfin: encoding updated {sorted(drift)}")
+    defaults = cfg["userDefaults"]
+    for person in client.get("/Users"):
+        conf = person["Configuration"]
+        if conf.get("AudioLanguagePreference") or conf.get("SubtitleLanguagePreference") or conf.get("SubtitleMode", "Default") != "Default":
+            continue  # the user chose something: never overwrite it
+        client.call("POST", "/Users/Configuration", {**conf, **defaults}, query=f"?userId={person['Id']}")
+        log(f"jellyfin: language defaults set for {person['Name']}")
+    return client
+
+
+def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str]) -> Client | None:
+    """Sign in with the Jellyfin admin (the very first sign-in IS the setup), libraries, Sonarr/Radarr, finish the wizard."""
+    user, password = creds
+    if not (user and password):
+        log("seerr: skipped: no Jellyfin admin account (seal it with scripts/media-credentials.py --secret jellyfin-admin)")
+        return None
+    client = Client(cfg["url"], "", "/api/v1")
+    wait_ready(client, "/status")
+    public = client.get("/settings/public")
+    initialized = public["initialized"]
+    login = {"username": user, "password": password}
+    if public["mediaServerType"] == NOT_CONFIGURED:  # only the very first sign-in may name the server (Seerr refuses it afterwards)
+        jf = cfg["jellyfin"]
+        email = f"{user}@homelab.invalid"  # Seerr wants one for the first user; nothing is ever sent to it
+        login.update({"hostname": jf["host"], "port": jf["port"], "useSsl": False, "urlBase": "", "email": email, "serverType": JELLYFIN})
+    client.login("/auth/jellyfin", login)
+    jf = cfg["jellyfin"]
+    wanted = [lib["name"] for lib in jf["libraries"]]
+    libraries = client.get("/settings/jellyfin/library")
+    if sorted(lib["name"] for lib in libraries) != sorted(wanted):
+        libraries = client.call("POST", "/settings/jellyfin/library/sync")
+        log("seerr: Jellyfin libraries synced")
+    for lib in libraries:
+        if lib["name"] in wanted and not lib["enabled"]:
+            client.call("PUT", f"/settings/jellyfin/library/{lib['id']}", {"enabled": True})
+            log(f"seerr: library {lib['name']} enabled")
+    for app in ("radarr", "sonarr"):
+        conn = {"hostname": cfg[app]["host"], "port": cfg[app]["port"], "apiKey": arr_keys[app], "useSsl": False, "baseUrl": ""}
+        probe = client.call("POST", f"/settings/{app}/test", conn)  # a read: lists profiles and root folders
+        client.writes -= 1
+        profile = next((p for p in probe["profiles"] if p["name"] == cfg[app]["profile"]), None)
+        if profile is None:
+            log(f"WARN seerr: {app} has no quality profile {cfg[app]['profile']!r} yet (run Configarr: kubectl -n media-stack create job --from=cronjob/configarr x); {app} not connected")
+            continue
+        desired = {
+            "name": app.capitalize(), **conn, "activeProfileId": profile["id"], "activeProfileName": profile["name"],
+            "activeDirectory": cfg[app]["rootFolder"], "is4k": False, "isDefault": True, "tags": [], "syncEnabled": True, "preventSearch": False,
+            **cfg[app].get("extra", {}),
+        }  # fmt: skip
+        existing = next((e for e in client.get(f"/settings/{app}") if not e.get("is4k")), None)
+        if existing is None:
+            client.call("POST", f"/settings/{app}", desired)
+            log(f"seerr: {app} connected")
+        elif any(not same(existing.get(k), v) for k, v in desired.items()):
+            client.call("PUT", f"/settings/{app}/{existing['id']}", {**existing, **desired})
+            log(f"seerr: {app} updated")
+    if not initialized:
+        client.call("POST", "/settings/initialize")
+        log("seerr: setup wizard completed")
+    return client
+
+
 def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     failures = 0
     steps = [("qbittorrent", lambda: qbittorrent(cfg["qbittorrent"]))]
     steps += [(n, lambda n=n: servarr(n, cfg[n], keys[n])) for n in ("sonarr", "radarr")]
     steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
+    admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
+    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin)), ("seerr", lambda: seerr(cfg["seerr"], admin, keys))]
     for name, step in steps:
         try:
             client = step()
-            log(f"{name}: converged ({client.writes} write calls)")
+            if client is not None:
+                log(f"{name}: converged ({client.writes} write calls)")
         except (ApiError, KeyError) as error:
             failures += 1
             print(f"ERROR {name}: {error}", file=sys.stderr, flush=True)
