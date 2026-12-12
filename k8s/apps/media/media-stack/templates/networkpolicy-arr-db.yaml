@@ -1,0 +1,49 @@
+# The default-deny in this namespace also covers the database: allow only what CloudNativePG and its clients need.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: arr-db
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ .Values.db.name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # replication and the instance manager between the instances (and the initdb/join jobs) of this cluster
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ .Values.db.name }}
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 8000
+          protocol: TCP
+    # the operator: status endpoint and role/database reconciliation
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 8000
+          protocol: TCP
+    # Prometheus (PodMonitor in monitoring-config scrapes the instance manager's metrics port)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 9187
+          protocol: TCP
+    # the applications that use the database
+    - from:
+        - podSelector:
+            matchLabels:
+              {{ .Values.db.clientLabel }}: "true"
+      ports:
+        - port: 5432
+          protocol: TCP
