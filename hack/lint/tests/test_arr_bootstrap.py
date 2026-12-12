@@ -59,14 +59,14 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
                 return {k: v[0] for k, v in parse_qs(raw.decode()).items()}
             return json.loads(raw) if raw else None
 
-        def handle_any(self) -> None:
+        def route(self) -> tuple[int, Any]:
             path = urlparse(self.path).path
             fake.calls.append((self.command, path))
             if any(path.endswith(f) for f in fake.fail) or (self.command == "POST" and path in fake.fail_post):
-                return self.reply(500, {"error": "boom"})
+                return 500, {"error": "boom"}
             if path in fake.single:
                 if self.command == "GET":
-                    return self.reply(200, fake.single[path])
+                    return 200, fake.single[path]
             for base, items in fake.lists.items():
                 if path == base and self.command == "GET":
                     out = json.loads(json.dumps(items))
@@ -75,31 +75,34 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
                             for f in item.get("fields", []):
                                 if f["name"] in {"apiKey", "password"} and f.get("value"):
                                     f["value"] = arr.MASK
-                    return self.reply(200, out)
+                    return 200, out
                 if path == base and self.command == "POST":
                     item = self.body()
                     item.setdefault("id", len(items) + 1)
                     items.append(item)
-                    return self.reply(201, item)
+                    return 201, item
                 if path.startswith(base + "/") and self.command == "PUT":
                     item = self.body()
                     items[:] = [item if i["id"] == item["id"] else i for i in items]
-                    return self.reply(200, item)
+                    return 200, item
             for base, items in fake.schemas.items():
                 if path == base + "/schema":
-                    return self.reply(200, json.loads(json.dumps(items)))
+                    return 200, json.loads(json.dumps(items))
             parent = path.rsplit("/", 1)[0]
             if self.command == "PUT" and parent in fake.single:  # PUT /config/<name>/<id>
                 fake.single[parent] = self.body()
-                return self.reply(200, fake.single[parent])
+                return 200, fake.single[parent]
             if path in {"/api/v2/torrents/createCategory", "/api/v2/torrents/editCategory", "/api/v2/app/setPreferences"}:
                 form = self.body()
                 if path.endswith("setPreferences"):
                     fake.single["/api/v2/app/preferences"].update(json.loads(form["json"]))
                 else:
                     fake.single["/api/v2/torrents/categories"][form["category"]] = {"savePath": form["savePath"]}
-                return self.reply(200, None)
-            self.reply(404, {"error": f"no route {self.command} {path}"})
+                return 200, None
+            return 404, {"error": f"no route {self.command} {path}"}
+
+        def handle_any(self) -> None:
+            self.reply(*self.route())
 
         do_GET = do_POST = do_PUT = handle_any  # noqa: N815
 
