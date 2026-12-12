@@ -19,8 +19,10 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `bootstrap.yaml`, `files/arr_bootstrap.py` | **arr-bootstrap** CronJob (every 10 min, idempotent): qBittorrent preferences/categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications + FlareSolverr proxy + indexers (public ones, plus p2pbg when its credentials exist), Bazarr languages/profile/providers/arr connections |
 | `bazarr.yaml` | **Bazarr** (subtitles): config PVC, seed `config.yaml` with the API key, Deployment on the whole `/data` (writes `<video>.<lang>.srt` next to the file), NetworkPolicy |
 | `configarr.yaml` | **Configarr** CronJob (every 6 h): TRaSH quality profiles + custom formats + Jellyfin-friendly naming in Sonarr/Radarr, plus our Bulgarian / dual-audio formats |
-| `media-credentials.sealedsecret.yaml` | optional: YOUR p2pbg / OpenSubtitles accounts (`scripts/media-credentials.py`) |
-| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr.lan`, `sonarr.lan`, `radarr.lan`, `qbittorrent.lan`, `bazarr.lan` behind the authentik login |
+| `jellyfin.yaml` | **Jellyfin** (player): NVENC on the GPU node, config + image cache on `nvme`, transcodes on an emptyDir, the library mounted **read-only** at `/data`, optional plain-HTTP LAN address |
+| `seerr.yaml` | **Seerr** (requests): Postgres role `seerr` in `arr-db`, settings on its own volume, users sign in with their Jellyfin account |
+| `jellyfin-admin.sealedsecret.yaml`, `media-credentials.sealedsecret.yaml` | optional: YOUR p2pbg / OpenSubtitles accounts (`scripts/media-credentials.py`) |
+| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
 
 ## How the arr pods run
 
@@ -94,3 +96,23 @@ credentials exist. Seal them, never type them anywhere else: `scripts/media-cred
 `indexer p2pbg created`. Changed credentials are re-applied by the same job. Priority 10 (preferred over public indexers). qBittorrent pauses seeding at
 ratio 1.0 (`bootstrap.qbittorrent.preferences`): raise it if the tracker requires more. Magnet links work only on the VIP tier; the `.torrent`
 files are fetched through Prowlarr either way.
+
+## Watching and requesting (Jellyfin + Seerr)
+
+```
+Seerr (seerr.lan: search, Request) -> Radarr/Sonarr (Configarr profiles) -> Prowlarr -> qBittorrent -> hardlink into /data/media
+   -> Bazarr (en+bg subtitles) -> Jellyfin (jellyfin.lan, or http://<lan.loadBalancerIP>:8096 for TVs/phones that do not trust the internal CA)
+```
+
+- **One-time owner step**: `scripts/media-credentials.py --secret jellyfin-admin` (you choose the Jellyfin administrator name and a strong
+  password), commit, push. Within 10 minutes arr-bootstrap completes Jellyfin's first-start wizard with it (libraries `Movies` = `/data/media/movies`,
+  `Shows` = `/data/media/tv`, NVENC on, real-time monitor, no local metadata files), signs Seerr in with it (that first sign-in IS Seerr's setup),
+  enables the libraries, connects Radarr/Sonarr with the Configarr profiles and finishes Seerr's wizard. Without the secret nothing breaks: set both up by
+  hand in the browser. Run Configarr first (profiles must exist) or the log says `radarr has no quality profile ...` and retries every run.
+- **Users**: create them in Jellyfin (Dashboard -> Users); they sign in to Seerr with the same account (Seerr imports them on first sign-in).
+  Users who have no audio/subtitle preference get Bulgarian audio + Bulgarian subtitles when the audio is in another language (once; their own
+  choice is never overwritten).
+- **Gateway access** needs a `CiliumNetworkPolicy` per app (`fromEntities: ingress`): the namespace is default-deny and a Kubernetes
+  NetworkPolicy cannot name the Gateway proxy. The LAN address adds `world`/`host`/`remote-node` on port 8096 only.
+- Jellyfin transcodes with **NVENC**: the GPU is shared by time-slicing with Frigate and Ollama (4 replicas), so a heavy transcode and Frigate
+  detection compete for the same chip. Direct play (no transcode) costs nothing.

@@ -199,6 +199,27 @@ entries:
     note: |
       qBittorrent behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
 
+  jellyfin:
+    namespace: media-stack
+    service: jellyfin
+    port: 8096
+    scope: lan
+    lan: jellyfin.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-jellyfin.yaml
+    note: |
+      Jellyfin keeps its own accounts (no SSO proxy: TV/phone apps cannot follow a login redirect). LAN only; https://jellyfin.lan
+      uses the internal CA, clients that do not trust it use the plain-HTTP load balancer address (values `jellyfin.lan`).
+
+  seerr:
+    namespace: media-stack
+    service: seerr
+    port: 5055
+    scope: lan
+    lan: seerr.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-seerr.yaml
+    note: |
+      Seerr - LAN only, users sign in with their Jellyfin account (no OIDC upstream yet, so no authentik proxy either).
+
   bazarr:
     namespace: media-stack
     tool: bazarr

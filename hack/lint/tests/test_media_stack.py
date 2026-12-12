@@ -6,6 +6,7 @@ renders that touches the media volume is checked here, so a later app cannot rei
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -165,8 +166,9 @@ def policies(docs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def test_only_the_apps_that_import_files_mount_the_media_volume() -> None:
     docs = render()
     mounting = {n.split("/")[1] for n, _, _ in media_pods(docs) if n.startswith("Deployment/")}
-    expected = {name for name, app in values()["arr"].items() if app["media"]} | {"qbittorrent", "bazarr"}
-    assert mounting == expected == {"sonarr", "radarr", "qbittorrent", "bazarr"}  # Bazarr writes subtitles next to the videos; Prowlarr/FlareSolverr never see the files
+    expected = {name for name, app in values()["arr"].items() if app["media"]} | {"qbittorrent", "bazarr", "jellyfin"}
+    # Bazarr writes subtitles next to the videos, Jellyfin only plays them; Prowlarr, FlareSolverr, Seerr never see the files
+    assert mounting == expected == {"sonarr", "radarr", "qbittorrent", "bazarr", "jellyfin"}
 
 
 def test_arr_apps_never_run_twice_and_never_overlap_during_a_rollout() -> None:
@@ -416,3 +418,93 @@ def test_bootstrap_takes_the_owners_accounts_from_an_optional_secret() -> None:
         ref = env[name]["valueFrom"]["secretKeyRef"]
         assert (ref["name"], ref["key"], ref["optional"]) == ("media-credentials", name, True), f"{name}: the stack must also run without the secret"
     assert env["BAZARR_API_KEY"]["valueFrom"]["secretKeyRef"]["name"] == "arr-api-keys"
+
+
+# --- Jellyfin (player, NVENC) and Seerr (requests) ------------------------------------------------------------------------------
+
+
+def media_mount(name: str) -> dict[str, Any]:
+    spec = deployments(render())[name]["spec"]["template"]["spec"]
+    (mount,) = [m for m in spec["containers"][0]["volumeMounts"] if m["name"] == "data"]
+    return mount
+
+
+def test_jellyfin_only_reads_the_library_and_keeps_transcodes_off_the_hdd_volume() -> None:
+    spec = deployments(render())["jellyfin"]["spec"]["template"]["spec"]
+    assert media_mount("jellyfin")["readOnly"] is True, "the player never writes the library (subtitles come from Bazarr)"
+    volumes = {v["name"]: v for v in spec["volumes"]}
+    assert volumes["transcodes"].get("emptyDir") and "persistentVolumeClaim" not in volumes["transcodes"]
+    mounts = {m["name"]: m["mountPath"] for m in spec["containers"][0]["volumeMounts"]}
+    assert mounts["transcodes"] == "/cache/transcodes" and mounts["config"] == "/config" and mounts["cache"] == "/cache"
+    assert {v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v} == {"media-data", "jellyfin-config", "jellyfin-cache"}
+
+
+def test_jellyfin_gets_one_time_sliced_gpu_through_the_nvidia_runtime() -> None:
+    spec = deployments(render())["jellyfin"]["spec"]["template"]["spec"]
+    assert spec["runtimeClassName"] == "nvidia"
+    resources = spec["containers"][0]["resources"]
+    assert resources["requests"]["nvidia.com/gpu"] == "1" and resources["limits"]["nvidia.com/gpu"] == "1"
+    assert values()["bootstrap"]["jellyfin"]["encoding"]["HardwareAccelerationType"] == "nvenc"
+
+
+def test_the_gateway_and_the_lan_address_reach_jellyfin_and_seerr_only_through_the_cilium_entities() -> None:
+    docs = render()
+    cilium = {d["metadata"]["name"]: d for d in docs if d["kind"] == "CiliumNetworkPolicy"}
+    for name, policy in {"jellyfin-lan": "jellyfin", "seerr-gateway": "seerr"}.items():
+        (rule,) = cilium[name]["spec"]["ingress"]
+        assert "ingress" in rule["fromEntities"], f"{policy}: without it the Gateway cannot reach the pod under default-deny"
+        assert "cluster" not in rule["fromEntities"], f"{policy}: no other pod may enter through this rule"
+        assert [p["port"] for p in rule["toPorts"][0]["ports"]] == [str(values()[policy]["port"])]
+    # Seerr is reachable only from the Gateway: no LAN address, no 'world'
+    assert "world" not in cilium["seerr-gateway"]["spec"]["ingress"][0]["fromEntities"]
+
+
+def test_jellyfin_lan_address_is_inside_the_lb_pool_and_unique() -> None:
+    root = CHART.parents[3]
+    ip = values()["jellyfin"]["lan"]["loadBalancerIP"]
+    pool = yaml.safe_load((root / "k8s/infra/network/cilium/manifests-config/lb-ippool.yaml").read_text())["spec"]["blocks"][0]
+    last = lambda a: int(a.rsplit(".", 1)[1])  # noqa: E731
+    assert ip.rsplit(".", 1)[0] == pool["start"].rsplit(".", 1)[0] and last(pool["start"]) <= last(ip) <= last(pool["stop"])
+    used = [
+        line.split(":", 1)[1].strip().strip('"') for path in (root / "k8s").rglob("*.yaml") for line in path.read_text().splitlines() if "io.cilium/lb-ipam-ips:" in line
+    ]
+    assert ip not in used, f"{ip} is already a LoadBalancer address elsewhere"
+    svc = next(d for d in render() if d["kind"] == "Service" and d["metadata"]["name"] == "jellyfin-lan")
+    assert svc["metadata"]["annotations"]["io.cilium/lb-ipam-ips"] == ip and svc["spec"]["type"] == "LoadBalancer"
+    assert not any(d["metadata"]["name"] == "jellyfin-lan" for d in render("jellyfin.lan.loadBalancerIP=") if d["kind"] == "Service"), "empty = no extra address"
+
+
+def test_seerr_uses_the_arr_db_role_and_never_touches_the_media_volume() -> None:
+    docs = render()
+    dep = deployments(docs)["seerr"]["spec"]["template"]
+    assert dep["metadata"]["labels"][values()["db"]["clientLabel"]] == "true", "without it the arr-db NetworkPolicy drops the connection"
+    env = {e["name"]: e for e in dep["spec"]["containers"][0]["env"]}
+    assert env["DB_TYPE"]["value"] == "postgres" and env["DB_HOST"]["value"] == f"{values()['db']['name']}-rw" and env["DB_NAME"]["value"] == "seerr"
+    for key, secret_key in (("DB_USER", "username"), ("DB_PASS", "password")):
+        ref = env[key]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"]) == ("arr-db-seerr", secret_key)
+    assert "seerr" not in {n.split("/")[1] for n, _, _ in media_pods(docs)}
+
+
+def test_jellyfin_and_seerr_have_lan_routes_and_no_sso_proxy() -> None:
+    root = CHART.parents[3]
+    tools = yaml.safe_load((root / "access/access.yaml").read_text())["systems"]["tools"]
+    registry = yaml.safe_load((root / "access/exposure.yaml").read_text())["entries"]
+    for name, port in (("jellyfin", values()["jellyfin"]["port"]), ("seerr", values()["seerr"]["port"])):
+        assert name not in tools, f"{name}: TV/phone apps cannot follow an SSO redirect; it keeps its own accounts"
+        assert (registry[name]["service"], registry[name]["port"], registry[name]["scope"], registry[name]["lan"]) == (name, port, "lan", f"{name}.lan")
+        route = yaml.safe_load((CHART / f"templates/httproute-{name}.yaml").read_text())
+        assert route["spec"]["hostnames"] == [f"{name}.lan"]
+
+
+def test_bootstrap_hands_jellyfin_and_seerr_what_the_stack_decided() -> None:
+    cm = next(d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")
+    cfg = json.loads(cm["data"]["bootstrap.json"])
+    assert cfg["seerr"]["radarr"]["profile"] == values()["configarr"]["radarr"]["profile"]
+    assert cfg["seerr"]["sonarr"]["profile"] == values()["configarr"]["sonarr"]["profile"]
+    assert {lib["path"] for lib in cfg["jellyfin"]["libraries"]} == {f"{values()['media']['mountPath']}/media/tv", f"{values()['media']['mountPath']}/media/movies"}
+    job = next(d for d in render() if d["kind"] == "CronJob" and d["metadata"]["name"] == "arr-bootstrap")
+    env = {e["name"]: e for e in job["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]}
+    for name in ("JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"):
+        ref = env[name]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"], ref["optional"]) == ("jellyfin-admin", name, True)

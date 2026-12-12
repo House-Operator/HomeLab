@@ -56,11 +56,13 @@ spec:
     - frigate.lan
     - grafana.lan
     - hass.lan
+    - jellyfin.lan
     - lpr.lan
     - mqtt.hass.lan
     - prowlarr.lan
     - qbittorrent.lan
     - radarr.lan
+    - seerr.lan
     - sonarr.lan
     - threadfin.lan
     - vault.lan

@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Seal the accounts YOU own for the media stack (k8s/apps/media/media-stack) into ONE SealedSecret.
 
+  scripts/media-credentials.py                         (default: --secret media-credentials)
   k8s/apps/media/media-stack/templates/media-credentials.sealedsecret.yaml      media-stack/media-credentials
       P2PBG_USERNAME P2PBG_PASSWORD               p2pbg.com (private tracker, added to Prowlarr by arr-bootstrap)
       OPENSUBTITLES_USERNAME OPENSUBTITLES_PASSWORD   opensubtitles.com (optional extra Bazarr provider)
 
-Every account is optional: leave the username empty to skip it (arr-bootstrap then skips that indexer/provider and
-logs it). The chart references the Secret with `optional: true`, so the stack also runs without the file.
-The Secret is replaced as a whole: to add an account later, run this again and enter ALL the accounts you want.
+  scripts/media-credentials.py --secret jellyfin-admin
+  k8s/apps/media/media-stack/templates/jellyfin-admin.sealedsecret.yaml          media-stack/jellyfin-admin
+      JELLYFIN_ADMIN_USERNAME JELLYFIN_ADMIN_PASSWORD   the Jellyfin administrator YOU choose: arr-bootstrap completes
+      Jellyfin's first-start wizard with it, Seerr signs in with it (that sign-in is Seerr's setup) and you log in with it
+
+Every account is optional: leave the username empty to skip it (arr-bootstrap then skips that indexer/provider/app and
+logs it). The chart references the Secrets with `optional: true`, so the stack also runs without the files.
+A Secret is replaced as a whole: to add an account to media-credentials later, run this again and enter ALL its accounts.
 
 Values are typed at a hidden prompt, live in memory and in kubeseal's stdin only (strict scope: the sealed file is bound
 to its name + namespace). Nothing is written in plaintext. This script does NOT commit.
@@ -18,6 +24,7 @@ controller for its PUBLIC certificate).
 
 from __future__ import annotations
 
+import argparse
 import getpass
 import json
 import os
@@ -27,23 +34,30 @@ from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "k8s/apps/media/media-stack/templates/media-credentials.sealedsecret.yaml"
+UNIT = ROOT / "k8s/apps/media/media-stack/templates"
 NAMESPACE = "media-stack"
-NAME = "media-credentials"
-# (label shown at the prompt, username key, password key)
-ACCOUNTS = (
-    ("p2pbg.com", "P2PBG_USERNAME", "P2PBG_PASSWORD"),
-    ("opensubtitles.com", "OPENSUBTITLES_USERNAME", "OPENSUBTITLES_PASSWORD"),
-)
+# Secret name -> (output file, [(label shown at the prompt, username key, password key)])
+SECRETS = {
+    "media-credentials": (
+        UNIT / "media-credentials.sealedsecret.yaml",
+        (
+            ("p2pbg.com", "P2PBG_USERNAME", "P2PBG_PASSWORD"),
+            ("opensubtitles.com", "OPENSUBTITLES_USERNAME", "OPENSUBTITLES_PASSWORD"),
+        ),
+    ),
+    "jellyfin-admin": (UNIT / "jellyfin-admin.sealedsecret.yaml", (("Jellyfin admin", "JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"),)),
+}
+# kept for the tests: every key any of the Secrets can hold
+ACCOUNTS = tuple(account for _, accounts in SECRETS.values() for account in accounts)
 
 Sealer = Callable[[dict[str, object]], str]
 
 
-def secret_doc(values: dict[str, str]) -> dict[str, object]:
+def secret_doc(name: str, values: dict[str, str]) -> dict[str, object]:
     return {
         "apiVersion": "v1",
         "kind": "Secret",
-        "metadata": {"name": NAME, "namespace": NAMESPACE},
+        "metadata": {"name": name, "namespace": NAMESPACE},
         "type": "Opaque",
         "stringData": values,
     }
@@ -79,10 +93,13 @@ def kubeseal(doc: dict[str, object]) -> str:
     return result.stdout.decode()
 
 
-def build(accounts: dict[str, tuple[str, str]], *, seal: Sealer = kubeseal, out: Path = OUT) -> dict[Path, str]:
+def build(
+    accounts: dict[str, tuple[str, str]], *, secret: str = "media-credentials", seal: Sealer = kubeseal, out: Path | None = None
+) -> dict[Path, str]:
     """`accounts`: label -> (username, password); accounts with an empty username are skipped. Returns {file: sealed YAML}."""
+    default_out, known = SECRETS[secret]
     values: dict[str, str] = {}
-    for label, user_key, password_key in ACCOUNTS:
+    for label, user_key, password_key in known:
         username, password = accounts.get(label, ("", ""))
         if not username:
             continue
@@ -91,22 +108,25 @@ def build(accounts: dict[str, tuple[str, str]], *, seal: Sealer = kubeseal, out:
         values[user_key], values[password_key] = username, password
     if not values:
         sys.exit("ERROR: no account given, nothing to seal")
-    return {out: seal(secret_doc(values))}
+    return {out or default_out: seal(secret_doc(secret, values))}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--secret", choices=sorted(SECRETS), default="media-credentials", help="which Secret to seal (default: media-credentials)")
+    args = parser.parse_args(argv)
     if subprocess.run(["which", "kubeseal"], capture_output=True, check=False).returncode:  # noqa: S603,S607
         sys.exit("ERROR: 'kubeseal' not found in PATH")
     accounts: dict[str, tuple[str, str]] = {}
-    for label, *_ in ACCOUNTS:
+    for label, *_ in SECRETS[args.secret][1]:
         username = input(f"{label} username (empty = skip): ").strip()
         accounts[label] = (username, getpass.getpass(f"{label} password: ") if username else "")
-    for path, text in build(accounts).items():
+    for path, text in build(accounts, secret=args.secret).items():
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(text)
         tmp.replace(path)
         print(f"sealed -> {path.relative_to(ROOT)}")
-    print("\nNEXT: commit the file (signed) and push; arr-bootstrap adds the indexer/provider on its next run (<= 10 min).")
+    print("\nNEXT: commit the file (signed) and push; arr-bootstrap picks it up on its next run (<= 10 min).")
     return 0
 
 

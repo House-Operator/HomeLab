@@ -1,0 +1,195 @@
+# Jellyfin: the player. NVENC on the GPU node (runtime class nvidia + one time-sliced GPU replica), config/metadata and image cache on
+# nvme, transcodes on an emptyDir, the library mounted READ-ONLY at the same /data path as everything else.
+{{- $j := .Values.jellyfin }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-config
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.arrConfig.storageClassName }}
+  resources:
+    requests:
+      storage: {{ $j.configSize }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jellyfin-cache
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.arrConfig.storageClassName }}
+  resources:
+    requests:
+      storage: {{ $j.cacheSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyfin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: jellyfin
+spec:
+  selector:
+    app: jellyfin
+  ports:
+    - name: http
+      port: {{ $j.port }}
+      targetPort: http
+{{- if $j.lan.loadBalancerIP }}
+---
+# Plain HTTP on the LAN for clients that cannot trust the internal CA (TVs, phones). Address from the Cilium LB-IPAM pool.
+apiVersion: v1
+kind: Service
+metadata:
+  name: jellyfin-lan
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: jellyfin
+  annotations:
+    io.cilium/lb-ipam-ips: {{ $j.lan.loadBalancerIP | quote }}
+spec:
+  type: LoadBalancer
+  selector:
+    app: jellyfin
+  ports:
+    - name: http
+      port: {{ $j.port }}
+      targetPort: http
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jellyfin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: jellyfin
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: jellyfin
+  template:
+    metadata:
+      labels:
+        app: jellyfin
+        app.kubernetes.io/part-of: media-stack
+    spec:
+      {{- include "media-stack.podSpec" . | nindent 6 }}
+      runtimeClassName: nvidia
+      containers:
+        - name: jellyfin
+          image: {{ $j.image.repository }}:{{ $j.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          env:
+            {{- if $j.lan.loadBalancerIP }}
+            - name: JELLYFIN_PublishedServerUrl # what clients are told when they auto-discover the server on the LAN
+              value: http://{{ $j.lan.loadBalancerIP }}:{{ $j.port }}
+            {{- end }}
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,video,utility
+          ports:
+            - name: http
+              containerPort: {{ $j.port }}
+          # /health answers "Healthy" before the server accepts requests; the startup probe gives a large first-start budget
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 72
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests:
+              {{- toYaml $j.resources.requests | nindent 14 }}
+              nvidia.com/gpu: "1"
+            limits:
+              {{- toYaml $j.resources.limits | nindent 14 }}
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: cache
+              mountPath: /cache
+            - name: transcodes
+              mountPath: /cache/transcodes
+            - name: tmp
+              mountPath: /tmp
+            {{- include "media-stack.volumeMountReadOnly" . | nindent 12 }}
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: jellyfin-config
+        - name: cache
+          persistentVolumeClaim:
+            claimName: jellyfin-cache
+        - name: transcodes
+          emptyDir:
+            sizeLimit: {{ $j.transcodeSize }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+        {{- include "media-stack.volume" . | nindent 8 }}
+---
+# Fail-closed: the Gateway (https://jellyfin.lan), the LAN load balancer address, Seerr and the bootstrap job. Cilium cannot match its
+# Gateway proxy with a Kubernetes NetworkPolicy (it is not a pod), so that part is a CiliumNetworkPolicy on the `ingress` entity.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jellyfin
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: jellyfin
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: {{ toJson $j.allowFrom }}
+      ports:
+        - port: {{ $j.port }}
+          protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: jellyfin-lan
+  namespace: {{ .Release.Namespace }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app: jellyfin
+  ingress:
+    - fromEntities:
+        - ingress{{ if $j.lan.loadBalancerIP }}
+        - world
+        - host
+        - remote-node{{ end }}
+      toPorts:
+        - ports:
+            - port: {{ $j.port | quote }}
+              protocol: TCP
