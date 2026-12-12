@@ -1,0 +1,188 @@
+# Bazarr: subtitles (English + Bulgarian) for every series and movie. Config volume, seed config (API key), Service, Deployment on the
+# whole /data (it writes `<video>.<lang>.srt` next to the video, same volume, same identity), NetworkPolicy.
+{{- $b := .Values.bazarr }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bazarr-seed
+  namespace: {{ .Release.Namespace }}
+data:
+  # First start only: the API key (the rest is set through the API by arr-bootstrap). The init container re-applies the key from
+  # arr-api-keys on EVERY start, so rotating the sealed secret and restarting is enough.
+  config.yaml: |
+    analytics:
+      enabled: false
+    auth:
+      apikey: __BAZARR_API_KEY__
+      type: null
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bazarr-config
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.arrConfig.storageClassName }}
+  resources:
+    requests:
+      storage: {{ $b.configSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bazarr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: bazarr
+spec:
+  selector:
+    app: bazarr
+  ports:
+    - name: http
+      port: {{ $b.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bazarr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: bazarr
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: bazarr
+  template:
+    metadata:
+      labels:
+        app: bazarr
+        app.kubernetes.io/part-of: media-stack
+    spec:
+      {{- include "media-stack.podSpec" . | nindent 6 }}
+      initContainers:
+        {{- include "media-stack.chownRunInit" . | nindent 8 }}
+        - name: seed-config
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -p /config/config
+              f=/config/config/config.yaml
+              if [ ! -f "$f" ]; then
+                sed "s/__BAZARR_API_KEY__/$BAZARR_API_KEY/" /seed/config.yaml > "$f"
+              else
+                # keep the key in Git authoritative (rotation): only the apikey line of the auth section
+                sed -i "/^auth:/,/^[a-z]/ s/^  apikey: .*/  apikey: $BAZARR_API_KEY/" "$f"
+              fi
+          env:
+            - name: BAZARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: arr-api-keys
+                  key: BAZARR_API_KEY
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: seed
+              mountPath: /seed
+      containers:
+        - name: bazarr
+          image: {{ $b.image.repository }}:{{ $b.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          env:
+            - name: UMASK
+              value: {{ .Values.identity.umask | quote }}
+          ports:
+            - name: http
+              containerPort: {{ $b.port }}
+          # /ping needs no key
+          startupProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 5
+            failureThreshold: 72
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /ping, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml $b.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: run
+              mountPath: /run
+            - name: tmp
+              mountPath: /tmp
+            {{- include "media-stack.volumeMount" . | nindent 12 }}
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: bazarr-config
+        - name: seed
+          configMap:
+            name: bazarr-seed
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+        {{- include "media-stack.volume" . | nindent 8 }}
+---
+# Fail-closed: only the authentik proxy (its UI has no login here) and the bootstrap job (API key) may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bazarr
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: bazarr
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.sso.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.sso.podLabels | nindent 14 }}
+      ports:
+        - port: {{ $b.port }}
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: {{ toJson $b.allowFrom }}
+      ports:
+        - port: {{ $b.port }}
+          protocol: TCP

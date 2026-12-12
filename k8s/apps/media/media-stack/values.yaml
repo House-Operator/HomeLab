@@ -112,7 +112,7 @@ arr:
     db: sonarr
     media: true
     configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr, arr-bootstrap]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -127,7 +127,7 @@ arr:
     db: radarr
     media: true
     configSize: 2Gi
-    allowFrom: [prowlarr, arr-bootstrap]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -208,6 +208,21 @@ bootstrap:
       max_active_torrents: 15
       web_ui_host_header_validation_enabled: false # reached as qbittorrent:8080 and through the proxy's host name
       bypass_auth_subnet_whitelist_enabled: true
+  # Bazarr: both languages for every item, providers that need no account. opensubtitles.com is added when
+  # OPENSUBTITLES_USERNAME/PASSWORD are in `media-credentials` (scripts/media-credentials.py).
+  bazarr:
+    languages: [en, bg]
+    profileId: 1
+    profileName: English + Bulgarian
+    providers: [podnapisi, subssabbz, subsunacs, yavkanet, vladoonmooo, embeddedsubtitles]
+    general:
+      minimum_score: 80 # series; Bulgarian providers rarely match release names exactly, the default 90 would skip many
+      minimum_score_movie: 65
+      use_embedded_subs: true
+      adaptive_searching: true
+      auto_update: false # the image is updated through Renovate, not in place
+    sonarr: {host: sonarr, port: 8989}
+    radarr: {host: radarr, port: 7878}
   # Public indexers (no account). `flaresolverr: true` = behind Cloudflare, routed through the FlareSolverr proxy. Created once;
   # tune priority/limits in Prowlarr's UI afterwards, the job does not revert them. Definition names: Prowlarr -> Indexers -> Add.
   indexers:
@@ -217,3 +232,63 @@ bootstrap:
     - {definition: thepiratebay, flaresolverr: false}
     - {definition: nyaasi, flaresolverr: false}
     - {definition: 1337x, flaresolverr: true}
+    # Private Bulgarian tracker (https://www.p2pbg.com, pay-to-download: check your account/credits and its ratio rules). Needs
+    # P2PBG_USERNAME/P2PBG_PASSWORD in the `media-credentials` secret (scripts/media-credentials.py); without them it is skipped.
+    # priority 10 (lower = preferred): the releases here usually carry Bulgarian audio/subs. Seed rules of the tracker are NOT
+    # enforced by this stack: qBittorrent pauses at ratio 1.0 (bootstrap.qbittorrent.preferences) - raise it if the tracker demands more.
+    - {definition: p2pbg, flaresolverr: false, priority: 10, credentials: {username: P2PBG_USERNAME, password: P2PBG_PASSWORD}}
+
+# Bazarr: subtitles for EVERY series/movie, automatically, in English and Bulgarian (language profile below, set as the default
+# for new series and movies). Reads Sonarr/Radarr, writes `<video>.<lang>.srt` next to the file on the same /data volume
+# (Jellyfin picks them up). Settings live in config.yaml + SQLite on its own config volume; arr-bootstrap sets everything
+# else through its API (the API key is seeded from arr-api-keys by the seed-config init container).
+bazarr:
+  image:
+    repository: ghcr.io/linuxserver/bazarr
+    # renovate: depName=ghcr.io/linuxserver/bazarr
+    tag: "1.6.2@sha256:0cefde35456b7091f6431186d125f70b979584f1761b88e06656384a8e53fada"
+  port: 6767
+  configSize: 2Gi
+  allowFrom: [arr-bootstrap]
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+# Configarr (TRaSH Guides): quality profiles, custom formats, quality definitions and naming in Sonarr/Radarr, from Git. Runs
+# on a schedule (and `kubectl -n media-stack create job --from=cronjob/configarr configarr-now`); needs github.com for the
+# TRaSH repos. The Bulgarian audio formats are ours: Bulgarian audio parsed from the release = bonus, English AND Bulgarian in
+# one release = bigger bonus ("dual audio when possible"). The bonus deliberately outranks TRaSH's release-group tiers (1700-1800)
+# so a Bulgarian/dual release wins over a better-group English one, but never over TRaSH's "unwanted" formats (-10000: bad
+# encodes, BR-DISK, ...) nor below the profile's minimum score, so quality floors still hold.
+configarr:
+  schedule: "37 */6 * * *"
+  image:
+    repository: ghcr.io/raydak-labs/configarr
+    # renovate: depName=ghcr.io/raydak-labs/configarr
+    tag: "1.41.1@sha256:7dcce2a8517f4f9424ce7e198cfd9e3e3779ce499127b8f56668b00f885b9120"
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 768Mi}
+  sonarr:
+    profile: WEB-1080p
+    languageId: 28 # Sonarr's id for Bulgarian (Radarr uses another one: ids differ per app)
+    templates:
+      - sonarr-quality-definition-series
+      - sonarr-v4-quality-profile-web-1080p
+      - sonarr-v4-custom-formats-web-1080p
+    naming: {series: jellyfin-tvdb, season: default, episodes: {rename: true, standard: default, daily: default, anime: default}}
+  radarr:
+    profile: HD Bluray + WEB
+    languageId: 29
+    templates:
+      - radarr-quality-definition-movie
+      - radarr-quality-profile-hd-bluray-web
+      - radarr-custom-formats-hd-bluray-web
+    naming: {folder: jellyfin-tmdb, movie: {rename: true, standard: jellyfin-tmdb}}
+  # Custom formats evaluate the parsed LANGUAGES of a release (Sonarr/Radarr read BG/Bulgarian/ENG from the name and skip "BG subs"),
+  # not the raw name. NB: within one format, different specification types are ANDed, same type ORed - hence one format per idea.
+  bulgarian:
+    audioScore: 500 # a Bulgarian audio track at all
+    dualAudioScore: 1500 # English AND Bulgarian parsed from the name (stacks with audioScore => 2000)
+    dualTagScore: 1000 # "Dual Audio" written in the name + Bulgarian parsed (stacks with audioScore)
+    dualTagRegex: '(?i)\bDual[ ._-]?Audio\b'

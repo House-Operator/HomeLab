@@ -28,6 +28,16 @@ spec:
           annotations:
             summary: "The media stack cannot be (re)configured"
             description: "arr-bootstrap fails: an app is down or its API/fields changed after an upgrade. `kubectl -n {{ .Release.Namespace }} logs job/<latest arr-bootstrap job>` names the target."
+        - alert: ConfigarrFailing
+          expr: |
+            max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="{{ .Release.Namespace }}", cronjob="configarr"})
+              - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="{{ .Release.Namespace }}", cronjob="configarr"}) > 120
+          for: 12h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Quality profiles / custom formats are not being synced"
+            description: "configarr fails (github.com for the TRaSH repos unreachable, or Sonarr/Radarr down). Existing profiles keep working; `kubectl -n {{ .Release.Namespace }} logs job/<latest configarr job>`."
         - alert: MediaHardlinkSelfTestFailing
           expr: |
             max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{namespace="{{ .Release.Namespace }}", cronjob="media-selftest"})

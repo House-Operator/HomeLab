@@ -28,6 +28,7 @@
       "flaresolverr" (dict "tag" "flaresolverr" "url" (printf "http://flaresolverr:%v/" .Values.flaresolverr.port) "timeout" 60)
       "applications" (list (dict "name" "Sonarr" "url" $url.sonarr) (dict "name" "Radarr" "url" $url.radarr))
       "indexers" $b.indexers) }}
+{{- $_ := set $cfg "bazarr" (merge (dict "url" (printf "http://bazarr:%v" .Values.bazarr.port)) $b.bazarr) }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -73,12 +74,22 @@ spec:
                   value: /scripts/bootstrap.json
                 - name: PYTHONDONTWRITEBYTECODE
                   value: "1"
-                {{- range $app := list "sonarr" "radarr" "prowlarr" }}
+                {{- range $app := list "sonarr" "radarr" "prowlarr" "bazarr" }}
                 - name: {{ upper $app }}_API_KEY
                   valueFrom:
                     secretKeyRef:
                       name: arr-api-keys
                       key: {{ upper $app }}_API_KEY
+                {{- end }}
+                # Optional credentials of private trackers / subtitle accounts (scripts/media-credentials.py). Absent = those parts
+                # are skipped with a log line, nothing fails.
+                {{- range $name := list "P2PBG_USERNAME" "P2PBG_PASSWORD" "OPENSUBTITLES_USERNAME" "OPENSUBTITLES_PASSWORD" }}
+                - name: {{ $name }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: media-credentials
+                      key: {{ $name }}
+                      optional: true
                 {{- end }}
               resources:
                 requests:

@@ -5,7 +5,10 @@ Declarative: it reads /config/bootstrap.json (rendered from `bootstrap` in value
 
   qBittorrent  preferences (save paths, automatic torrent management, seeding limits) and the categories tv/movies
   Sonarr/Radarr  root folders, Media Management (copyUsingHardlinks), the qBittorrent download client with its category
-  Prowlarr     the FlareSolverr proxy (tag), the Sonarr/Radarr applications, the public indexers
+  Prowlarr     the FlareSolverr proxy (tag), the Sonarr/Radarr applications, the public indexers and the private ones whose
+               credentials are present in the environment (p2pbg)
+  Bazarr       Sonarr/Radarr connection, subtitle languages + the default language profile (so EVERY new series/movie gets
+               subtitles in English and Bulgarian), subtitle providers
 
 An object is only written when it differs, so a converged run changes nothing. Secrets are never printed; the apps mask them
 when they are read back, so a masked field is not compared (set ARR_BOOTSTRAP_FORCE=1 to rewrite after rotating an API key).
@@ -34,15 +37,15 @@ class ApiError(RuntimeError):
 class Client:
     """Tiny JSON HTTP client. `writes` counts mutating calls (tests assert convergence = 0)."""
 
-    def __init__(self, base: str, api_key: str = "", prefix: str = "") -> None:
-        self.base, self.api_key, self.prefix = base.rstrip("/"), api_key, prefix
+    def __init__(self, base: str, api_key: str = "", prefix: str = "", header: str = "X-Api-Key") -> None:
+        self.base, self.api_key, self.prefix, self.header = base.rstrip("/"), api_key, prefix, header
         self.writes = 0
 
-    def call(self, method: str, path: str, body: Json = None, form: dict[str, str] | None = None, query: str = "") -> Json:
+    def call(self, method: str, path: str, body: Json = None, form: dict[str, str] | list[tuple[str, str]] | None = None, query: str = "") -> Json:
         url = f"{self.base}{self.prefix}{path}{query}"
         data, headers = None, {}
         if self.api_key:
-            headers["X-Api-Key"] = self.api_key
+            headers[self.header] = self.api_key
         if form is not None:
             data = urllib.parse.urlencode(form).encode()
             headers["Content-Type"] = "application/x-www-form-urlencoded"
@@ -217,15 +220,29 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
             log(f"prowlarr: application {app['name']} {result}")
     profile = client.get("/appprofile")[0]["id"]
     for indexer in cfg["indexers"]:
+        creds = {field: os.environ.get(var, "") for field, var in indexer.get("credentials", {}).items()}
+        if indexer.get("credentials") and not all(creds.values()):
+            log(f"prowlarr: indexer {indexer['definition']} skipped: credentials not set (seal them with scripts/media-credentials.py)")
+            continue
         top = {"enable": True, "appProfileId": profile, "tags": [fs_tag] if indexer.get("flaresolverr") else []}
+        if "priority" in indexer:
+            top["priority"] = indexer["priority"]
+        fields = {**creds, **indexer.get("fields", {})}
         existing = {i["definitionName"]: i for i in client.get("/indexer")}
         if indexer["definition"] in existing:
-            continue  # created once; the owner may tune it in the UI (priority, limits) without this job reverting it
+            if not fields:
+                continue  # created once; the owner may tune it in the UI (priority, limits) without this job reverting it
+            item = existing[indexer["definition"]]
+            if set_fields(item, fields):  # credentials/fields we manage; masked passwords are compared only with FORCE
+                client.call("PUT", f"/indexer/{item['id']}", item, query="?forceSave=true")
+                log(f"prowlarr: indexer {indexer['definition']} updated")
+            continue
         schema = next((s for s in client.get("/indexer/schema") if s.get("definitionName") == indexer["definition"]), None)
         if schema is None:
             raise ApiError(f"prowlarr: unknown indexer definition {indexer['definition']}")
         schema.pop("presets", None)
         schema.update(top)
+        set_fields(schema, fields)
         try:
             client.call("POST", "/indexer", schema, query="?forceSave=true")
         except ApiError as error:
@@ -236,11 +253,71 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     return client
 
 
+def form_pairs(prefix: str, values: dict[str, Any], current: dict[str, Any]) -> list[tuple[str, str]]:
+    """Bazarr settings are posted as `settings-<section>-<key>` form fields (lists repeat the field); only differences."""
+    pairs: list[tuple[str, str]] = []
+    for key, wanted in values.items():
+        if current.get(key) == wanted:
+            continue
+        for item in wanted if isinstance(wanted, list) else [wanted]:
+            pairs.append((f"{prefix}-{key}", str(item).lower() if isinstance(item, bool) else str(item)))
+    return pairs
+
+
+def bazarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
+    client = Client(cfg["url"], keys["bazarr"], "/api", header="X-API-KEY")
+    wait_ready(client, "/system/ping")
+    current = client.get("/system/settings")
+    providers = list(cfg["providers"])
+    sections: dict[str, dict[str, Any]] = {
+        "general": {
+            **cfg["general"],
+            "use_sonarr": True,
+            "use_radarr": True,
+            "serie_default_enabled": True,
+            "serie_default_profile": cfg["profileId"],
+            "movie_default_enabled": True,
+            "movie_default_profile": cfg["profileId"],
+        },
+        "sonarr": {"ip": cfg["sonarr"]["host"], "port": cfg["sonarr"]["port"], "apikey": keys["sonarr"], "base_url": "", "ssl": False},
+        "radarr": {"ip": cfg["radarr"]["host"], "port": cfg["radarr"]["port"], "apikey": keys["radarr"], "base_url": "", "ssl": False},
+    }
+    user, password = os.environ.get("OPENSUBTITLES_USERNAME", ""), os.environ.get("OPENSUBTITLES_PASSWORD", "")
+    if user and password:
+        providers.append("opensubtitlescom")
+        sections["opensubtitlescom"] = {"username": user, "password": password, "use_hash": True}
+    else:
+        log("bazarr: opensubtitles.com not enabled: credentials not set (optional, see scripts/media-credentials.py)")
+    sections["general"]["enabled_providers"] = providers
+    pairs: list[tuple[str, str]] = []
+    for section, values in sections.items():
+        pairs += form_pairs(f"settings-{section}", values, current.get(section, {}))
+    wanted_languages = list(cfg["languages"])
+    enabled = [lang["code2"] for lang in client.get("/system/languages") if lang["enabled"]]
+    if sorted(enabled) != sorted(wanted_languages):
+        pairs += [("languages-enabled", code) for code in wanted_languages]
+    profile = {
+        "profileId": cfg["profileId"], "name": cfg["profileName"], "cutoff": None, "mustContain": [], "mustNotContain": [],
+        "originalFormat": False, "tag": None,
+        "items": [{"id": i + 1, "language": code, "audio_exclude": "False", "hi": "False", "forced": "False"} for i, code in enumerate(wanted_languages)],
+    }  # fmt: skip
+    have = client.get("/system/languages/profiles")
+    same = len(have) == 1 and have[0]["profileId"] == cfg["profileId"] and have[0]["name"] == cfg["profileName"] and [
+        i["language"] for i in have[0]["items"]
+    ] == wanted_languages
+    if not same:
+        pairs.append(("languages-profiles", json.dumps([profile])))
+    if pairs:
+        client.call("POST", "/system/settings", form=pairs)
+        log(f"bazarr: updated {sorted({k for k, _ in pairs})}")
+    return client
+
+
 def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     failures = 0
     steps = [("qbittorrent", lambda: qbittorrent(cfg["qbittorrent"]))]
     steps += [(n, lambda n=n: servarr(n, cfg[n], keys[n])) for n in ("sonarr", "radarr")]
-    steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys))]
+    steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
     for name, step in steps:
         try:
             client = step()
@@ -254,7 +331,7 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
 def main() -> int:
     with open(os.environ.get("BOOTSTRAP_CONFIG", "/config/bootstrap.json")) as handle:
         cfg = json.load(handle)
-    keys = {n: os.environ[f"{n.upper()}_API_KEY"] for n in ("sonarr", "radarr", "prowlarr")}
+    keys = {n: os.environ[f"{n.upper()}_API_KEY"] for n in ("sonarr", "radarr", "prowlarr", "bazarr")}
     return run(cfg, keys)
 
 

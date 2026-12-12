@@ -39,6 +39,7 @@ misconfigurations:
   - id: AVD-KSV-0022
     paths:
       - k8s/apps/media/media-stack/templates/arr.yaml
+      - k8s/apps/media/media-stack/templates/bazarr.yaml
       - k8s/apps/media/media-stack/templates/qbittorrent.yaml
     statement: >-
       The `chown-run` initContainer adds CAP_CHOWN (and nothing else; drop ALL, read-only rootfs, mounts only the in-memory
@@ -133,6 +134,8 @@ misconfigurations:
   - id: AVD-KSV-01010
     paths:
       - k8s/apps/media/frigate/templates/configmap-config.yaml
+      - k8s/apps/media/media-stack/templates/bazarr.yaml
+      - k8s/apps/media/media-stack/templates/configarr.yaml
     statement: >-
       Same as KSV-0109: the "sensitive" keys (api_key/password) contain only
       {FRIGATE_*} placeholders resolved at runtime from the frigate-credentials
@@ -188,3 +191,6 @@ misconfigurations:
       False positive on field names (`signing_key`, `consumer_key`): the signing key is a !Find
       reference to authentik's own self-signed certificate-keypair object and `consumer_key` is the
       public GitHub OAuth client id read with `!Env`. No key material is stored in the ConfigMaps.
+      Configarr's config.yml (same entry, media-stack): `api_key: !env SONARR_API_KEY` is an environment-variable
+      REFERENCE; the key itself comes from the sealed `arr-api-keys` Secret into the CronJob's env. Bazarr's seed
+      `apikey: __BAZARR_API_KEY__` is a PLACEHOLDER that the seed-config initContainer replaces from that same Secret.
