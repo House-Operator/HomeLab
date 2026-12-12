@@ -223,7 +223,7 @@ data:
         zones:
           garage_ramp_capture:
             # Cars on the ramp near the grate, where plates are largest.
-            coordinates: 0.25,0.45,0.85,0.15,0.95,0.95,0.35,0.95
+            coordinates: 0.119,0.682,0.31,0.171,0.985,0.084,0.971,0.956,0.371,0.956
             objects:
               - car
               - motorcycle
