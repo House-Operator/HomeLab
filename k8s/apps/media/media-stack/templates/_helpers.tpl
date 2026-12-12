@@ -35,3 +35,32 @@ capabilities:
 - name: data
   mountPath: {{ .Values.media.mountPath }}
 {{- end }}
+
+{{/*
+s6-overlay (linuxserver images) refuses to run as uid 1000 when /run belongs to root. A root initContainer with ONLY
+CAP_CHOWN (allowed by PodSecurity baseline) hands the (empty, in-memory) /run to the app identity; the app container
+itself stays non-root, read-only, capability-free.
+*/}}
+{{- define "media-stack.chownRunInit" -}}
+- name: chown-run
+  image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+  command: ["chown", "{{ .Values.identity.uid }}:{{ .Values.identity.gid }}", "/run"]
+  securityContext:
+    runAsUser: 0
+    runAsGroup: 0
+    runAsNonRoot: false
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+      add: ["CHOWN"]
+  resources:
+    requests:
+      cpu: 5m
+      memory: 8Mi
+    limits:
+      memory: 32Mi
+  volumeMounts:
+    - name: run
+      mountPath: /run
+{{- end }}

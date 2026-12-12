@@ -34,7 +34,7 @@ systems:
     admins: Admin
     viewonly: Viewer
   # Tools without a login of their own, protected by authentik's proxy provider (embedded outpost). One host per
-  # tool under hass.lan (the outpost routes by host, not by path); every host is listed in the `lan-tls`
+  # tool, `<name>.hass.lan` for the Home Assistant tools or `<name>.lan` (the outpost routes by host, not by path); every host is listed in the `lan-tls`
   # certificate (hack/lint/exposure.py adds a new tool's host to it). Each tool: public `host`, in-cluster `upstream`, and the teams allowed in.
   # ViewOnly is deliberately absent: none of these tools has a read-only mode.
   # Every upstream must accept traffic only from the authentik server pods (NetworkPolicy in the tool's chart).
@@ -53,4 +53,21 @@ systems:
       title: MQTT Explorer
       host: mqtt.hass.lan
       upstream: http://mqtt-explorer.mqtt-explorer.svc.cluster.local:4000
+      teams: [admins]
+    # The media stack (k8s/apps/media/media-stack): the arr UIs have no login of their own (AUTH__METHOD=External).
+    # Admins only: none of them has a read-only mode. Watching/requesting is Jellyfin / Seerr (their own accounts).
+    prowlarr:
+      title: Prowlarr
+      host: prowlarr.lan
+      upstream: http://prowlarr.media-stack.svc.cluster.local:9696
+      teams: [admins]
+    sonarr:
+      title: Sonarr
+      host: sonarr.lan
+      upstream: http://sonarr.media-stack.svc.cluster.local:8989
+      teams: [admins]
+    radarr:
+      title: Radarr
+      host: radarr.lan
+      upstream: http://radarr.media-stack.svc.cluster.local:7878
       teams: [admins]

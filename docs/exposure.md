@@ -40,7 +40,7 @@ ReferenceGrant is generated), `plain_http` (temporary exception that also attach
 A chart that renders its own route from values (Argo CD, lpr) is declared with `managed:` — the generator then only checks that
 the chart's values (hosts and `sectionName`s) agree with the registry.
 
-SSO-protected tools without a login of their own (`code|esphome|mqtt .hass.lan`) are declared in `access/access.yaml`
+SSO-protected tools without a login of their own (`code|esphome|mqtt .hass.lan`, `prowlarr|sonarr|radarr .lan`) are declared in `access/access.yaml`
 ([access.md](access.md): host, upstream, teams) AND get a registry entry with `tool: <name>` (CI fails without one). Their
 route is generated into the tool's own directory/namespace and points at `authentik-server` (`backend_namespace: authentik`,
 `grant_file`: the ReferenceGrant in the authentik unit); their host joins the same certificate.

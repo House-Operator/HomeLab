@@ -15,6 +15,9 @@ spec:
       namespace: haos
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
+      namespace: media-stack
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
       namespace: mqtt-explorer
   to:
     - group: ""

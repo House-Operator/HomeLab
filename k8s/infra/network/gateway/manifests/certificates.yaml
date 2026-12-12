@@ -57,6 +57,9 @@ spec:
     - hass.lan
     - lpr.lan
     - mqtt.hass.lan
+    - prowlarr.lan
+    - radarr.lan
+    - sonarr.lan
     - threadfin.lan
     - vault.lan
     - zigbee2mqtt.lan
