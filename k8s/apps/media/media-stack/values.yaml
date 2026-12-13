@@ -384,6 +384,10 @@ seerr:
   port: 5055
   configSize: 1Gi
   allowFrom: [arr-bootstrap]
+  # Pods of OTHER namespaces that may call the API (in-cluster: http://seerr.media-stack.svc.cluster.local:5055). Home Assistant's
+  # Overseerr/Seerr integration needs the URL and an API key (Seerr > Settings > General), which only you can copy: it is not in Git.
+  allowFromNamespaces:
+    - {namespace: haos, podLabels: {app: home-assistant}}
   resources:
     requests: {cpu: 50m, memory: 384Mi}
     limits: {memory: 1Gi}
