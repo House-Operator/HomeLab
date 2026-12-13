@@ -265,6 +265,7 @@ def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(wo
     assert sorted(lang["code2"] for lang in bazarr.languages if lang["enabled"]) == ["bg", "en"]  # the stray "de" is switched off
     (profile,) = bazarr.profiles
     assert [i["language"] for i in profile["items"]] == ["en", "bg"] and profile["name"] == "English + Bulgarian"
+    assert all({"hi", "forced", "audio_exclude", "audio_only_include"} <= set(i) for i in profile["items"]), "Bazarr 1.6's indexer needs every flag"
     general = bazarr.settings["general"]
     # every NEW series and movie gets the profile, i.e. subtitles in both languages without touching anything
     assert general["serie_default_enabled"] is True and general["serie_default_profile"] == 1
@@ -273,6 +274,18 @@ def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(wo
     assert bazarr.settings["sonarr"] == {"ip": "sonarr", "port": 8989, "apikey": "s" * 32, "base_url": "", "ssl": False}
     assert bazarr.settings["radarr"]["apikey"] == "r" * 32
     assert "opensubtitlescom" not in bazarr.settings and "opensubtitles.com not enabled" in capsys.readouterr().out
+
+
+def test_a_bazarr_profile_written_without_the_audio_only_include_flag_is_completed(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    assert arr.run(cfg, keys) == 0
+    bazarr = fakes["bazarr"]
+    for item in bazarr.profiles[0]["items"]:  # what an older bootstrap left behind: the indexer raised KeyError 'audio_only_include' hourly
+        del item["audio_only_include"]
+    assert arr.run(cfg, keys) == 0
+    assert all(i["audio_only_include"] == "False" for i in bazarr.profiles[0]["items"])
+    bazarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(bazarr) == []
 
 
 def test_opensubtitles_is_enabled_only_when_its_credentials_exist(world, monkeypatch) -> None:  # noqa: ANN001
