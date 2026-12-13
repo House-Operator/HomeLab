@@ -137,6 +137,13 @@ spec:
                       key: {{ $name }}
                       optional: true
                 {{- end }}
+                # The AlaBala tracker API key (scripts/media-credentials.py --secret alabala-key): its Prowlarr indexer.
+                - name: ALABALA_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: alabala-key
+                      key: ALABALA_API_KEY
+                      optional: true
                 # The bulsatcom gateway's access token (scripts/media-credentials.py --secret iptv-token): Jellyfin's Live TV tuner + guide.
                 - name: IPTV_TOKEN
                   valueFrom:

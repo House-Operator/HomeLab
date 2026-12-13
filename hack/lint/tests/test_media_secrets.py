@@ -141,3 +141,10 @@ def test_the_jellyfin_admin_has_its_own_secret_so_the_other_accounts_need_not_be
     assert sealer.docs["jellyfin-admin"]["stringData"] == {"JELLYFIN_ADMIN_USERNAME": "owner", "JELLYFIN_ADMIN_PASSWORD": "pw"}
     with pytest.raises(SystemExit):  # an account of another Secret is not accepted here
         credentials.build({"p2pbg.com": ("alice", "x")}, secret="jellyfin-admin", seal=FakeSealer())
+
+
+def test_the_alabala_api_key_has_its_own_secret(tmp_path: Path) -> None:
+    sealer = FakeSealer()
+    out = credentials.build({"AlaBala API key": ("k3y", "")}, secret="alabala-key", seal=sealer)
+    assert [p.name for p in out] == ["alabala-key.sealedsecret.yaml"]
+    assert sealer.docs["alabala-key"]["stringData"] == {"ALABALA_API_KEY": "k3y"}
