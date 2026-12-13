@@ -358,6 +358,8 @@ jellyfin:
   # archive belongs on the hdd class (raise the zfs quota of hdd/k8s/prod-media first, as for the media volume).
   # Replace the web client's tab icon and home-screen icons with files/favicon/ (an init container swaps them in a copy of the client). false = stock icons.
   favicon: true
+  # Live TV (sidebar, home tile) opens on Channels (tab 2) instead of On Now: a small script injected into the web client copy (files/favicon/livetv-channels.js). false = stock behaviour.
+  liveTvChannelsTab: true
   recordingsPath: /recordings
   recordingsSize: 10Gi
   recordingsStorageClass: nvme
