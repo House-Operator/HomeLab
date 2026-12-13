@@ -174,6 +174,8 @@ def test_only_the_apps_that_import_files_mount_the_media_volume() -> None:
 
 def test_arr_apps_never_run_twice_and_never_overlap_during_a_rollout() -> None:
     for name, dep in deployments(render()).items():
+        if name == "flaresolverr":  # no volume, no state: a pool (test_flaresolverr_runs_two_pods...)
+            continue
         assert dep["spec"]["replicas"] == 1, name
         assert dep["spec"]["strategy"]["type"] == "Recreate", f"{name}: RWO config volume and a single database writer"
 
@@ -880,3 +882,13 @@ def test_open_indexers_are_unique_need_no_account_and_foreign_ones_rank_behind_t
     assert 1 <= values()["bootstrap"]["newIndexersPerRun"] <= 25, "the Job has a deadline of 600 s and every new indexer costs seconds"
     (cfg,) = [d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap"]
     assert json.loads(cfg["data"]["bootstrap.json"])["prowlarr"]["newIndexersPerRun"] == values()["bootstrap"]["newIndexersPerRun"]
+
+
+def test_flaresolverr_runs_two_pods_that_replace_each_other_one_at_a_time() -> None:
+    """One pod solves 4 challenges at once (waitress, hard-coded): the 16+ Cloudflare indexers need a pool, and an update must not stop it."""
+    fs = values()["flaresolverr"]
+    assert fs["replicas"] >= 2
+    assert fs["resources"]["limits"]["memory"] == "2Gi" and fs["resources"]["requests"]["memory"] == "768Mi", "4 Chromium instances at ~0.5 GiB each"
+    (deployment,) = [d for d in render() if d["kind"] == "Deployment" and d["metadata"]["name"] == "flaresolverr"]
+    assert deployment["spec"]["replicas"] == fs["replicas"]
+    assert deployment["spec"]["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 1, "maxSurge": 0}}

@@ -18,6 +18,16 @@ labels:
   topology.kubernetes.io/zone: ${zone}
 ---
 apiVersion: v1alpha1
+kind: KubeletConfig
+# The kubelet asks the API server for a serving certificate signed by the cluster CA (a CSR of signer
+# kubernetes.io/kubelet-serving) instead of using a self-signed one. The CSRs are approved by the
+# kubelet-serving-cert-approver app (k8s/infra/controllers/kubelet-serving-cert-approver); metrics-server then verifies the
+# kubelet's TLS certificate instead of needing --kubelet-insecure-tls. Until a CSR is approved the kubelet keeps serving
+# with its self-signed certificate, so applying this before the approver runs breaks nothing.
+config:
+  serverTLSBootstrap: true
+---
+apiVersion: v1alpha1
 kind: ResolverConfig
 # Without this Talos falls back to its built-in public resolvers (1.1.1.1 / 8.8.8.8), which the
 # firewall blocks. `cluster.dns_servers` only reached the Proxmox VM's cloud-init, never Talos.
