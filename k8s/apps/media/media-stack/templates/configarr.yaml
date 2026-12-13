@@ -2,6 +2,7 @@
 # formats (dual audio EN+BG, then Bulgarian only, then English only). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
 {{- $c := .Values.configarr }}
 {{- $bg := $c.bulgarian }}
+{{- $aq := $c.anyQuality }}
 {{- $ns := .Release.Namespace }}
 ---
 apiVersion: v1
@@ -38,6 +39,15 @@ data:
         specifications:
           - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
           - {name: "Dual Audio in the name", implementation: ReleaseTitleSpecification, negate: false, required: true, fields: {value: {{ $bg.dualTagRegex | toJson }}}}
+      {{- range $res, $score := $aq.resolutionScores }}
+      - trash_id: homelab-res-{{ $res }}-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "{{ $res }}p release (keeps HD ahead of SD inside the one quality group)"
+        name: "Resolution {{ $res }}p"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - {name: "{{ $res }}p", implementation: ResolutionSpecification, negate: false, required: true, fields: {value: {{ $res }}}}
+      {{- end }}
       {{- end }}
     {{- range $app := list "sonarr" "radarr" }}
     {{- $a := index $c $app }}
@@ -56,6 +66,23 @@ data:
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualAudioScore }}}]
           - trash_ids: [homelab-dual-tag-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualTagScore }}}]
+          {{- range $res, $score := $aq.resolutionScores }}
+          - trash_ids: [homelab-res-{{ $res }}-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $score }}}]
+          {{- end }}
+        # Complete profile (config profiles replace the template's of the same name; the template's custom-format scores still
+        # attach by name): everything in one group, ranked by custom-format score; keep upgrading until the score cap.
+        quality_profiles:
+          - name: {{ $a.profile | toJson }}
+            reset_unmatched_scores: {enabled: true}
+            upgrade: {allowed: true, until_quality: {{ $aq.group | toJson }}, until_score: 10000}
+            min_format_score: 0
+            {{- if $a.profileLanguage }}
+            language: {{ $a.profileLanguage }}
+            {{- end }}
+            qualities:
+              - name: {{ $aq.group | toJson }}
+                qualities: {{ index $aq $app | toJson }}
         media_naming: {{ $a.naming | toJson }}
     {{- end }}
 ---

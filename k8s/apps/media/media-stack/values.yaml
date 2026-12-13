@@ -398,11 +398,24 @@ configarr:
   radarr:
     profile: HD Bluray + WEB
     languageId: 29
+    profileLanguage: Any # Radarr profiles carry a language; keep it open (the custom formats do the language work)
     templates:
       - radarr-quality-definition-movie
       - radarr-quality-profile-hd-bluray-web
       - radarr-custom-formats-hd-bluray-web
     naming: {folder: jellyfin-tmdb, movie: {rename: true, standard: jellyfin-tmdb}}
+  # ONE quality group per profile ("Any quality"). Sonarr/Radarr rank a release by QUALITY first and by custom-format score only
+  # after that, so with separate qualities an English WEB 1080p always beat a Bulgarian-audio HDTV/SDTV upload from p2pbg and the
+  # language order above never got a say. Qualities in one group rank equal, so the score (language bonuses) decides; the small
+  # resolution scores below keep HD ahead of SD within the same language. Left out on purpose: unusable sources (CAM, TELESYNC,
+  # TELECINE, WORKPRINT, DVDSCR, REGIONAL, BR-DISK, Raw-HD, Unknown).
+  anyQuality:
+    group: Any quality
+    resolutionScores: {1080: 200, 720: 100} # must stay far below bulgarian.audioScore so a Bulgarian release outranks English HD
+    sonarr: [SDTV, WEBRip-480p, WEBDL-480p, DVD, Bluray-480p, Bluray-576p, HDTV-720p, HDTV-1080p, WEBRip-720p, WEBDL-720p, Bluray-720p,
+      WEBRip-1080p, WEBDL-1080p, Bluray-1080p, Bluray-1080p Remux, HDTV-2160p, WEBRip-2160p, WEBDL-2160p, Bluray-2160p, Bluray-2160p Remux]
+    radarr: [SDTV, DVD, WEBDL-480p, WEBRip-480p, Bluray-480p, Bluray-576p, HDTV-720p, WEBDL-720p, WEBRip-720p, Bluray-720p, HDTV-1080p,
+      WEBDL-1080p, WEBRip-1080p, Bluray-1080p, Remux-1080p, HDTV-2160p, WEBDL-2160p, WEBRip-2160p, Bluray-2160p, Remux-2160p]
   # Custom formats evaluate the parsed LANGUAGES of a release (Sonarr/Radarr read BG/Bulgarian/ENG from the name and skip "BG subs"),
   # not the raw name. NB: within one format, different specification types are ANDed, same type ORed - hence one format per idea.
   bulgarian:
