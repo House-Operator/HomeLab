@@ -39,6 +39,16 @@ data:
         specifications:
           - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
           - {name: "Dual Audio in the name", implementation: ReleaseTitleSpecification, negate: false, required: true, fields: {value: {{ $bg.dualTagRegex | toJson }}}}
+      - trash_id: homelab-sd-only-bg-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "Standard definition (below 720p) WITHOUT Bulgarian audio: blocked, SD is only accepted for Bulgarian releases"
+        name: "SD without Bulgarian audio"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          {{- range $aq.sdResolutions }}
+          - {name: "{{ . }}p", implementation: ResolutionSpecification, negate: false, required: false, fields: {value: {{ . }}}}
+          {{- end }}
+          - {name: "Not Bulgarian", implementation: LanguageSpecification, negate: true, required: true, fields: {value: {{ $id }}}}
       {{- range $res, $score := $aq.resolutionScores }}
       - trash_id: homelab-res-{{ $res }}-{{ $app }}
         trash_scores: {default: 0}
@@ -66,6 +76,8 @@ data:
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualAudioScore }}}]
           - trash_ids: [homelab-dual-tag-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualTagScore }}}]
+          - trash_ids: [homelab-sd-only-bg-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $aq.sdBlockScore }}}]
           {{- range $res, $score := $aq.resolutionScores }}
           - trash_ids: [homelab-res-{{ $res }}-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $score }}}]

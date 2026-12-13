@@ -407,10 +407,14 @@ configarr:
   # ONE quality group per profile ("Any quality"). Sonarr/Radarr rank a release by QUALITY first and by custom-format score only
   # after that, so with separate qualities an English WEB 1080p always beat a Bulgarian-audio HDTV/SDTV upload from p2pbg and the
   # language order above never got a say. Qualities in one group rank equal, so the score (language bonuses) decides; the small
-  # resolution scores below keep HD ahead of SD within the same language. Left out on purpose: unusable sources (CAM, TELESYNC,
-  # TELECINE, WORKPRINT, DVDSCR, REGIONAL, BR-DISK, Raw-HD, Unknown).
+  # resolution scores below keep HD ahead of SD within the same language. Standard definition (below 720p) is only wanted when the
+  # release has Bulgarian audio (p2pbg is where dual-language releases come from; a profile cannot be tied to one indexer, the
+  # parsed language is the closest handle): the format "SD without Bulgarian audio" scores sdBlockScore, below the profile's
+  # minimum, so it is refused. Left out on purpose: unusable sources (CAM, TELESYNC, TELECINE, WORKPRINT, DVDSCR, REGIONAL, BR-DISK, Raw-HD, Unknown).
   anyQuality:
     group: Any quality
+    sdResolutions: [360, 480, 540, 576]
+    sdBlockScore: -10000 # profile minFormatScore is 0, so this refuses the release
     resolutionScores: {1080: 200, 720: 100} # must stay far below bulgarian.audioScore so a Bulgarian release outranks English HD
     sonarr: [SDTV, WEBRip-480p, WEBDL-480p, DVD, Bluray-480p, Bluray-576p, HDTV-720p, HDTV-1080p, WEBRip-720p, WEBDL-720p, Bluray-720p,
       WEBRip-1080p, WEBDL-1080p, Bluray-1080p, Bluray-1080p Remux, HDTV-2160p, WEBRip-2160p, WEBDL-2160p, Bluray-2160p, Bluray-2160p Remux]

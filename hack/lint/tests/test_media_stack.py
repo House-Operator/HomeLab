@@ -420,6 +420,14 @@ def test_every_quality_sits_in_one_group_so_the_language_score_decides_not_the_q
         assert profile["min_format_score"] == 0 and profile["upgrade"]["until_score"] == 10000  # TRaSH's -10000 formats still block
         assigned = {tid for s in config[app]["main"]["custom_formats"] for tid in s["trash_ids"]}
         assert {f"homelab-res-{r}-{app}" for r in aq["resolutionScores"]} <= assigned
+        # standard definition only for Bulgarian-audio releases: SD AND NOT Bulgarian, scored below the profile minimum
+        sd = next(d for d in config["customFormatDefinitions"] if d["trash_id"] == f"homelab-sd-only-bg-{app}")
+        resolutions = {s["fields"]["value"] for s in sd["specifications"] if s["implementation"] == "ResolutionSpecification"}
+        assert resolutions == set(aq["sdResolutions"]) and max(resolutions) < 720
+        (not_bg,) = [s for s in sd["specifications"] if s["implementation"] == "LanguageSpecification"]
+        assert not_bg["negate"] and not_bg["required"]
+        score = next(c["assign_scores_to"][0]["score"] for c in config[app]["main"]["custom_formats"] if c["trash_ids"] == [sd["trash_id"]])
+        assert score == aq["sdBlockScore"] < profile["min_format_score"] - bg["audioScore"] - bg["dualAudioScore"] - bg["dualTagScore"]
 
 
 def test_the_bootstrap_adopts_items_from_stock_profiles_into_the_configarr_profile() -> None:
