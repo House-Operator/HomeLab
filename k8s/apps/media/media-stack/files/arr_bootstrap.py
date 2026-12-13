@@ -279,9 +279,13 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
             top["priority"] = indexer["priority"]
         fields = {**creds, **indexer.get("fields", {})}
         if indexer["definition"] in existing:
+            item = existing[indexer["definition"]]
+            if indexer.get("flaresolverr") and fs_tag not in item.get("tags", []):  # only ever ADDED: the owner's other tuning (priority, limits) is never reverted
+                item["tags"] = [*item.get("tags", []), fs_tag]
+                client.call("PUT", f"/indexer/{item['id']}", item, query="?forceSave=true")
+                log(f"prowlarr: indexer {indexer['definition']} now goes through FlareSolverr")
             if not fields:
                 continue  # created once; the owner may tune it in the UI (priority, limits) without this job reverting it
-            item = existing[indexer["definition"]]
             if set_fields(item, fields):  # credentials/fields we manage; masked passwords are compared only with FORCE
                 client.call("PUT", f"/indexer/{item['id']}", item, query="?forceSave=true")
                 log(f"prowlarr: indexer {indexer['definition']} updated")
