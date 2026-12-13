@@ -1,0 +1,70 @@
+# Prometheus exporter for qBittorrent (its own Deployment: the qBittorrent pod's egress is locked to the internet, so a sidecar could not
+# reach its own API through the pod IP, and qBittorrent has no metrics of its own). It calls the Service from the pod network, which is
+# the password-less whitelist (values `qbittorrent.podNetwork`; this app is in `qbittorrent.allowFrom`), so it holds no credentials.
+{{- $q := .Values.qbittorrent }}
+{{- $e := .Values.metrics.qbittorrent }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qbittorrent-exporter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: qbittorrent-exporter
+spec:
+  selector:
+    app: qbittorrent-exporter
+  ports:
+    - name: metrics
+      port: {{ $e.port }}
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qbittorrent-exporter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: qbittorrent-exporter
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: qbittorrent-exporter
+  template:
+    metadata:
+      labels:
+        app: qbittorrent-exporter
+        app.kubernetes.io/part-of: media-stack
+    spec:
+      {{- include "media-stack.podSpec" . | nindent 6 }}
+      containers:
+        - name: exporter
+          image: {{ $e.image.repository }}:{{ $e.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          env:
+            - name: QBITTORRENT_HOST
+              value: qbittorrent
+            - name: QBITTORRENT_PORT
+              value: {{ $q.port | quote }}
+            - name: EXPORTER_PORT
+              value: {{ $e.port | quote }}
+          ports:
+            - name: metrics
+              containerPort: {{ $e.port }}
+          readinessProbe:
+            tcpSocket: {port: metrics}
+            periodSeconds: 10
+          resources:
+            {{- toYaml $e.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi

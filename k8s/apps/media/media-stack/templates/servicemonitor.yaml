@@ -1,0 +1,55 @@
+# What Prometheus scrapes in this stack (kube-prometheus-stack picks these up: serviceMonitorSelectorNilUsesHelmValues is off).
+# Targets and ports come from the `media-stack.metricsTargets` helper; the NetworkPolicies that let Prometheus in are in networkpolicy-prometheus.yaml.
+{{- $targets := include "media-stack.metricsTargets" . | fromJson }}
+{{- $exporters := list }}
+{{- range $name, $port := $targets }}{{ if ne $name "jellyfin" }}{{ $exporters = append $exporters $name }}{{ end }}{{ end }}
+---
+# exportarr (Sonarr, Radarr, Prowlarr, Bazarr) and the qBittorrent exporter: Service port `metrics`
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: media-stack
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: media-stack
+spec:
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: {{ toJson $exporters }}
+  targetLabels: [app]
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.interval }}
+      scrapeTimeout: 20s
+      metricRelabelings:
+        # the Python and Go runtime series of the exporters themselves add nothing here
+        - action: drop
+          sourceLabels: [__name__]
+          regex: (python_.*|process_.*|go_.*|promhttp_.*)
+---
+# Jellyfin's native /metrics. A PodMonitor: two Services (the cluster one and the LAN load balancer) select the same pod and would scrape it twice.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: jellyfin
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: media-stack
+spec:
+  selector:
+    matchLabels:
+      app: jellyfin
+  podTargetLabels: [app]
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.metrics.interval }}
+      scrapeTimeout: 20s
+      metricRelabelings:
+        # ~400 QUIC counters of the .NET runtime (HTTP/3 is not used here)
+        - action: drop
+          sourceLabels: [__name__]
+          regex: private_internaldiagnostics_.*

@@ -44,6 +44,7 @@ class Client:
     def __init__(self, base: str, api_key: str = "", prefix: str = "", header: str = "X-Api-Key") -> None:
         self.base, self.api_key, self.prefix, self.header = base.rstrip("/"), api_key, prefix, header
         self.writes = 0
+        self.restart_pending = False  # Jellyfin: a setting that only takes effect at start-up was changed (see restart_jellyfin)
         self.cookie = ""
         self.last_headers: Any = {}
 
@@ -490,6 +491,7 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
         if drift:
             client.call("POST", "/System/Configuration", {**server, **drift})
             log(f"jellyfin: server settings updated {sorted(drift)}")
+            client.restart_pending = "EnableMetrics" in drift  # /metrics is mapped when the server starts
     defaults = cfg["userDefaults"]
     for person in client.get("/Users"):
         conf = person["Configuration"]
@@ -515,6 +517,14 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
     if cfg.get("branding"):
         branding(client, cfg.get("brandingDir", "/branding"))
     return client
+
+
+def restart_jellyfin(client: Client) -> None:
+    """Restart Jellyfin once, after everything else of this run is done, when a setting that only a restart applies was changed (/metrics)."""
+    if client.restart_pending:
+        client.restart_pending = False
+        client.call("POST", "/System/Restart")
+        log("jellyfin: restarting once to publish /metrics (EnableMetrics was switched on)")
 
 
 JF_KEY_APP = "arr-bootstrap"
@@ -624,6 +634,12 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
         except (ApiError, KeyError) as error:
             failures += 1
             print(f"ERROR {name}: {error}", file=sys.stderr, flush=True)
+    if "jellyfin" in results:
+        try:
+            restart_jellyfin(results["jellyfin"])
+        except ApiError as error:
+            failures += 1
+            print(f"ERROR jellyfin restart: {error}", file=sys.stderr, flush=True)
     return 1 if failures else 0
 
 

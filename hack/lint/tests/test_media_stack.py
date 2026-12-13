@@ -296,7 +296,7 @@ def test_the_password_less_whitelist_is_exactly_the_pod_network_and_ingress_is_g
     # the whitelist is only acceptable because only these callers can connect
     sources = [s for rule in qbittorrent_policy()["spec"]["ingress"] for s in rule["from"]]
     peers = [s for s in sources if "namespaceSelector" not in s]
-    assert [s["podSelector"]["matchExpressions"][0]["values"] for s in peers] == [["sonarr", "radarr", "arr-bootstrap"]]
+    assert [s["podSelector"]["matchExpressions"][0]["values"] for s in peers] == [["sonarr", "radarr", "arr-bootstrap", "qbittorrent-exporter"]]  # the metrics exporter reads the API
     (sso,) = [s for s in sources if "namespaceSelector" in s]
     assert sso["podSelector"]["matchLabels"] == v["sso"]["podLabels"]
     assert all("ipBlock" not in s for s in sources)
@@ -758,3 +758,90 @@ def test_renovate_cannot_propose_the_junk_qbittorrent_tag_or_a_postgres_major() 
     config = (CHART.parents[3] / ".github/renovate.json5").read_text()
     assert '"ghcr.io/linuxserver/qbittorrent"' in config and 'allowedVersions: "<10.0.0"' in config  # PR #275: 5.3.1 -> 20.04.1
     assert re.search(r'matchPackageNames: \["ghcr.io/cloudnative-pg/postgresql"\],\s+matchUpdateTypes: \["major"\],\s+enabled: false', config)
+
+
+# --- Prometheus -------------------------------------------------------------------------------------------------------------------------
+
+
+def monitors(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [d for d in docs if d["kind"] in {"ServiceMonitor", "PodMonitor"}]
+
+
+def test_every_exporter_is_scraped_and_prometheus_alone_may_reach_its_port() -> None:
+    v = values()
+    docs = render()
+    exportarr = {*v["arr"], "bazarr"}
+    sidecars = {n: [c for c in d["spec"]["template"]["spec"]["containers"] if c["name"] == "exporter"] for n, d in deployments(docs).items() if n in exportarr}
+    assert all(len(found) == 1 for found in sidecars.values()) and set(sidecars) == exportarr  # Sonarr, Radarr, Prowlarr, Bazarr: one exportarr each
+    expected = {name: v["metrics"]["exportarr"]["port"] for name in exportarr} | {"qbittorrent-exporter": v["metrics"]["qbittorrent"]["port"], "jellyfin": v["jellyfin"]["port"]}
+    by_policy = {d["metadata"]["name"]: d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"].startswith("prometheus-")}
+    assert {n.removeprefix("prometheus-") for n in by_policy} == set(expected), "one NetworkPolicy per scrape target"
+    for app, port in expected.items():
+        spec = by_policy[f"prometheus-{app}"]["spec"]
+        assert spec["podSelector"]["matchLabels"] == {"app": app} and spec["policyTypes"] == ["Ingress"]
+        (rule,) = spec["ingress"]
+        (source,) = rule["from"]
+        assert source["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": v["metrics"]["namespace"]}, app
+        assert source["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "prometheus"}, f"{app}: any pod of the monitoring namespace would get in"
+        assert rule["ports"] == [{"port": port, "protocol": "TCP"}], app
+    scraped = set()
+    for monitor in monitors(docs):
+        if monitor["kind"] == "ServiceMonitor":
+            scraped |= set(monitor["spec"]["selector"]["matchExpressions"][0]["values"])
+        else:
+            scraped.add(monitor["spec"]["selector"]["matchLabels"]["app"])
+    assert scraped == set(expected), "an exporter nobody scrapes (or a scrape target without a NetworkPolicy)"
+
+
+def test_the_exportarr_sidecars_use_the_sealed_keys_over_localhost_and_stay_hardened() -> None:
+    v = values()
+    for name, dep in deployments(render()).items():
+        if name not in {*v["arr"], "bazarr"}:
+            continue
+        (exporter,) = [c for c in dep["spec"]["template"]["spec"]["containers"] if c["name"] == "exporter"]
+        env = {e["name"]: e for e in exporter["env"]}
+        port = (v["arr"].get(name) or v[name])["port"]
+        assert env["URL"]["value"] == f"http://127.0.0.1:{port}", name  # the app's own API, never through the network
+        assert "value" not in env["APIKEY"] and env["APIKEY"]["valueFrom"]["secretKeyRef"]["name"] == "arr-api-keys", f"{name}: the key comes from the sealed secret"
+        assert exporter["args"] == [name] and exporter["image"].startswith(v["metrics"]["exportarr"]["image"]["repository"])
+        assert exporter["ports"] == [{"name": "metrics", "containerPort": v["metrics"]["exportarr"]["port"]}]
+        services = [d for d in render() if d["kind"] == "Service" and d["metadata"]["name"] == name]
+        assert {p["name"] for p in services[0]["spec"]["ports"]} == {"http", "metrics"}, name
+
+
+def test_the_qbittorrent_exporter_is_its_own_pod_that_uses_the_password_less_pod_network() -> None:
+    v = values()
+    docs = render()
+    dep = deployments(docs)["qbittorrent-exporter"]
+    spec = dep["spec"]["template"]["spec"]
+    (container,) = spec["containers"]
+    env = {e["name"]: e.get("value") for e in container["env"]}
+    assert env == {"QBITTORRENT_HOST": "qbittorrent", "QBITTORRENT_PORT": str(v["qbittorrent"]["port"]), "EXPORTER_PORT": str(v["metrics"]["qbittorrent"]["port"])}, "no credentials: the whitelist is the gate"
+    assert "qbittorrent-exporter" in v["qbittorrent"]["allowFrom"], "the pod network whitelist only helps when the NetworkPolicy lets the exporter in"
+    assert all("persistentVolumeClaim" not in vol for vol in spec.get("volumes", []))  # no volume of its own besides scratch space
+    # the qBittorrent pod itself is untouched (no sidecar: its egress is locked to the internet)
+    qb = deployments(docs)["qbittorrent"]["spec"]["template"]["spec"]
+    assert [c["name"] for c in qb["containers"]] == ["qbittorrent"]
+
+
+def test_jellyfin_publishes_metrics_and_arr_bootstrap_switches_them_on() -> None:
+    assert values()["bootstrap"]["jellyfin"]["server"]["EnableMetrics"] is True
+    (monitor,) = [m for m in monitors(render()) if m["kind"] == "PodMonitor"]
+    assert monitor["spec"]["selector"]["matchLabels"] == {"app": "jellyfin"}, "a PodMonitor: both Jellyfin Services select the pod and would scrape it twice"
+    (endpoint,) = monitor["spec"]["podMetricsEndpoints"]
+    assert (endpoint["port"], endpoint["path"]) == ("http", "/metrics")
+
+
+def test_media_alerts_cover_the_exporters_and_the_dashboard_ships_next_to_the_other_dashboards() -> None:
+    rules = [r for d in render() if d["kind"] == "PrometheusRule" for g in d["spec"]["groups"] for r in g["rules"]]
+    names = [r["alert"] for r in rules]
+    assert len(names) == len(set(names))
+    assert {"MediaMetricsTargetDown", "ArrHealthError", "BazarrHealthIssue", "QBittorrentApiUnreachable"} <= set(names)
+    target_down = next(r for r in rules if r["alert"] == "MediaMetricsTargetDown")
+    assert f'{values()["db"]["name"]}-' in target_down["expr"], "the database pods have their own CloudNativePG alerts"
+    dashboard = yaml.safe_load((CHART.parents[2] / "infra/monitoring/monitoring-config/manifests/media-stack-dashboard.configmap.yaml").read_text())
+    assert dashboard["metadata"]["labels"] == {"grafana_dashboard": "1"} and dashboard["metadata"]["namespace"] == "monitoring"
+    model = json.loads(dashboard["data"]["media-stack.json"])
+    assert model["uid"] == "media-stack" and len(model["panels"]) > 10
+    assert all(p["datasource"]["uid"] == "prometheus" for p in model["panels"]), "the provisioned Prometheus datasource has uid `prometheus`"
+    assert len({p["id"] for p in model["panels"]}) == len(model["panels"])
