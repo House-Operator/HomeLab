@@ -1,4 +1,4 @@
-# Bazarr: subtitles (English + Bulgarian) for every series and movie. Config volume, seed config (API key), Service, Deployment on the
+# Bazarr: subtitles (English + Bulgarian) for every series and movie. Postgres (arr-db, role bazarr; env POSTGRES_*, no SQLite), config volume, seed config (API key), Service, Deployment on the
 # whole /data (it writes `<video>.<lang>.srt` next to the video, same volume, same identity), NetworkPolicy.
 {{- $b := .Values.bazarr }}
 ---
@@ -67,6 +67,7 @@ spec:
       labels:
         app: bazarr
         app.kubernetes.io/part-of: media-stack
+        {{ .Values.db.clientLabel }}: "true"
     spec:
       {{- include "media-stack.podSpec" . | nindent 6 }}
       initContainers:
@@ -113,6 +114,25 @@ spec:
           env:
             - name: UMASK
               value: {{ .Values.identity.umask | quote }}
+            # The database (the `bazarr` role/database of templates/arr-db.yaml): overrides postgresql.* of config.yaml.
+            - name: POSTGRES_ENABLED
+              value: "true"
+            - name: POSTGRES_HOST
+              value: {{ .Values.db.name }}-rw
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_DATABASE
+              value: bazarr
+            - name: POSTGRES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: arr-db-bazarr
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: arr-db-bazarr
+                  key: password
           ports:
             - name: http
               containerPort: {{ $b.port }}

@@ -51,7 +51,7 @@ audit:
   schedule: "17 4 * * *"
   minSizeMiB: 50
 
-# Postgres for Sonarr, Radarr, Prowlarr and Seerr (CloudNativePG, same pattern as authentik-db): SQLite on a zvol is the
+# Postgres for Sonarr, Radarr, Prowlarr, Seerr and Bazarr (CloudNativePG, same pattern as authentik-db): SQLite on a zvol is the
 # random-write workload we avoid, and CNPG gives failover and backups. The arrs do NOT create their own databases:
 # the managed roles + Database objects in templates/arr-db.yaml do. Passwords: scripts/media-secrets.py (Secret arr-db-<role>).
 # The image is pinned by digest and bumped deliberately (never a major without a CNPG upgrade plan), so no Renovate comment.
@@ -68,6 +68,7 @@ db:
     radarr: [radarr-main, radarr-log]
     prowlarr: [prowlarr-main, prowlarr-log]
     seerr: [seerr]
+    bazarr: [bazarr]
   # Pods carrying this label may connect to the database (NetworkPolicy arr-db).
   clientLabel: media-stack.homelab/db-client
 
