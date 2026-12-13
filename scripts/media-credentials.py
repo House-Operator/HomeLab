@@ -11,6 +11,11 @@
       JELLYFIN_ADMIN_USERNAME JELLYFIN_ADMIN_PASSWORD   the Jellyfin administrator YOU choose: arr-bootstrap completes
       Jellyfin's first-start wizard with it, Seerr signs in with it (that sign-in is Seerr's setup) and you log in with it
 
+  scripts/media-credentials.py --secret alabala-key
+  k8s/apps/media/media-stack/templates/alabala-key.sealedsecret.yaml             media-stack/alabala-key
+      ALABALA_API_KEY                             the API key of your alabala.net account (alabala.net/apikey.php): arr-bootstrap
+                                                  adds the AlaBala indexer to Prowlarr with it
+
   scripts/media-credentials.py --secret iptv-token
   k8s/apps/media/media-stack/templates/iptv-token.sealedsecret.yaml              media-stack/iptv-token
       IPTV_TOKEN                                  the shared access token of the bulsatcom gateway (its playlist/EPG `?token=`):
@@ -52,6 +57,7 @@ SECRETS = {
     ),
     "jellyfin-admin": (UNIT / "jellyfin-admin.sealedsecret.yaml", (("Jellyfin admin", "JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"),)),
 }
+SECRETS["alabala-key"] = (UNIT / "alabala-key.sealedsecret.yaml", (("AlaBala API key", "ALABALA_API_KEY", None),))
 SECRETS["iptv-token"] = (UNIT / "iptv-token.sealedsecret.yaml", (("Bulsatcom gateway token", "IPTV_TOKEN", None),))
 # kept for the tests: every key any of the Secrets can hold
 ACCOUNTS = tuple(account for _, accounts in SECRETS.values() for account in accounts)

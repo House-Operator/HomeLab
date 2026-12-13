@@ -247,6 +247,13 @@ bootstrap:
     # elsewhere still beats a non-dual one from here. Seed rules of the tracker are NOT enforced by this stack: qBittorrent pauses
     # at ratio 1.0 (bootstrap.qbittorrent.preferences) - raise it if the tracker demands more.
     - {definition: p2pbg-homelab, flaresolverr: false, priority: 10, credentials: {username: P2PBG_USERNAME, password: P2PBG_PASSWORD}}
+    # More Bulgarian trackers (AlaBala 12, Zamunda LIFE 15, after p2pbg's 10; the public English ones are at 25). Zamunda LIFE: public archive, no account, works without
+    # FlareSolverr; many releases carry the language in the name (BGAUDiO, DualAudio) which Sonarr/Radarr turn into the Bulgarian
+    # language. Its seeder count is a constant 1 (archive), so the minimum-seeders rule never rejects it: a dead torrent just stalls.
+    # AlaBala (https://alabala.net, private): logs in with an API KEY (alabala.net/apikey.php), sealed with
+    # `scripts/media-credentials.py --secret alabala-key` (own Secret, so the other accounts need not be retyped); skipped without it.
+    - {definition: zamundalife, flaresolverr: false, priority: 15}
+    - {definition: alabala-api, flaresolverr: false, priority: 12, credentials: {apikey: ALABALA_API_KEY}}
   # Stock definitions to switch off (kept, just disabled): p2pbg is replaced by p2pbg-homelab above.
   disableIndexers: [p2pbg]
   # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the

@@ -458,6 +458,8 @@ def test_bootstrap_takes_the_owners_accounts_from_an_optional_secret() -> None:
         ref = env[name]["valueFrom"]["secretKeyRef"]
         assert (ref["name"], ref["key"], ref["optional"]) == ("media-credentials", name, True), f"{name}: the stack must also run without the secret"
     assert env["BAZARR_API_KEY"]["valueFrom"]["secretKeyRef"]["name"] == "arr-api-keys"
+    ref = env["ALABALA_API_KEY"]["valueFrom"]["secretKeyRef"]
+    assert (ref["name"], ref["key"], ref["optional"]) == ("alabala-key", "ALABALA_API_KEY", True)
     ref = env["IPTV_TOKEN"]["valueFrom"]["secretKeyRef"]
     assert (ref["name"], ref["key"], ref["optional"]) == ("iptv-token", "IPTV_TOKEN", True)
 
@@ -694,3 +696,10 @@ def test_the_bulsatcom_gateway_is_in_cluster_only_and_threadfin_is_disabled() ->
     assert "bulsatcom" not in exposure and "threadfin" not in exposure
     threadfin = root / "k8s/apps/media/threadfin"
     assert not (threadfin / "application.yaml").exists() and (threadfin / "application.yaml.disabled").exists(), "disabled = kept in Git, not picked up by the root app"
+
+
+def test_the_bulgarian_trackers_zamunda_and_alabala_are_indexers_alabala_with_its_api_key() -> None:
+    indexers = {i["definition"]: i for i in values()["bootstrap"]["indexers"]}
+    assert "credentials" not in indexers["zamundalife"] and indexers["zamundalife"]["flaresolverr"] is False  # public, no Cloudflare in front
+    assert indexers["alabala-api"]["credentials"] == {"apikey": "ALABALA_API_KEY"}  # the schema field of the definition is `apikey`
+    assert indexers["p2pbg-homelab"]["priority"] <= indexers["zamundalife"]["priority"] < 25  # Bulgarian trackers before the public English ones
