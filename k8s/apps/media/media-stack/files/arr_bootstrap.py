@@ -497,6 +497,13 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
             continue  # the user chose something: never overwrite it
         client.call("POST", "/Users/Configuration", {**conf, **defaults}, query=f"?userId={person['Id']}")
         log(f"jellyfin: language defaults set for {person['Name']}")
+    policy = cfg.get("userPolicy", {})  # permissions every user gets (a new non-admin user cannot schedule recordings by default)
+    for person in client.get("/Users") if policy else []:
+        current = person["Policy"]
+        drift = {k: v for k, v in policy.items() if not same(current.get(k), v)}
+        if drift:
+            client.call("POST", f"/Users/{person['Id']}/Policy", {**current, **drift})
+            log(f"jellyfin: permissions {sorted(drift)} set for {person['Name']}")
     landing = cfg.get("landing", {})  # the web client's "default screen" per library, kept in each user's display preferences
     for person in client.get("/Users") if landing else []:
         query = f"?userId={person['Id']}&client=emby"

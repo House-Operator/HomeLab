@@ -464,7 +464,7 @@ class JellyfinFake:
             return 204, None, {}
         if path == "/Startup/User":
             if method == "POST":
-                self.user, self.password = {"Id": "u1", "Name": body["Name"], "Configuration": {"PlayDefaultAudioTrack": True, "SubtitleMode": "Default"}}, body["Password"]
+                self.user, self.password = {"Id": "u1", "Name": body["Name"], "Configuration": {"PlayDefaultAudioTrack": True, "SubtitleMode": "Default"}, "Policy": {"IsAdministrator": False, "EnableLiveTvAccess": True, "EnableLiveTvManagement": False, "Other": 1}}, body["Password"]
             return 200, {"Name": "MyJellyfinUser"}, {}
         if path == "/Startup/RemoteAccess":
             return 204, None, {}
@@ -521,6 +521,10 @@ class JellyfinFake:
             saved = {**body, "Id": body.get("Id") or f"id{len(items)}"}  # same Id = update in place
             items[:] = [i for i in items if i["Id"] != saved["Id"]] + [saved]
             return 200, saved, {}
+        if path.startswith("/Users/") and path.endswith("/Policy") and method == "POST":
+            assert self.user and path == f"/Users/{self.user['Id']}/Policy"
+            self.user["Policy"] = body
+            return 204, None, {}
         if path == "/DisplayPreferences/usersettings":
             assert self.user and query["userId"] == self.user["Id"] and query["client"] == "emby"
             if method == "POST":
@@ -606,6 +610,7 @@ def jellyfin_cfg(url: str) -> dict[str, Any]:
          "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
         "server": {"LibraryMonitorDelay": 5, "LibraryUpdateDuration": 5},
         "landing": {"landing-livetv": "channels"},
+        "userPolicy": {"EnableLiveTvAccess": True, "EnableLiveTvManagement": True},
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
         "liveTv": {
@@ -847,3 +852,12 @@ def test_a_default_screen_the_user_chose_is_never_overwritten(media_servers) -> 
     jelly.calls.clear()
     client = arr.jellyfin(cfg, ADMIN)
     assert jelly.display["CustomPrefs"]["landing-livetv"] == "guide" and client.writes == 0
+
+
+def test_every_jellyfin_user_may_manage_live_tv_recordings(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN)
+    assert jelly.user["Policy"]["EnableLiveTvManagement"] is True and jelly.user["Policy"]["IsAdministrator"] is False  # the rest is kept
+    jelly.calls.clear()
+    client = arr.jellyfin(cfg, ADMIN)
+    assert client.writes == 0, "converged: nothing to write the second time"
