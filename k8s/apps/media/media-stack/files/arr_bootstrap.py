@@ -266,6 +266,9 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
             if item["definitionName"] == definition and item["enable"]:
                 client.call("PUT", f"/indexer/{item['id']}", {**item, "enable": False}, query="?forceSave=true")
                 log(f"prowlarr: indexer {definition} disabled (replaced)")
+    existing = {i["definitionName"]: i for i in client.get("/indexer")}  # one read for the whole loop (70+ indexers)
+    schemas: list[dict[str, Any]] = []  # the definition catalogue is several MB: fetched at most once, and only when something is new
+    batch, attempted, deferred = cfg.get("newIndexersPerRun", 15), 0, 0  # every new indexer costs Prowlarr seconds (it also syncs it to Sonarr/Radarr): a Job deadline must survive 70 of them
     for indexer in cfg["indexers"]:
         creds = {field: os.environ.get(var, "") for field, var in indexer.get("credentials", {}).items()}
         if indexer.get("credentials") and not all(creds.values()):
@@ -275,7 +278,6 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         if "priority" in indexer:
             top["priority"] = indexer["priority"]
         fields = {**creds, **indexer.get("fields", {})}
-        existing = {i["definitionName"]: i for i in client.get("/indexer")}
         if indexer["definition"] in existing:
             if not fields:
                 continue  # created once; the owner may tune it in the UI (priority, limits) without this job reverting it
@@ -284,19 +286,26 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
                 client.call("PUT", f"/indexer/{item['id']}", item, query="?forceSave=true")
                 log(f"prowlarr: indexer {indexer['definition']} updated")
             continue
-        schema = next((s for s in client.get("/indexer/schema") if s.get("definitionName") == indexer["definition"]), None)
+        if attempted >= batch:
+            deferred += 1
+            continue
+        attempted += 1
+        schemas = schemas or client.get("/indexer/schema")
+        schema = next((s for s in schemas if s.get("definitionName") == indexer["definition"]), None)
         if schema is None:
             raise ApiError(f"prowlarr: unknown indexer definition {indexer['definition']}")
         schema.pop("presets", None)
         schema.update(top)
         set_fields(schema, fields)
         try:
-            client.call("POST", "/indexer", schema, query="?forceSave=true")
+            existing[indexer["definition"]] = client.call("POST", "/indexer", schema, query="?forceSave=true") or schema
         except ApiError as error:
             # A public indexer is often down or blocked; that must not fail the job (and page anyone). It is retried next run.
             log(f"WARN prowlarr: indexer {indexer['definition']} not created: {str(error)[:200]}")
             continue
         log(f"prowlarr: indexer {indexer['definition']} created")
+    if deferred:
+        log(f"prowlarr: {deferred} more indexers follow in the next runs (at most {batch} new ones per run)")
     return client
 
 

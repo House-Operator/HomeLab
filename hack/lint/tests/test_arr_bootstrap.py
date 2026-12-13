@@ -333,6 +333,37 @@ def prowlarr_with_p2pbg(cfg: dict[str, Any]) -> None:
     cfg["prowlarr"]["indexers"].append({"definition": "p2pbg", "flaresolverr": False, "priority": 10, "credentials": {"username": "P2PBG_USERNAME", "password": "P2PBG_PASSWORD"}})
 
 
+def test_dozens_of_indexers_cost_one_read_of_the_list_and_one_of_the_multi_megabyte_catalogue(world) -> None:  # noqa: ANN001
+    """~70 indexers: the loop used to GET /indexer (and, for each new one, the whole definition catalogue) once per indexer."""
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    names = [f"site{i}" for i in range(40)]
+    prowlarr.schemas["/api/v1/indexer"] += [{"definitionName": n, "name": n, "fields": [], "presets": [], "tags": []} for n in names]
+    cfg["prowlarr"]["indexers"] += [{"definition": n, "flaresolverr": False, "priority": 40} for n in names]
+    cfg["prowlarr"]["newIndexersPerRun"] = 100
+    assert arr.run(cfg, keys) == 0
+    assert {i["definitionName"] for i in prowlarr.lists["/api/v1/indexer"]} == {"eztv", "yts", *names}
+    assert prowlarr.calls.count(("GET", "/api/v1/indexer/schema")) == 1 and prowlarr.calls.count(("GET", "/api/v1/indexer")) == 1
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(prowlarr) == []
+    assert ("GET", "/api/v1/indexer/schema") not in prowlarr.calls, "converged: the catalogue is not even fetched"
+
+
+def test_new_indexers_are_created_in_batches_so_one_run_stays_inside_the_job_deadline(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    names = [f"site{i}" for i in range(25)]
+    prowlarr.schemas["/api/v1/indexer"] += [{"definitionName": n, "name": n, "fields": [], "presets": [], "tags": []} for n in names]
+    cfg["prowlarr"]["indexers"] += [{"definition": n, "flaresolverr": False} for n in names]
+    cfg["prowlarr"]["newIndexersPerRun"] = 10
+    counts = []
+    for _ in range(4):
+        assert arr.run(cfg, keys) == 0
+        counts.append(len(prowlarr.lists["/api/v1/indexer"]))
+    assert counts == [10, 20, 27, 27], "10 per run (eztv and yts count), the rest in the following runs, then nothing more to do"
+    assert "more indexers follow in the next runs" in capsys.readouterr().out
+
+
 def test_a_stock_indexer_replaced_by_our_own_definition_is_switched_off_not_deleted(world) -> None:  # noqa: ANN001
     fakes, cfg, keys = world
     prowlarr = fakes["prowlarr"]

@@ -259,6 +259,76 @@ bootstrap:
     # `scripts/media-credentials.py --secret alabala-key` (own Secret, so the other accounts need not be retyped); skipped without it.
     - {definition: zamundalife, flaresolverr: false, priority: 15}
     - {definition: alabala-api, flaresolverr: false, priority: 12, credentials: {apikey: ALABALA_API_KEY}}
+    # EVERY other tracker that needs no account (docs/torrents.md lists the ones that do): the 61 other definitions of Prowlarr 3.1.0 that passed a live test on 2026-12-13
+    # without FlareSolverr (internetarchive passed too but its creation times out) (it is only used by eztv and 1337x above; add `flaresolverr: true` to one that starts failing on a Cloudflare challenge).
+    # A site that is down only shows as a Prowlarr health warning; remove an entry to drop an indexer you do not want (it is not deleted from Prowlarr).
+    # English-language, with Movies/TV categories
+    - {definition: Knaben, flaresolverr: false}
+    - {definition: SubsPlease, flaresolverr: false}
+    - {definition: animetosho-xyz, flaresolverr: false}
+    - {definition: bangumi-moe, flaresolverr: false}
+    - {definition: ehentai, flaresolverr: false}
+    - {definition: extratorrent-st, flaresolverr: false}
+    - {definition: kickasstorrents-to, flaresolverr: false}
+    - {definition: shanaproject, flaresolverr: false}
+    - {definition: showrss, flaresolverr: false}
+    - {definition: tokyotosho, flaresolverr: false}
+    - {definition: torrentdownload, flaresolverr: false}
+    - {definition: torrentdownloads, flaresolverr: false}
+    - {definition: uindex, flaresolverr: false}
+    # English-language, other content (anime, music, software, games, adult, e-books...): no Movies/TV categories, Sonarr/Radarr never query them, they serve Prowlarr's own search
+    - {definition: TorrentsCSV, flaresolverr: false}
+    - {definition: blueroms, flaresolverr: false}
+    - {definition: btetree, flaresolverr: false}
+    - {definition: crackingpatching, flaresolverr: false}
+    - {definition: damagnet, flaresolverr: false}
+    - {definition: filemood, flaresolverr: false}
+    - {definition: freejavtorrent, flaresolverr: false}
+    - {definition: linuxtracker, flaresolverr: false}
+    - {definition: mactorrentsdownload, flaresolverr: false}
+    - {definition: magnetdownload, flaresolverr: false}
+    - {definition: mixtapetorrent, flaresolverr: false}
+    - {definition: mypornclub, flaresolverr: false}
+    - {definition: nipponsei, flaresolverr: false}
+    - {definition: onejav, flaresolverr: false}
+    - {definition: pandacd, flaresolverr: false}
+    - {definition: plugintorrent, flaresolverr: false}
+    - {definition: pornxlab, flaresolverr: false}
+    - {definition: sexypics, flaresolverr: false}
+    - {definition: skidrowrepack, flaresolverr: false}
+    - {definition: sukebeinyaasi, flaresolverr: false}
+    - {definition: torrentkitty, flaresolverr: false}
+    - {definition: vstorrent, flaresolverr: false}
+    - {definition: vsttorrents, flaresolverr: false}
+    - {definition: xxxclub, flaresolverr: false}
+    # Other languages (indexer priority 40: on a tie Sonarr/Radarr prefer the English and Bulgarian ones above, see the note on audio languages)
+    - {definition: 0magnet, flaresolverr: false, priority: 40}
+    - {definition: acgrip, flaresolverr: false, priority: 40}
+    - {definition: anibt, flaresolverr: false, priority: 40}
+    - {definition: bigfangroup, flaresolverr: false, priority: 40}
+    - {definition: byrutor, flaresolverr: false, priority: 40}
+    - {definition: catorrent, flaresolverr: false, priority: 40}
+    - {definition: comicat, flaresolverr: false, priority: 40}
+    - {definition: dmhy, flaresolverr: false, priority: 40}
+    - {definition: mikan, flaresolverr: false, priority: 40}
+    - {definition: miobt, flaresolverr: false, priority: 40}
+    - {definition: noname-club, flaresolverr: false, priority: 40}
+    - {definition: opensharing, flaresolverr: false, priority: 40}
+    - {definition: pctorrent, flaresolverr: false, priority: 40}
+    - {definition: pornotorrent, flaresolverr: false, priority: 40}
+    - {definition: rintornet, flaresolverr: false, priority: 40}
+    - {definition: rutor, flaresolverr: false, priority: 40}
+    - {definition: sosulki, flaresolverr: false, priority: 40}
+    - {definition: torrent-pirat, flaresolverr: false, priority: 40}
+    - {definition: torrent9, flaresolverr: false, priority: 40}
+    - {definition: torrentsome, flaresolverr: false, priority: 40}
+    - {definition: torrenttip, flaresolverr: false, priority: 40}
+    - {definition: u3c3, flaresolverr: false, priority: 40}
+    - {definition: world-torrent, flaresolverr: false, priority: 40}
+    - {definition: xxxtor, flaresolverr: false, priority: 40}
+  # At most this many NEW indexers are created per run (every one costs Prowlarr several seconds, it also syncs it to Sonarr and Radarr, and the Job has a deadline):
+  # 70 indexers settle in a handful of runs (10 minutes apart); a converged run creates none.
+  newIndexersPerRun: 15
   # Stock definitions to switch off (kept, just disabled): p2pbg is replaced by p2pbg-homelab above.
   disableIndexers: [p2pbg]
   # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the
