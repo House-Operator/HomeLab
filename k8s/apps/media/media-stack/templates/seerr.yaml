@@ -133,6 +133,18 @@ spec:
       ports:
         - port: {{ $s.port }}
           protocol: TCP
+    {{- range $s.allowFromNamespaces }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .podLabels | nindent 14 }}
+      ports:
+        - port: {{ $s.port }}
+          protocol: TCP
+    {{- end }}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
