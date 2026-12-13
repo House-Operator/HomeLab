@@ -188,7 +188,7 @@ bootstrap:
   image:
     repository: docker.io/library/python
     # renovate: depName=docker.io/library/python
-    tag: "3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+    tag: "3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
   qbittorrent:
     # TRaSH: automatic torrent management + categories => the save path follows the category, completed torrents stay where
     # they are (no move; Sonarr/Radarr hardlink them into media/), no separate incomplete folder (a move would cost IO).
@@ -408,7 +408,7 @@ bazarr:
   image:
     repository: ghcr.io/linuxserver/bazarr
     # renovate: depName=ghcr.io/linuxserver/bazarr
-    tag: "1.6.2@sha256:0cefde35456b7091f6431186d125f70b979584f1761b88e06656384a8e53fada"
+    tag: "1.6.3@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb"
   port: 6767
   configSize: 2Gi
   allowFrom: [arr-bootstrap]
