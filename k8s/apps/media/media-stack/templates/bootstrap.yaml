@@ -29,7 +29,8 @@
       "selfUrl" $url.prowlarr
       "flaresolverr" (dict "tag" "flaresolverr" "url" (printf "http://flaresolverr:%v/" .Values.flaresolverr.port) "timeout" 60)
       "applications" (list (dict "name" "Sonarr" "url" $url.sonarr) (dict "name" "Radarr" "url" $url.radarr))
-      "indexers" $b.indexers) }}
+      "indexers" $b.indexers
+      "disable" (default (list) $b.disableIndexers)) }}
 {{- $_ := set $cfg "bazarr" (merge (dict "url" (printf "http://bazarr:%v" .Values.bazarr.port)) $b.bazarr) }}
 {{- $_ := set $cfg "jellyfin" (merge (dict "url" (printf "http://jellyfin:%v" .Values.jellyfin.port) "host" "jellyfin" "port" .Values.jellyfin.port "tilesDir" "/tiles" "brandingDir" "/branding") $b.jellyfin) }}
 {{- /* Seerr talks to Jellyfin (libraries come from `bootstrap.jellyfin`) and to Sonarr/Radarr with the Configarr profiles */ -}}

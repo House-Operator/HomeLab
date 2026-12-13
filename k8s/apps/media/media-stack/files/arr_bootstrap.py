@@ -260,6 +260,11 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         if result != "ok":
             log(f"prowlarr: application {app['name']} {result}")
     profile = client.get("/appprofile")[0]["id"]
+    for definition in cfg.get("disable", []):  # a stock definition replaced by one of ours: switched off, not deleted
+        for item in client.get("/indexer"):
+            if item["definitionName"] == definition and item["enable"]:
+                client.call("PUT", f"/indexer/{item['id']}", {**item, "enable": False}, query="?forceSave=true")
+                log(f"prowlarr: indexer {definition} disabled (replaced)")
     for indexer in cfg["indexers"]:
         creds = {field: os.environ.get(var, "") for field, var in indexer.get("credentials", {}).items()}
         if indexer.get("credentials") and not all(creds.values()):

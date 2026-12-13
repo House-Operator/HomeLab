@@ -1,0 +1,292 @@
+# HomeLab variant of Prowlarr's stock `p2pbg` definition (kept next to the stock one, own id, so Prowlarr's definition updates never touch it).
+# Why: the stock definition titles every result with the link text of the listing, which on p2pbg is the bare show name ("Elementary"),
+# so Sonarr/Radarr cannot map a result to a season/episode and reject it, and the Bulgarian-audio flag is lost. Here the title is built from
+# what the listing really carries:
+#   - the magnet's dn= name  ("Елементарно Уотсън / Elementary - TV-Rip s02e24"), cleaned to something Sonarr/Radarr parse
+#     ("Elementary - SDTV S02E24"); a season-long box set (s02e01-24) becomes a season pack ("S02");
+#   - the tracker's "torrent has BG audio" flag becomes the word "Bulgarian" at the end (Sonarr/Radarr turn it into the Bulgarian
+#     language, which the custom formats score). Whether English audio is ALSO inside is not shown by the listing: a name that says so
+#     ("Dual", "ENG") is left as it is and scores as dual audio.
+---
+id: p2pbg-homelab
+name: P2PBG (HomeLab)
+description: "P2PBG is a BULGARIAN Private PAY2DL Torrent Tracker for 0DAY / GENERAL"
+language: bg-BG
+type: private
+encoding: UTF-8
+links:
+  - https://www.p2pbg.com/
+
+caps:
+  categorymappings:
+    # movies
+    - {id: 7, cat: TV/Documentary, desc: "Movies Documentary"}
+    - {id: 11, cat: Movies/DVD, desc: "Movies DVD"}
+    - {id: 14, cat: TV, desc: "TV Shows"}
+    - {id: 15, cat: TV, desc: "TV Boxset"}
+    - {id: 24, cat: TV/SD, desc: "TV BG"}
+    - {id: 34, cat: Movies, desc: "Movies BG"}
+    - {id: 35, cat: Movies, desc: "Movies GSM"}
+    - {id: 38, cat: TV/Anime, desc: "Cartoons"}
+    - {id: 59, cat: Movies/SD, desc: "Movies VHS"}
+    - {id: 60, cat: Movies/UHD, desc: "Movies 4K"}
+    - {id: 67, cat: Movies/SD, desc: "Movies SD"}
+    - {id: 68, cat: Movies/HD, desc: "Movies HD"}
+    - {id: 69, cat: Movies, desc: "Movies Pack"}
+    # music
+    - {id: 2, cat: Audio/MP3, desc: "Music Song"}
+    - {id: 3, cat: Audio/Video, desc: "Music DVD"}
+    - {id: 19, cat: Audio/Video, desc: "Music Videos"}
+    - {id: 28, cat: Audio, desc: "Music Album"}
+    - {id: 29, cat: Audio, desc: "Music Discography"}
+    # games
+    - {id: 8, cat: PC/Games, desc: "Games PC ISO"}
+    - {id: 9, cat: PC/Games, desc: "Games PC Rips"}
+    - {id: 12, cat: Console/PS3, desc: "Games PS2"}
+    - {id: 20, cat: Console/PSP, desc: "Games PSP"}
+    - {id: 21, cat: Console/XBox, desc: "Games XboX"}
+    - {id: 22, cat: Console/XBox 360, desc: "Games X360"}
+    - {id: 23, cat: Console/PS3, desc: "Games PS3"}
+    - {id: 33, cat: Console/Wii, desc: "Games Wii"}
+    # appz
+    - {id: 26, cat: PC/ISO, desc: "Appz PC ISO"}
+    - {id: 27, cat: PC, desc: "Appz GSM"}
+    - {id: 30, cat: PC, desc: "Appz Linux"}
+    - {id: 31, cat: PC/0day, desc: "Appz Ripped"}
+    - {id: 49, cat: PC/Mac, desc: "Appz MacOS"}
+    # sports
+    - {id: 5, cat: TV/Sport, desc: "Formula 1"}
+    - {id: 51, cat: TV/Sport, desc: "Sport"}
+    - {id: 57, cat: TV/Sport, desc: "Formula 2"}
+    - {id: 64, cat: TV/Sport, desc: "Football"}
+    - {id: 65, cat: TV/Sport, desc: "E-Sports"}
+    # other
+    - {id: 4, cat: Other, desc: "Other"}
+    - {id: 6, cat: Books, desc: "Books"}
+    - {id: 37, cat: Other/Misc, desc: "Pictures"}
+    - {id: 39, cat: Other, desc: "e-Learning"}
+    # 3x
+    - {id: 13, cat: XXX, desc: "XXX"}
+    - {id: 32, cat: XXX/ImageSet, desc: "XXX Pictures"}
+    - {id: 48, cat: XXX, desc: "XXX BG Amateurs"}
+    - {id: 53, cat: XXX, desc: "XXX Hentai"}
+    - {id: 54, cat: XXX, desc: "XXX 4K"}
+    - {id: 56, cat: XXX, desc: "XXX VR"}
+    - {id: 61, cat: XXX, desc: "XXX OF"}
+    - {id: 66, cat: XXX, desc: "XXX HD"}
+
+  modes:
+    search: [q]
+    tv-search: [q, season, ep]
+    movie-search: [q]
+    music-search: [q]
+    book-search: [q]
+
+settings:
+  - name: username
+    type: text
+    label: Username
+  - name: password
+    type: password
+    label: Password
+  - name: info_magnets
+    type: info
+    label: "About Magnets"
+    default: "IF you do not see Magnets in the results then this means that you are not a <b>Super User</b> or <b>VIP</b>.<br />You will need to visit the <a href=\"https://www.p2pbg.com/marketplace\" target=\"_blank\">MarketPlace</a>."
+  - name: info_results
+    type: info
+    label: "Search results"
+    default: "Only the <b>Base</b> style is supported with this indexer.<br />For best results, change the <b>Torrents per page:</b> setting to <b>100</b> on your account profile."
+  - name: sort
+    type: select
+    label: Sort requested from site
+    default: data
+    options:
+      data: created
+      size: size
+  - name: type
+    type: select
+    label: Order requested from site
+    default: DESC
+    options:
+      DESC: desc
+      ASC: asc
+
+login:
+  path: login
+  method: form
+  form: form.auth-form
+  inputs:
+    uid: "{{ .Config.username }}"
+    pwd: "{{ .Config.password }}"
+    remember: 1
+  error:
+    - selector: div.auth-notice:contains("Incorrect")
+  test:
+    path: /
+    selector: form[action$="logout"]
+
+search:
+  keywordsfilters:
+    - name: re_replace
+      args: ["(?i)\\s+S\\d{1,2}(E\\d{1,3})?\\s*$", ""]
+  paths:
+    # https://www.p2pbg.com/torrents?fakeusernameremembered=&fakepasswordremembered=&search=&category=0&active=0&hidexxx=1
+    - path: torrents
+  allowEmptyInputs: true
+  inputs:
+    category: "{{ if .Categories }}{{ range .Categories }}{{.}};{{end}}{{ else }}0{{ end }}"
+    fakeusernameremembered: ""
+    fakepasswordremembered: ""
+    search: "{{ if .Keywords }}{{ .Keywords }}{{ else }}{{ end }}"
+    # 0 all 1, active, 2 dead
+    active: 0
+    order: "{{ .Config.sort }}"
+    by: "{{ .Config.type }}"
+
+  rows:
+    selector: table.torrent-index__table:not(table.torrent-index__table--recommended) > tbody > tr.torrent-index__row
+
+  fields:
+    category:
+      selector: a[href*="category="]
+      attribute: href
+      filters:
+        - name: querystring
+          args: category
+    title_link:
+      selector: div.torrent-index__name > a:first-child
+    infohash_link:
+      selector: div.torrent-index__name > a:first-child
+      attribute: onclick
+      optional: true
+      filters:
+        - name: regexp
+          args: ([A-F|a-f|0-9]{40})
+    infohash_magnet:
+      selector: a[href^="magnet:?xt="]
+      attribute: href
+      optional: true
+      filters:
+        - name: regexp
+          args: btih:([A-F|a-f|0-9]{40})
+    infohash:
+      text: "{{ if .Result.infohash_link }}{{ .Result.infohash_link }}{{ else }}{{ .Result.infohash_magnet }}{{ end }}"
+    # The name inside the magnet (needs a Super User / VIP account: without magnets the plain link text is used), e.g.
+    #   "Елементарно Уотсън 1080р / Elementary - HDTV-Rip s07e01-13"   ->   "Elementary S07 1080p HDTV Bulgarian"
+    #   "Spider-Man.Brand.New.Day.2026.1080p.WEB-DL.x265-P2pRipTeam (2026)" (a scene name) is used as it is.
+    dn:
+      selector: a[href^="magnet:?xt="]
+      attribute: href
+      optional: true
+      filters:
+        - name: regexp
+          args: dn=([^&]+)
+        - name: urldecode
+    # "<Bulgarian title> / <Original title> - <Quality>-Rip sXXeYY": the original title between " / " and " - "
+    show:
+      text: "{{ .Result.dn }}"
+      filters:
+        - name: regexp
+          args: "\\s/\\s(.+?)\\s+-\\s+(?:HD)?TV[ ._-]?Rip"
+    # s02e24 | s02e01-24 (whole season = season pack) | s02e05-08 | s02
+    sxe:
+      text: "{{ .Result.dn }}"
+      filters:
+        - name: regexp
+          args: "(?i)\\b(s\\d{1,2}(?:e\\d{1,3}(?:-\\d{1,3})?)?)\\b"
+        - name: re_replace
+          args: ["(?i)^s(\\d{1,2})e0?1-\\d{1,3}$", "S${1}"]
+        - name: re_replace
+          args: ["(?i)^s(\\d{1,2})e(\\d{1,3})-(\\d{1,3})$", "S${1}E${2}-E${3}"]
+        - name: re_replace
+          args: ["(?i)^s(\\d{1,2})e(\\d{1,3})$", "S${1}E${2}"]
+        - name: re_replace
+          args: ["(?i)^s(\\d{1,2})$", "S${1}"]
+    # the resolution is written in the Bulgarian title, with a Cyrillic "р": "1080р"
+    res:
+      text: "{{ .Result.dn }}"
+      filters:
+        - name: regexp
+          args: "(\\d{3,4})\\u0440"
+    hdtv:
+      text: "{{ .Result.dn }}"
+      filters:
+        - name: regexp
+          args: "(?i)\\b(HDTV)[ ._-]?Rip"
+    quality_a:
+      text: "{{ if .Result.res }}{{ .Result.res }}p HDTV{{ else }}{{ .Result.hdtv }}{{ end }}"
+    quality:
+      text: "{{ if .Result.quality_a }}{{ .Result.quality_a }}{{ else }}SDTV{{ end }}"
+    # the tracker's "Торента е с БГ аудио" flag
+    bg_audio:
+      selector: img[src*="torrent-flag-bg-audio"]
+      attribute: src
+      optional: true
+    # NB: Prowlarr's template engine cannot nest {{ if }}: one level per field
+    plain:
+      text: "{{ if .Result.dn }}{{ .Result.dn }}{{ else }}{{ .Result.title_link }}{{ end }}"
+    title_a:
+      text: "{{ if .Result.show }}{{ .Result.show }} {{ .Result.sxe }} {{ .Result.quality }}{{ else }}{{ .Result.plain }}{{ end }}"
+    title:
+      text: "{{ if .Result.bg_audio }}{{ .Result.title_a }} Bulgarian{{ else }}{{ .Result.title_a }}{{ end }}"
+    title_download:
+      text: "{{ .Result.title }}"
+      filters:
+        - name: urlencode
+    details:
+      text: "torrents/{{ .Result.infohash }}"
+    download:
+      text: "download.php?id={{ .Result.infohash }}&f={{ .Result.title_download }}.torrent"
+    magnet:
+      selector: a[href^="magnet:?xt="]
+      attribute: href
+      optional: true
+    poster:
+      selector: a:has(img[src*="/torrentimg/pic"])
+      attribute: data-overlib
+      filters:
+        - name: regexp
+          args: src=\"(.*?)\"
+    # two flavours
+    date_day:
+      # Yesterday
+      # Вчера
+      selector: td:nth-last-child(5):not(:contains("/"))
+      # auto adjusted by site account profile
+      optional: true
+      filters:
+        - name: re_replace
+          args: ["(?i)сейчас|Сега", "now"]
+        - name: re_replace
+          args: ["(?i)сегодня|Днес", "Today"]
+        - name: re_replace
+          args: ["(?i)вчера|Вчера", "Yesterday"]
+    date_year:
+      # 14/03/2019
+      selector: td:nth-last-child(5):contains("/")
+      # auto adjusted by site account profile
+      optional: true
+      filters:
+        - name: dateparse
+          args: "dd/MM/yyyy"
+    date:
+      text: "{{ if or .Result.date_day .Result.date_year }}{{ or .Result.date_day .Result.date_year }}{{ else }}now{{ end }}"
+    size:
+      selector: td:nth-last-child(4)
+    seeders:
+      selector: td:nth-last-child(3)
+    leechers:
+      selector: td:nth-last-child(2)
+    grabs:
+      selector: td:nth-last-child(1)
+    downloadvolumefactor:
+      text: 1
+    uploadvolumefactor:
+      text: 1
+    minimumratio:
+      text: 1.0
+    minimumseedtime:
+      # 3 days (as seconds = 3 x 24 x 60 x 60)
+      text: 259200
+# xbtit customised

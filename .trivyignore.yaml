@@ -131,6 +131,15 @@ misconfigurations:
       frigate-credentials SealedSecret injected via envFrom. The real secrets stay
       in that SealedSecret; this ConfigMap is safe to store in git.
 
+  - id: AVD-KSV-0109
+    paths:
+      - k8s/apps/media/media-stack/templates/prowlarr-definitions.yaml
+    statement: >-
+      False positive on a FIELD NAME: the custom Prowlarr indexer definition (files/prowlarr/p2pbg-homelab.yml) describes the
+      tracker's login form, whose password input is called `pwd`; its value is the template reference `{{ .Config.password }}`,
+      which Prowlarr fills from the credentials stored in its own database (the bootstrap passes them from the
+      `media-credentials` SealedSecret). No secret value is in this ConfigMap.
+
   - id: AVD-KSV-01010
     paths:
       - k8s/apps/media/frigate/templates/configmap-config.yaml

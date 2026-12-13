@@ -57,6 +57,11 @@ spec:
         {{- if $app.db }}
         {{ $.Values.db.clientLabel }}: "true"
         {{- end }}
+      {{- if $app.customDefinitions }}
+      annotations:
+        # Prowlarr reads custom definitions at start: a changed definition rolls the pod
+        checksum/definitions: {{ include (print $.Template.BasePath "/prowlarr-definitions.yaml") $ | sha256sum }}
+      {{- end }}
     spec:
       {{- include "media-stack.podSpec" $ | nindent 6 }}
       initContainers:
@@ -125,6 +130,11 @@ spec:
               mountPath: /run
             - name: tmp
               mountPath: /tmp
+            {{- if $app.customDefinitions }}
+            - name: custom-definitions
+              mountPath: /config/Definitions/Custom
+              readOnly: true
+            {{- end }}
             {{- if $app.media }}
             {{- include "media-stack.volumeMount" $ | nindent 12 }}
             {{- end }}
@@ -139,6 +149,11 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 512Mi
+        {{- if $app.customDefinitions }}
+        - name: custom-definitions
+          configMap:
+            name: prowlarr-definitions
+        {{- end }}
         {{- if $app.media }}
         {{- include "media-stack.volume" $ | nindent 8 }}
         {{- end }}
