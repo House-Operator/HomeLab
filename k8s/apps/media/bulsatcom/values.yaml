@@ -6,8 +6,8 @@ image:
   repository: ghcr.io/house-operator/bulsatcom-k8s
   # Own app: version + digest come from the GitHub Release of bulsatcom-k8s; keep the
   # tag equal to the chart targetRevision in application.yaml (one Renovate PR bumps both).
-  # renovate: datasource=custom.house-operator-release depName=ghcr.io/house-operator/bulsatcom-k8s packageName=bulsatcom-k8s tag=1.0.5
-  digest: "sha256:76d4d80beb124add7e4051a4e650b9dd38259494422ff0f2ba40196bde62baa5"
+  # renovate: datasource=custom.house-operator-release depName=ghcr.io/house-operator/bulsatcom-k8s packageName=bulsatcom-k8s tag=1.0.6
+  digest: "sha256:e9d74d8e2f96652697eab362cc7e18e603803f2d32458da0ce89173f9c8d8a67"
   pullPolicy: IfNotPresent
 
 # Private GHCR package — pull via the sealed dockerconfigjson secret.
