@@ -497,6 +497,15 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
             continue  # the user chose something: never overwrite it
         client.call("POST", "/Users/Configuration", {**conf, **defaults}, query=f"?userId={person['Id']}")
         log(f"jellyfin: language defaults set for {person['Name']}")
+    landing = cfg.get("landing", {})  # the web client's "default screen" per library, kept in each user's display preferences
+    for person in client.get("/Users") if landing else []:
+        query = f"?userId={person['Id']}&client=emby"
+        prefs = client.get(f"/DisplayPreferences/usersettings{query}")
+        custom = prefs.get("CustomPrefs") or {}
+        missing = {k: v for k, v in landing.items() if not custom.get(k)}  # a screen the user chose is never overwritten
+        if missing:
+            client.call("POST", "/DisplayPreferences/usersettings", {**prefs, "CustomPrefs": {**custom, **missing}}, query=query)
+            log(f"jellyfin: default screen {sorted(missing)} set for {person['Name']}")
     if "liveTv" in cfg:
         live_tv(client, cfg["liveTv"], iptv_token)
         if "recording" in cfg["liveTv"]:

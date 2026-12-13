@@ -281,6 +281,9 @@ bootstrap:
       HardwareDecodingCodecs: [h264, hevc, mpeg2video, vc1, vp9]
     # Bulgarian audio when the file has it, otherwise the original track with Bulgarian subtitles ("Smart" shows subtitles when the
     # audio language differs from the preferred one). Jellyfin uses ISO 639-2 codes.
+    # The web client's "default screen" (profile > Home > Default screen), stored per user; applied only where the user has none.
+    # Live TV opens on Channels (stock: On Now). Values of the client: programs, guide, channels, recordings, schedule, seriestimers.
+    landing: {landing-livetv: channels}
     userDefaults: {AudioLanguagePreference: bul, SubtitleLanguagePreference: bul, SubtitleMode: Smart}
     # Pictures for the four home-screen tiles (name of the Jellyfin view -> file in files/tiles/, 1280x720 JPEG; a ConfigMap, so keep each
     # well under 1 MiB in total). Uploaded when the tile has none or the file changed; a tile whose view does not exist yet is retried.
@@ -359,8 +362,6 @@ jellyfin:
   # archive belongs on the hdd class (raise the zfs quota of hdd/k8s/prod-media first, as for the media volume).
   # Replace the web client's tab icon and home-screen icons with files/favicon/ (an init container swaps them in a copy of the client). false = stock icons.
   favicon: true
-  # Live TV (sidebar, home tile) opens on Channels (tab 2) instead of On Now: a small script injected into the web client copy (files/favicon/livetv-channels.js). false = stock behaviour.
-  liveTvChannelsTab: true
   recordingsPath: /recordings
   recordingsSize: 10Gi
   recordingsStorageClass: nvme

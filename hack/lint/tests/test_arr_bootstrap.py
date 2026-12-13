@@ -447,6 +447,7 @@ class JellyfinFake:
         self.folders: list[dict[str, Any]] = []
         self.encoding: dict[str, Any] = {"HardwareAccelerationType": "none", "EnableTonemapping": False, "HardwareDecodingCodecs": ["h264"], "Other": 1}
         self.server: dict[str, Any] = {"LibraryMonitorDelay": 60, "LibraryUpdateDuration": 30, "ServerName": "HomeLab", "Other": 1}
+        self.display: dict[str, Any] = {"Id": "3ce5b65d", "Client": "emby", "SortBy": "SortName", "CustomPrefs": {"skipForwardLength": "30000"}}
         self.keys: list[dict[str, Any]] = []
         self.livetv: dict[str, Any] = {"PrePaddingSeconds": 0, "PostPaddingSeconds": 0, "EnableRecordingSubfolders": False, "RecordingPath": None}
         self.images: dict[str, bytes] = {}
@@ -520,6 +521,12 @@ class JellyfinFake:
             saved = {**body, "Id": body.get("Id") or f"id{len(items)}"}  # same Id = update in place
             items[:] = [i for i in items if i["Id"] != saved["Id"]] + [saved]
             return 200, saved, {}
+        if path == "/DisplayPreferences/usersettings":
+            assert self.user and query["userId"] == self.user["Id"] and query["client"] == "emby"
+            if method == "POST":
+                self.display = body
+                return 204, None, {}
+            return 200, self.display, {}
         if path == "/Users" and method == "GET":
             return 200, [self.user], {}
         if path == "/Users/Configuration" and method == "POST":
@@ -598,6 +605,7 @@ def jellyfin_cfg(url: str) -> dict[str, Any]:
         "tiles": {"Movies": "movies.jpg", "Shows": "shows.jpg", "Live TV": "livetv.jpg", "Recordings": "recordings.jpg"}, "tilesDir": TILES_DIR, "branding": True, "brandingDir": BRANDING_DIR,
          "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
         "server": {"LibraryMonitorDelay": 5, "LibraryUpdateDuration": 5},
+        "landing": {"landing-livetv": "channels"},
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
         "liveTv": {
@@ -632,6 +640,7 @@ def test_jellyfin_wizard_libraries_nvenc_and_language_defaults_then_nothing_to_d
     assert jelly.completed and jelly.user["Name"] == "owner"
     assert {(f["Name"], f["CollectionType"], tuple(f["Locations"])) for f in jelly.folders} == {("Movies", "movies", ("/data/media/movies",)), ("Shows", "tvshows", ("/data/media/tv",))}
     assert jelly.encoding["HardwareAccelerationType"] == "nvenc" and jelly.encoding["Other"] == 1  # unmanaged settings survive
+    assert jelly.display["CustomPrefs"] == {"skipForwardLength": "30000", "landing-livetv": "channels"} and jelly.display["SortBy"] == "SortName"
     assert jelly.server["LibraryMonitorDelay"] == 5 and jelly.server["LibraryUpdateDuration"] == 5 and jelly.server["Other"] == 1
     assert jelly.user["Configuration"]["AudioLanguagePreference"] == "bul" and jelly.user["Configuration"]["SubtitleMode"] == "Smart"
     jelly.calls.clear()
@@ -829,3 +838,12 @@ def test_run_with_the_admin_account_sets_up_jellyfin_then_seerr_and_converges(wo
     assert arr.run(cfg, keys) == 0
     changes = [c for n in ("jellyfin", "seerr") for c in fakes[n].calls if c[0] != "GET" and "AuthenticateByName" not in c[1] and "/auth/jellyfin" not in c[1] and not c[1].endswith("/test")]
     assert changes == []
+
+
+def test_a_default_screen_the_user_chose_is_never_overwritten(media_servers) -> None:  # noqa: ANN001
+    jelly, _, cfg, _ = media_servers
+    arr.jellyfin(cfg, ADMIN)  # first run creates the user
+    jelly.display["CustomPrefs"]["landing-livetv"] = "guide"
+    jelly.calls.clear()
+    client = arr.jellyfin(cfg, ADMIN)
+    assert jelly.display["CustomPrefs"]["landing-livetv"] == "guide" and client.writes == 0
