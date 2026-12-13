@@ -30,6 +30,7 @@
       "flaresolverr" (dict "tag" "flaresolverr" "url" (printf "http://flaresolverr:%v/" .Values.flaresolverr.port) "timeout" 60)
       "applications" (list (dict "name" "Sonarr" "url" $url.sonarr) (dict "name" "Radarr" "url" $url.radarr))
       "indexers" $b.indexers
+      "newIndexersPerRun" (default 15 $b.newIndexersPerRun)
       "disable" (default (list) $b.disableIndexers)) }}
 {{- $_ := set $cfg "bazarr" (merge (dict "url" (printf "http://bazarr:%v" .Values.bazarr.port)) $b.bazarr) }}
 {{- $_ := set $cfg "jellyfin" (merge (dict "url" (printf "http://jellyfin:%v" .Values.jellyfin.port) "host" "jellyfin" "port" .Values.jellyfin.port "tilesDir" "/tiles" "brandingDir" "/branding") $b.jellyfin) }}

@@ -845,3 +845,21 @@ def test_media_alerts_cover_the_exporters_and_the_dashboard_ships_next_to_the_ot
     assert model["uid"] == "media-stack" and len(model["panels"]) > 10
     assert all(p["datasource"]["uid"] == "prometheus" for p in model["panels"]), "the provisioned Prometheus datasource has uid `prometheus`"
     assert len({p["id"] for p in model["panels"]}) == len(model["panels"])
+
+
+def test_open_indexers_are_unique_need_no_account_and_foreign_ones_rank_behind_the_english_ones() -> None:
+    """The ~70 account-free definitions (docs/torrents.md lists the rest): one entry each; a tracker with credentials names its secret keys."""
+    entries = values()["bootstrap"]["indexers"]
+    names = [e["definition"] for e in entries]
+    assert len(names) == len(set(names)) and len(names) > 60
+    for entry in entries:
+        if "credentials" in entry:
+            assert all(re.fullmatch(r"[A-Z0-9_]+", var) for var in entry["credentials"].values()), entry
+    open_entries = [e for e in entries if "credentials" not in e]
+    assert {e["definition"] for e in open_entries if e.get("flaresolverr")} == {"eztv", "1337x"}, "FlareSolverr is one Chrome: only where the site needs it"
+    foreign = [e for e in open_entries if e.get("priority") == 40]
+    assert {"rutor", "torrent9", "mikan", "torrentsome"} <= {e["definition"] for e in foreign}, "non-English trackers sit behind the English and Bulgarian ones (priority is compared before seeders)"
+    assert {e["definition"]: e["priority"] for e in open_entries if e.get("priority", 25) < 25} == {"zamundalife": 15}, "only the Bulgarian tracker is ahead of the default 25"
+    assert 1 <= values()["bootstrap"]["newIndexersPerRun"] <= 25, "the Job has a deadline of 600 s and every new indexer costs seconds"
+    (cfg,) = [d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap"]
+    assert json.loads(cfg["data"]["bootstrap.json"])["prowlarr"]["newIndexersPerRun"] == values()["bootstrap"]["newIndexersPerRun"]
