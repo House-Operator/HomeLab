@@ -12,12 +12,14 @@
       "categories" (dict "tv" (printf "%s/torrents/tv" .Values.media.mountPath) "movies" (printf "%s/torrents/movies" .Values.media.mountPath))) }}
 {{- $_ := set $cfg "sonarr" (dict
       "url" $url.sonarr
+      "profile" (dict "name" .Values.configarr.sonarr.profile "adoptFrom" $b.qualityProfile.adoptFrom)
       "rootFolders" (list (printf "%s/media/tv" .Values.media.mountPath))
       "mediaManagement" (dict "copyUsingHardlinks" true "deleteEmptyFolders" true)
       "completedDownloadHandling" (dict "enableCompletedDownloadHandling" true "autoRedownloadFailed" true)
       "downloadClient" (dict "name" "qBittorrent" "host" "qbittorrent" "port" .Values.qbittorrent.port "categoryField" "tvCategory" "category" "tv" "removeCompleted" false)) }}
 {{- $_ := set $cfg "radarr" (dict
       "url" $url.radarr
+      "profile" (dict "name" .Values.configarr.radarr.profile "adoptFrom" $b.qualityProfile.adoptFrom)
       "rootFolders" (list (printf "%s/media/movies" .Values.media.mountPath))
       "mediaManagement" (dict "copyUsingHardlinks" true "deleteEmptyFolders" true)
       "completedDownloadHandling" (dict "enableCompletedDownloadHandling" true "autoRedownloadFailed" true)

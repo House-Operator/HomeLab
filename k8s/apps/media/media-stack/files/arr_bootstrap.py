@@ -217,7 +217,27 @@ def servarr(name: str, cfg: dict[str, Any], key: str) -> Client:
     result = ensure_object(client, "/downloadclient", dc["name"], "QBittorrent", fields, top)
     if result != "ok":
         log(f"{name}: download client {dc['name']} {result}")
+    if cfg.get("profile", {}).get("adoptFrom"):
+        adopt_profile(client, name, cfg["profile"]["name"], cfg["profile"]["adoptFrom"])
     return client
+
+
+def adopt_profile(client: Client, name: str, wanted: str, stock: list[str]) -> None:
+    """Move every series/movie that sits on a stock profile to the managed HD profile (Configarr: language + release scoring).
+
+    Only the stock names in `stock` are touched, so a profile you made yourself keeps its items. Skipped until Configarr has created
+    the profile (it runs every 6 h; the next 10-minute run picks it up). One bulk call, nothing when converged.
+    """
+    ids = {p["name"]: p["id"] for p in client.get("/qualityprofile")}
+    if wanted not in ids:
+        log(f"{name}: profile {wanted} does not exist yet (Configarr has not run): items stay where they are")
+        return
+    kind, field = ("series", "seriesIds") if name == "sonarr" else ("movie", "movieIds")
+    leave = {ids[n] for n in stock if n in ids and n != wanted}
+    moving = [i["id"] for i in client.get(f"/{kind}") if i["qualityProfileId"] in leave]
+    if moving:
+        client.call("PUT", f"/{kind}/editor", {field: moving, "qualityProfileId": ids[wanted]})
+        log(f"{name}: {len(moving)} {kind} moved to the {wanted} profile")
 
 
 def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:

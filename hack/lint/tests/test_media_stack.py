@@ -380,15 +380,19 @@ def configarr() -> tuple[dict[str, Any], dict[str, Any]]:
     return yaml.safe_load(text), job
 
 
-def test_configarr_scores_bulgarian_audio_below_a_good_release_group_but_dual_audio_higher() -> None:
+def test_configarr_language_order_dual_audio_then_bulgarian_only_then_english_only() -> None:
     config, job = configarr()
     bg = values()["configarr"]["bulgarian"]
-    assert 0 < bg["audioScore"] < bg["dualAudioScore"], "dual audio (EN+BG) must outrank Bulgarian-only"
+    english_only = 0  # no language format matches: the release scores nothing for language
+    bulgarian_only = bg["audioScore"]
+    dual = bg["audioScore"] + bg["dualAudioScore"]  # a dual release has a Bulgarian track too: the formats stack
+    assert english_only < bulgarian_only < dual, "dual audio > Bulgarian only > English only"
+    assert bg["dualTagScore"] > 0
     # the language bonus may outrank release-group tiers (TRaSH: 1700-1800, wanted on purpose) but never TRaSH's "unwanted" formats (-10000)
     assert bg["audioScore"] + bg["dualAudioScore"] + bg["dualTagScore"] < 10000
     for app in ("sonarr", "radarr"):
         defs = {d["trash_id"]: d for d in config["customFormatDefinitions"] if d["trash_id"].endswith(f"-{app}")}
-        assert set(defs) == {f"homelab-bg-audio-{app}", f"homelab-dual-audio-{app}", f"homelab-dual-tag-{app}"}
+        assert set(defs) == {f"homelab-{n}-{app}" for n in ("bg-audio", "dual-audio", "dual-tag")}
         language_specs = lambda d: [s for s in d["specifications"] if s["implementation"] == "LanguageSpecification"]  # noqa: E731
         assert len(language_specs(defs[f"homelab-bg-audio-{app}"])) == 1  # the Language spec stands ALONE: mixed with regex specs it never matched
         assert len(language_specs(defs[f"homelab-dual-audio-{app}"])) == 2  # English AND Bulgarian, both required
@@ -396,6 +400,14 @@ def test_configarr_scores_bulgarian_audio_below_a_good_release_group_but_dual_au
         assert assigned[f"homelab-bg-audio-{app}"] == bg["audioScore"] and assigned[f"homelab-dual-audio-{app}"] == bg["dualAudioScore"]
     assert job["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]["app"] == "configarr"
     assert job["spec"]["concurrencyPolicy"] == "Forbid"
+
+
+def test_the_bootstrap_adopts_items_from_stock_profiles_into_the_configarr_profile() -> None:
+    docs = render()
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])
+    for app in ("sonarr", "radarr"):
+        assert cfg[app]["profile"]["name"] == values()["configarr"][app]["profile"]
+        assert cfg[app]["profile"]["name"] not in cfg[app]["profile"]["adoptFrom"] and "Any" in cfg[app]["profile"]["adoptFrom"]
 
 
 def test_configarr_reads_the_arr_keys_from_the_secret_and_runs_hardened() -> None:

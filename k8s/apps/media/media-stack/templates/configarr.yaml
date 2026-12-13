@@ -1,5 +1,5 @@
-# Configarr: TRaSH Guides quality profiles / custom formats / naming for Sonarr and Radarr, from Git, plus our Bulgarian-audio
-# formats ("dual audio EN+BG when possible"). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
+# Configarr: TRaSH Guides quality profiles / custom formats / naming for Sonarr and Radarr, from Git, plus our language
+# formats (dual audio EN+BG, then Bulgarian only, then English only). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
 {{- $c := .Values.configarr }}
 {{- $bg := $c.bulgarian }}
 {{- $ns := .Release.Namespace }}

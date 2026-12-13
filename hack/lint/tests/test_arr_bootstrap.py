@@ -73,6 +73,13 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
             if path in fake.single:
                 if self.command == "GET":
                     return 200, fake.single[path]
+            if path.endswith(("/series/editor", "/movie/editor")) and self.command == "PUT":  # bulk editor: {seriesIds|movieIds, qualityProfileId}
+                body = self.body()
+                ids = body.get("seriesIds") or body.get("movieIds")
+                for item in fake.lists[path.removesuffix("/editor")]:
+                    if item["id"] in ids:
+                        item["qualityProfileId"] = body["qualityProfileId"]
+                return 202, []
             for base, items in fake.lists.items():
                 if path == base and self.command == "GET":
                     out = json.loads(json.dumps(items))
@@ -153,6 +160,10 @@ def servarr_fake(category_field: str, masked: bool = False) -> Fake:
         schema("QBittorrent", ["host", "port", "useSsl", category_field, "initialState", "password"]),
         schema("Other", ["x"]),
     ]
+    fake.lists["/api/v3/qualityprofile"] = [{"id": 1, "name": "Any"}, {"id": 4, "name": "HD-1080p"}, {"id": 5, "name": "Ultra-HD"}, {"id": 7, "name": "HD Managed"}, {"id": 8, "name": "Mine"}]
+    fake.lists["/api/v3/series" if category_field == "tvCategory" else "/api/v3/movie"] = [
+        {"id": 1, "qualityProfileId": 4}, {"id": 2, "qualityProfileId": 5}, {"id": 3, "qualityProfileId": 7}, {"id": 4, "qualityProfileId": 8}
+    ]
     fake.lists["/api/v3/notification"] = []
     fake.schemas["/api/v3/notification"] = [schema("MediaBrowser", ["host", "port", "useSsl", "urlBase", "apiKey", "notify", "updateLibrary"]), schema("Other", ["x"])]
     return fake
@@ -201,8 +212,8 @@ def world():
     url = {name: f"http://127.0.0.1:{s.server_address[1]}" for name, s in servers.items()}
     cfg = {
         "qbittorrent": {"url": url["qb"], "preferences": {"save_path": "/data/torrents", "auto_tmm_enabled": True}, "categories": {"tv": "/data/torrents/tv", "movies": "/data/torrents/movies"}},
-        "sonarr": {"url": url["sonarr"], "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
-        "radarr": {"url": url["radarr"], "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
+        "sonarr": {"url": url["sonarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
+        "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
@@ -256,6 +267,24 @@ def test_drift_is_repaired_and_unmanaged_fields_are_left_alone(world) -> None:  
     media = sonarr.single["/api/v3/config/mediamanagement"]
     assert media["copyUsingHardlinks"] is True and media["recycleBin"] == "/data/recycle"
     assert fakes["qb"].single["/api/v2/app/preferences"]["auto_tmm_enabled"] is True
+
+
+def test_items_on_stock_profiles_move_to_the_managed_hd_profile_and_your_own_profile_is_left_alone(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    assert arr.run(cfg, keys) == 0
+    for app, kind in (("sonarr", "series"), ("radarr", "movie")):
+        assert [i["qualityProfileId"] for i in fakes[app].lists[f"/api/v3/{kind}"]] == [7, 7, 7, 8], app  # 4 = "Mine" stays
+    assert "2 series moved to the HD Managed profile" in capsys.readouterr().out
+    fakes["sonarr"].calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(fakes["sonarr"]) == [], "converged: nothing to move"
+
+
+def test_profile_adoption_waits_for_configarr_to_create_the_profile(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fakes["radarr"].lists["/api/v3/qualityprofile"] = [p for p in fakes["radarr"].lists["/api/v3/qualityprofile"] if p["name"] != "HD Managed"]
+    assert arr.run(cfg, keys) == 0
+    assert [i["qualityProfileId"] for i in fakes["radarr"].lists["/api/v3/movie"]] == [4, 5, 7, 8]
+    assert "profile HD Managed does not exist yet" in capsys.readouterr().out
 
 
 def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(world, capsys) -> None:  # noqa: ANN001
