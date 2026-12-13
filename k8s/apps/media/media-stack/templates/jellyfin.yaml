@@ -96,19 +96,14 @@ spec:
       port: {{ $j.port }}
       targetPort: http
 {{- end }}
-{{- $webCopy := or $j.favicon $j.liveTvChannelsTab }}
-{{- if $webCopy }}
+{{- if $j.favicon }}
 ---
-# What we change in Jellyfin's web client (files/favicon/): tab icon + home-screen icons derived from the wordmark's emblem, and a small
-# script that opens Live TV on Channels (livetv-channels.js).
+# The icons of Jellyfin's web client (files/favicon/): tab icon + home-screen icons, derived from the wordmark's emblem.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: jellyfin-favicon
   namespace: {{ .Release.Namespace }}
-data:
-  livetv-channels.js: |
-    {{- $.Files.Get "files/favicon/livetv-channels.js" | nindent 4 }}
 binaryData:
   {{- range $name := list "favicon.ico" "touchicon72.png" "touchicon114.png" "touchicon144.png" "touchicon180.png" "touchicon512.png" }}
   {{ $name }}: {{ $.Files.Get (printf "files/favicon/%s" $name) | b64enc }}
@@ -145,7 +140,7 @@ spec:
       # The tab icon / home-screen icons are files of the web client inside the image (names carry a content hash, so they change with every
       # image). The init container copies the client into an emptyDir, swaps the icons by glob (a glob that matches nothing fails the pod
       # loudly instead of silently keeping the stock icon) and Jellyfin serves that copy (JELLYFIN_WEB_DIR). files/favicon/ holds the pictures.
-      {{- if $webCopy }}
+      {{- if $j.favicon }}
       initContainers:
         - name: web-icons
           image: {{ $j.image.repository }}:{{ $j.image.tag }}
@@ -157,19 +152,11 @@ spec:
             - |
               cp -r /jellyfin/jellyfin-web/. /web/
               swap() { found=0; for f in "$1"/$2; do [ -f "$f" ] && cp "$3" "$f" && found=1; done; [ "$found" = 1 ] || { echo "no stock icon matches $1/$2: the web client layout changed" >&2; exit 1; }; }
-              {{- if $j.favicon }}
               swap /web 'favicon.*.ico' /icons/favicon.ico
               swap /web 'touchicon.*.png' /icons/touchicon180.png
               swap /web 'touchicon144.*.png' /icons/touchicon144.png
               for size in 72 114 144 512; do swap /web/favicons "touchicon$size.png" "/icons/touchicon$size.png"; done
               swap /web/favicons touchicon.png /icons/touchicon180.png
-              {{- end }}
-              {{- if $j.liveTvChannelsTab }}
-              # Live TV opens on Channels: the script is loaded first thing in <head> (fails loudly when the client's index.html changed)
-              cp /icons/livetv-channels.js /web/livetv-channels.js
-              grep -q '<head>' /web/index.html || { echo "no <head> in index.html: the web client layout changed" >&2; exit 1; }
-              sed -i 's#<head>#<head><script src="livetv-channels.js"></script>#' /web/index.html
-              {{- end }}
           resources:
             requests:
               cpu: 10m
@@ -195,7 +182,7 @@ spec:
             {{- end }}
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: compute,video,utility
-            {{- if $webCopy }}
+            {{- if $j.favicon }}
             - name: JELLYFIN_WEB_DIR # the copy with our icons (init container web-icons)
               value: /web
             {{- end }}
@@ -236,7 +223,7 @@ spec:
             - name: internal-ca
               mountPath: /internal-ca
               readOnly: true
-            {{- if $webCopy }}
+            {{- if $j.favicon }}
             - name: web
               mountPath: /web
               readOnly: true
@@ -251,7 +238,7 @@ spec:
         - name: internal-ca
           configMap:
             name: internal-ca
-        {{- if $webCopy }}
+        {{- if $j.favicon }}
         - name: web
           emptyDir:
             sizeLimit: 256Mi
