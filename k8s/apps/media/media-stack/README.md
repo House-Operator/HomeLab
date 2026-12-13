@@ -122,6 +122,10 @@ Seerr (seerr.lan: search, Request) -> Radarr/Sonarr (Configarr profiles) -> Prow
   scrollbars) and `files/branding/logo.png` (the wordmark, replaces the Jellyfin logo in the header and on the login page) are applied by arr-bootstrap as
   Jellyfin's Custom CSS (the logo is inlined into the CSS as a data URI). Edit the files, not the UI (the next run, 10 min, restores them); set
   `bootstrap.jellyfin.branding: false` to hand the CSS back to the UI. Jellyfin 12 themes through `--jf-*` CSS variables: change the colours in the `:root` block.
+- **Browser tab icon**: `files/favicon/` (the triangle emblem of the wordmark: `favicon.ico` + home-screen `touchicon*.png`). The icons are files inside the Jellyfin
+  image (Custom CSS cannot change them), so the init container `web-icons` copies the web client (60 MB) into an emptyDir, swaps the icons by glob and Jellyfin serves
+  that copy (`JELLYFIN_WEB_DIR=/web`). A glob that matches nothing (Jellyfin changed its web layout) fails the pod loudly. `jellyfin.favicon: false` = stock icons.
+  Browsers cache favicons hard: close the tab / hard-refresh, or open the site once in a private window to see it.
 - **Live TV (bulsatcom IPTV)**: arr-bootstrap adds one M3U tuner and one XMLTV guide to Jellyfin, pointing at the gateway's in-cluster Service
   (`bulsatcom.bulsatcom.svc.cluster.local:8080/playlist.m3u` and `/epg.xml`), both with the gateway's access token from the sealed `iptv-token`
   secret (`scripts/media-credentials.py --secret iptv-token`; rotate = run it again, the bootstrap updates both URLs in place). Threadfin is not needed

@@ -96,6 +96,19 @@ spec:
       port: {{ $j.port }}
       targetPort: http
 {{- end }}
+{{- if $j.favicon }}
+---
+# The icons of Jellyfin's web client (files/favicon/): tab icon + home-screen icons, derived from the wordmark's emblem.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jellyfin-favicon
+  namespace: {{ .Release.Namespace }}
+binaryData:
+  {{- range $name := list "favicon.ico" "touchicon72.png" "touchicon114.png" "touchicon144.png" "touchicon180.png" "touchicon512.png" }}
+  {{ $name }}: {{ $.Files.Get (printf "files/favicon/%s" $name) | b64enc }}
+  {{- end }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -124,6 +137,39 @@ spec:
       hostAliases:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      # The tab icon / home-screen icons are files of the web client inside the image (names carry a content hash, so they change with every
+      # image). The init container copies the client into an emptyDir, swaps the icons by glob (a glob that matches nothing fails the pod
+      # loudly instead of silently keeping the stock icon) and Jellyfin serves that copy (JELLYFIN_WEB_DIR). files/favicon/ holds the pictures.
+      {{- if $j.favicon }}
+      initContainers:
+        - name: web-icons
+          image: {{ $j.image.repository }}:{{ $j.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          command:
+            - sh
+            - -ec
+            - |
+              cp -r /jellyfin/jellyfin-web/. /web/
+              swap() { found=0; for f in "$1"/$2; do [ -f "$f" ] && cp "$3" "$f" && found=1; done; [ "$found" = 1 ] || { echo "no stock icon matches $1/$2: the web client layout changed" >&2; exit 1; }; }
+              swap /web 'favicon.*.ico' /icons/favicon.ico
+              swap /web 'touchicon.*.png' /icons/touchicon180.png
+              swap /web 'touchicon144.*.png' /icons/touchicon144.png
+              for size in 72 114 144 512; do swap /web/favicons "touchicon$size.png" "/icons/touchicon$size.png"; done
+              swap /web/favicons touchicon.png /icons/touchicon180.png
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: web
+              mountPath: /web
+            - name: favicon
+              mountPath: /icons
+              readOnly: true
+      {{- end }}
       containers:
         - name: jellyfin
           image: {{ $j.image.repository }}:{{ $j.image.tag }}
@@ -136,6 +182,10 @@ spec:
             {{- end }}
             - name: NVIDIA_DRIVER_CAPABILITIES
               value: compute,video,utility
+            {{- if $j.favicon }}
+            - name: JELLYFIN_WEB_DIR # the copy with our icons (init container web-icons)
+              value: /web
+            {{- end }}
             # .NET reads root certificates from these directories (the system store first, then ours): the internal CA is trusted in addition.
             - name: SSL_CERT_DIR
               value: /etc/ssl/certs:/internal-ca
@@ -173,6 +223,11 @@ spec:
             - name: internal-ca
               mountPath: /internal-ca
               readOnly: true
+            {{- if $j.favicon }}
+            - name: web
+              mountPath: /web
+              readOnly: true
+            {{- end }}
             {{- include "media-stack.volumeMountReadOnly" . | nindent 12 }}
             - name: recordings
               mountPath: {{ $j.recordingsPath }}
@@ -183,6 +238,14 @@ spec:
         - name: internal-ca
           configMap:
             name: internal-ca
+        {{- if $j.favicon }}
+        - name: web
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: favicon
+          configMap:
+            name: jellyfin-favicon
+        {{- end }}
         - name: config
           persistentVolumeClaim:
             claimName: jellyfin-config

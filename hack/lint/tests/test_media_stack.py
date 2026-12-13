@@ -190,8 +190,8 @@ def test_arr_apps_are_hardened_and_the_only_root_container_has_just_cap_chown() 
         for init in spec.get("initContainers", []):
             sc = init["securityContext"]
             assert sc["allowPrivilegeEscalation"] is False and sc["readOnlyRootFilesystem"] is True, f"{name}/{init['name']}"
-            if init["name"] in {"copy-app", "seed-config"}:  # unprivileged helpers: copy /app (FlareSolverr), seed qBittorrent.conf / Bazarr config.yaml
-                assert name in {"flaresolverr", "qbittorrent", "bazarr"} and "add" not in sc["capabilities"], name
+            if init["name"] in {"copy-app", "seed-config", "web-icons"}:  # unprivileged helpers: copy /app (FlareSolverr), seed qBittorrent.conf / Bazarr config.yaml, Jellyfin web client + our icons
+                assert name in {"flaresolverr", "qbittorrent", "bazarr", "jellyfin"} and "add" not in sc["capabilities"], name
                 assert sc["capabilities"]["drop"] == ["ALL"] and "runAsUser" not in sc, name
                 continue
             assert init["name"] == "chown-run" and init["command"][0] == "chown", f"{name}: unexpected initContainer {init['name']}"
@@ -585,6 +585,22 @@ def test_jellyfin_theme_ships_in_a_configmap_the_bootstrap_job_mounts() -> None:
     assert [m["mountPath"] for m in job["containers"][0]["volumeMounts"] if m["name"] == "branding"] == [cfg["brandingDir"]]
     assert any(v["name"] == "branding" and v["configMap"]["name"] == "jellyfin-branding" for v in job["volumes"])
     assert sum(len(str(v)) for v in (*theme["data"].values(), *theme["binaryData"].values())) < 262_144, "must fit the last-applied annotation without SSA"
+
+
+def test_jellyfin_serves_a_copy_of_its_web_client_with_our_icons() -> None:
+    docs = render()
+    icons = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "jellyfin-favicon")
+    assert sorted(icons["binaryData"]) == ["favicon.ico", "touchicon114.png", "touchicon144.png", "touchicon180.png", "touchicon512.png", "touchicon72.png"]
+    assert (CHART / "files/favicon/favicon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00", "favicon.ico must be an ICO"
+    pod = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "jellyfin")["spec"]["template"]["spec"]
+    (init,) = pod["initContainers"]
+    main = pod["containers"][0]
+    assert init["image"] == main["image"], "the copy must come from the very image that serves it"
+    assert {"name": "JELLYFIN_WEB_DIR", "value": "/web"} in main["env"]
+    assert init["securityContext"]["readOnlyRootFilesystem"] and all(m["name"] in {"web", "favicon"} for m in init["volumeMounts"])
+    assert next(m for m in main["volumeMounts"] if m["name"] == "web")["readOnly"] is True
+    assert any(v["name"] == "favicon" and v["configMap"]["name"] == "jellyfin-favicon" for v in pod["volumes"])
+    assert "exit 1" in init["command"][2], "an icon that is not found (client layout changed) must fail the pod, not keep the stock icon silently"
 
 
 def test_the_tiles_configmap_is_applied_server_side_because_its_pictures_exceed_the_last_applied_annotation_limit() -> None:

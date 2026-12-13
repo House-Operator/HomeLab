@@ -334,6 +334,8 @@ jellyfin:
   # Live TV recordings: their own volume (NOT the media volume: that one is mounted whole, once, read-only for the player). Size it for
   # what you want to keep around: an hour of HD IPTV is roughly 3-6 GB. nvme = fast and proven here; it is node-local, so a bigger
   # archive belongs on the hdd class (raise the zfs quota of hdd/k8s/prod-media first, as for the media volume).
+  # Replace the web client's tab icon and home-screen icons with files/favicon/ (an init container swaps them in a copy of the client). false = stock icons.
+  favicon: true
   recordingsPath: /recordings
   recordingsSize: 10Gi
   recordingsStorageClass: nvme
