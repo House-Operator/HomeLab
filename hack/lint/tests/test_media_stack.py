@@ -716,3 +716,14 @@ def test_the_bulgarian_trackers_zamunda_and_alabala_are_indexers_alabala_with_it
     assert "credentials" not in indexers["zamundalife"] and indexers["zamundalife"]["flaresolverr"] is False  # public, no Cloudflare in front
     assert indexers["alabala-api"]["credentials"] == {"apikey": "ALABALA_API_KEY"}  # the schema field of the definition is `apikey`
     assert indexers["p2pbg-homelab"]["priority"] <= indexers["zamundalife"]["priority"] < 25  # Bulgarian trackers before the public English ones
+
+
+def test_bazarr_uses_the_arr_db_role_not_sqlite() -> None:
+    dep = deployments(render())["bazarr"]["spec"]["template"]
+    assert dep["metadata"]["labels"][values()["db"]["clientLabel"]] == "true", "without it the arr-db NetworkPolicy drops the connection"
+    env = {e["name"]: e for e in dep["spec"]["containers"][0]["env"]}
+    assert env["POSTGRES_ENABLED"]["value"] == "true" and env["POSTGRES_HOST"]["value"] == f"{values()['db']['name']}-rw"
+    assert env["POSTGRES_DATABASE"]["value"] == "bazarr" == next(iter(values()["db"]["roles"]["bazarr"]))
+    for key, secret_key in (("POSTGRES_USERNAME", "username"), ("POSTGRES_PASSWORD", "password")):
+        ref = env[key]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"]) == ("arr-db-bazarr", secret_key)
