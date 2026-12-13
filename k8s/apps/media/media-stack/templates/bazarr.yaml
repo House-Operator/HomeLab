@@ -46,6 +46,9 @@ spec:
     - name: http
       port: {{ $b.port }}
       targetPort: http
+    - name: metrics
+      port: {{ .Values.metrics.exportarr.port }}
+      targetPort: metrics
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -158,6 +161,7 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- include "media-stack.volumeMount" . | nindent 12 }}
+        {{- include "media-stack.exporter" (dict "root" . "name" "bazarr" "port" $b.port "keyName" "BAZARR_API_KEY") | nindent 8 }}
       volumes:
         - name: config
           persistentVolumeClaim:

@@ -32,6 +32,9 @@ spec:
     - name: http
       port: {{ $app.port }}
       targetPort: http
+    - name: metrics
+      port: {{ $.Values.metrics.exportarr.port }}
+      targetPort: metrics
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -138,6 +141,7 @@ spec:
             {{- if $app.media }}
             {{- include "media-stack.volumeMount" $ | nindent 12 }}
             {{- end }}
+        {{- include "media-stack.exporter" (dict "root" $ "name" $name "port" $app.port "keyName" (print $p "_API_KEY")) | nindent 8 }}
       volumes:
         - name: config
           persistentVolumeClaim:

@@ -1,0 +1,27 @@
+# The namespace is default-deny: Prometheus (namespace `monitoring`) may reach each exporter, and Jellyfin's /metrics, on that one port and nothing else.
+# One policy per scrape target (the `media-stack.metricsTargets` helper), so no app gains a port it does not export.
+{{- range $app, $port := include "media-stack.metricsTargets" . | fromJson }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-{{ $app }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $app }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.metrics.namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: {{ $port }}
+          protocol: TCP
+{{- end }}

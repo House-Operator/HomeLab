@@ -487,6 +487,8 @@ class JellyfinFake:
                 self.server = body
                 return 204, None, {}
             return 200, self.server, {}
+        if path == "/System/Restart" and method == "POST":
+            return 204, None, {}
         if path == "/System/Configuration/encoding":
             if method == "POST":
                 self.encoding = body
@@ -604,7 +606,7 @@ def jellyfin_cfg(url: str) -> dict[str, Any]:
         "libraryUpdate": {"sonarr": ["onDownload", "onRename"], "radarr": ["onDownload", "onMovieDelete"]},
         "tiles": {"Movies": "movies.jpg", "Shows": "shows.jpg", "Live TV": "livetv.jpg", "Recordings": "recordings.jpg"}, "tilesDir": TILES_DIR, "branding": True, "brandingDir": BRANDING_DIR,
          "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
-        "server": {"LibraryMonitorDelay": 5, "LibraryUpdateDuration": 5},
+        "server": {"LibraryMonitorDelay": 5, "LibraryUpdateDuration": 5, "EnableMetrics": True},
         "landing": {"landing-livetv": "channels"},
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
@@ -646,6 +648,22 @@ def test_jellyfin_wizard_libraries_nvenc_and_language_defaults_then_nothing_to_d
     jelly.calls.clear()
     client = arr.jellyfin(cfg, ADMIN)
     assert client.writes == 0 and [c for c in jelly.calls if c[0] != "GET" and c[1] != "/Users/AuthenticateByName"] == []
+
+
+def test_jellyfin_is_restarted_once_when_metrics_are_switched_on_and_never_again(media_servers) -> None:  # noqa: ANN001
+    """/metrics is mapped when the server starts: the run that flips EnableMetrics restarts Jellyfin at its very end, later runs do not."""
+    jelly, _, cfg, _ = media_servers
+    client = arr.jellyfin(cfg, ADMIN)
+    assert jelly.server["EnableMetrics"] is True and client.restart_pending is True
+    assert ("POST", "/System/Restart") not in jelly.calls, "restarting in the middle of the run would break the steps that follow"
+    arr.restart_jellyfin(client)
+    assert jelly.calls.count(("POST", "/System/Restart")) == 1 and client.restart_pending is False
+    arr.restart_jellyfin(client)
+    assert jelly.calls.count(("POST", "/System/Restart")) == 1
+    jelly.calls.clear()
+    again = arr.jellyfin(cfg, ADMIN)
+    arr.restart_jellyfin(again)
+    assert again.restart_pending is False and ("POST", "/System/Restart") not in jelly.calls  # already on: nothing to restart
 
 
 def test_jellyfin_live_tv_adds_the_tuner_and_guide_with_the_token_then_nothing_to_do(media_servers, capsys) -> None:  # noqa: ANN001

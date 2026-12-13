@@ -48,3 +48,41 @@ spec:
           annotations:
             summary: "The media volume cannot hardlink between torrents/ and media/"
             description: "media-selftest fails: /data is not a single mount, the folders are on different devices, or link(2) is denied. Imports would be copies."
+    # The apps themselves. Pod availability (Seerr, FlareSolverr, a crash-looping pod) is already covered by kube-prometheus-stack's
+    # KubePodNotReady / KubePodCrashLooping / KubeDeploymentReplicasMismatch and the volumes by KubePersistentVolumeFillingUp (media-data included).
+    - name: media-stack-apps
+      rules:
+        # up == 0 = the exporter (or Jellyfin's /metrics) does not answer; the exporters answer 500 when their app is down
+        - alert: MediaMetricsTargetDown
+          expr: up{namespace="{{ .Release.Namespace }}", pod!~"{{ .Values.db.name }}-.*"} == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: {{ `"{{ $labels.pod }} cannot be scraped"` }}
+            description: {{ `"Prometheus gets no metrics from {{ $labels.pod }} ({{ $labels.job }}). Its exporter answers 500 when the app behind it is down or its API key is wrong; Jellyfin needs EnableMetrics (arr-bootstrap sets it and restarts Jellyfin once)."` }}
+        - alert: ArrHealthError
+          expr: |
+            {__name__=~"(sonarr|radarr|prowlarr)_system_health_issues", type="error", namespace="{{ .Release.Namespace }}"} > 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: {{ `"{{ $labels.app }} reports a health error"` }}
+            description: {{ `"{{ $labels.message }} ({{ $labels.wikiurl }}). Same list as System > Status in the app."` }}
+        - alert: BazarrHealthIssue
+          expr: bazarr_system_health_issues{namespace="{{ .Release.Namespace }}"} > 0
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Bazarr reports a health issue"
+            description: {{ `"{{ $labels.issue }}: {{ $labels.object }}"` }}
+        - alert: QBittorrentApiUnreachable
+          expr: qbittorrent_up{namespace="{{ .Release.Namespace }}"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The qBittorrent exporter cannot use qBittorrent's API"
+            description: "qBittorrent is down, or its password-less pod-network whitelist no longer admits the exporter (WebUI AuthSubnetWhitelist, values qbittorrent.podNetwork)."

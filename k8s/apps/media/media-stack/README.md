@@ -10,7 +10,8 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `pvc-media.yaml` | **`media-data`**: the ONE volume for downloads and library (`hdd-media`, 500 Gi, RWO, xfs) |
 | `cronjob-selftest.yaml` | hourly: creates the folder layout and proves `torrents/` -> `media/` can hardlink (one mount, one device, link count 2) |
 | `cronjob-audit.yaml` | daily: finds files that were **copied** instead of hardlinked (same size, link count 1 in both trees); fails => alert |
-| `prometheusrule.yaml` | `MediaImportCopiedFiles`, `ArrBootstrapFailing`, `ConfigarrFailing`, `MediaHardlinkSelfTestFailing` |
+| `prometheusrule.yaml` | alerts: `MediaImportCopiedFiles`, `ArrBootstrapFailing`, `ConfigarrFailing`, `MediaHardlinkSelfTestFailing`, `MediaMetricsTargetDown`, `ArrHealthError`, `BazarrHealthIssue`, `QBittorrentApiUnreachable` |
+| `servicemonitor.yaml`, `networkpolicy-prometheus.yaml`, `qbittorrent-exporter.yaml` | **Prometheus**: what is scraped and who may reach it, see [Monitoring](#monitoring) |
 | `networkpolicy-default-deny.yaml` | default deny ingress; components add their own allow policies |
 | `arr-db.yaml`, `networkpolicy-arr-db.yaml`, `arr-*.sealedsecret.yaml` | Postgres (CloudNativePG `arr-db`) for the arrs + their random sealed secrets (`scripts/media-secrets.py`) |
 | `arr.yaml` | **Prowlarr, Sonarr, Radarr**: one template over `arr` in `values.yaml` (config PVC on `nvme`, Service, Deployment, NetworkPolicy) |
@@ -35,6 +36,22 @@ This chart is the foundation every media app is added to. Today it holds the fou
 - **Database**: Postgres via `<APP>__POSTGRES__*` env (databases created by `arr-db.yaml`; the apps do not create them). No SQLite on a zvol.
 - **Update policy**: the apps' built-in updater is off (`UPDATE__MECHANISM=Docker`); Renovate bumps the digest-pinned tag (`version-<upstream>` for linuxserver, see `.github/renovate.json5`).
 - Add `<name>.lan` etc. to your LAN DNS only if external-dns/Pi-hole has not created it (the route's hostname is picked up automatically).
+
+## Monitoring
+
+Prometheus (kube-prometheus-stack) scrapes every app through `servicemonitor.yaml`; the namespace is default-deny, so `networkpolicy-prometheus.yaml` admits the
+Prometheus pod to each exporter port and nothing else. Grafana: dashboard **Media stack** (folder *Media*, `monitoring-config/media-stack-dashboard`).
+
+| App | Source of the metrics | Examples |
+|---|---|---|
+| Sonarr, Radarr, Prowlarr, Bazarr | an **exportarr** sidecar per pod (`exporter` container, port `metrics` 9707): reads the app's API on `127.0.0.1` with the key from `arr-api-keys` | `sonarr_episode_missing_total`, `radarr_movie_downloaded_total`, `*_system_health_issues`, `prowlarr_indexer_enabled_total`, `bazarr_subtitles_wanted_total` |
+| qBittorrent | its **own Deployment** `qbittorrent-exporter` (the qBittorrent pod's egress is locked down, so no sidecar): reads the API through the Service, password-less like the arrs | `qbittorrent_torrents_count{status}`, `qbittorrent_total_peer_connections`, `qbittorrent_up` |
+| Jellyfin | its native `/metrics` (`EnableMetrics`, set by arr-bootstrap, which restarts Jellyfin once when it flips it on) | .NET runtime, `http_request_duration_seconds_*`; **no** sessions or streams (GPU: nvidia-gpu-exporter) |
+| arr-db (Postgres) | CloudNativePG PodMonitor + its own dashboard | |
+| Seerr, FlareSolverr | none (no metrics endpoint) | pod availability: kube-state-metrics alerts of kube-prometheus-stack |
+
+`/metrics` of Jellyfin is unauthenticated and therefore also reachable on `jellyfin.lan` and the LAN address (runtime counters only, no media data).
+A new component with metrics: expose a `metrics` port, add it to the `media-stack.metricsTargets` helper (one ServiceMonitor entry and one NetworkPolicy come from it).
 
 ## Rules for adding a component (enforced by `hack/lint/tests/test_media_stack.py`)
 

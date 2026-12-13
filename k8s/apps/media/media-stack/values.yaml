@@ -168,7 +168,7 @@ qbittorrent:
     tag: "5.3.1@sha256:f9ce3b344bcbb2b5921392879a2a8347fe03b52ee4c66fbe35ef5bc526545a5c"
   port: 8080
   configSize: 1Gi
-  allowFrom: [sonarr, radarr, arr-bootstrap]
+  allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter]
   podNetwork: 10.244.0.0/16 # whitelisted for password-less API access; must equal the cluster's pod CIDR
   # Never reachable from the egress: private ranges, link-local, CGNAT, loopback.
   egressExcept: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
@@ -271,9 +271,11 @@ bootstrap:
     libraries:
       - {name: Movies, type: movies, path: /data/media/movies}
       - {name: Shows, type: tvshows, path: /data/media/tv}
+    # EnableMetrics publishes /metrics (runtime + HTTP metrics, scraped by Prometheus, see `metrics` below). Jellyfin maps the endpoint only at
+    # start-up, so the bootstrap restarts it ONCE, when it switches this on (never again while it stays on).
     # Jellyfin waits LibraryMonitorDelay seconds after a file change (its own real-time monitor AND the update calls of Sonarr/Radarr)
     # and LibraryUpdateDuration seconds before telling clients; the defaults are 60 / 30. Short = new episodes show up within seconds.
-    server: {LibraryMonitorDelay: 5, LibraryUpdateDuration: 5}
+    server: {LibraryMonitorDelay: 5, LibraryUpdateDuration: 5, EnableMetrics: true}
     # Turing (RTX 4000): NVENC/NVDEC for h264/hevc/vp9/vc1/mpeg2, no AV1 decode. HEVC output stays off (browsers/TVs can't take it).
     encoding:
       HardwareAccelerationType: nvenc
@@ -342,6 +344,38 @@ bazarr:
   resources:
     requests: {cpu: 50m, memory: 256Mi}
     limits: {memory: 1Gi}
+
+# Prometheus (kube-prometheus-stack in `monitoring`). Everything below is scraped through the ServiceMonitors in templates/servicemonitor.yaml
+# and admitted by one NetworkPolicy per target (templates/networkpolicy-prometheus.yaml; the namespace is default-deny):
+#   - Sonarr, Radarr, Prowlarr, Bazarr: an exportarr sidecar (localhost -> the app's API, with the API key from arr-api-keys): library size,
+#     missing/cut-off items, queue, health issues, indexer statistics.
+#   - qBittorrent: its own Deployment (the pod's egress is locked to the internet, so no sidecar): it reads the API through the Service, password-less
+#     like the arr apps (WebUI\AuthSubnetWhitelist), and exports torrents per status, peers, DHT and totals.
+#   - Jellyfin: its native /metrics (EnableMetrics, set by arr-bootstrap): .NET runtime and HTTP request metrics. It exposes no sessions or
+#     streams; the GPU is covered by nvidia-gpu-exporter.
+#   - arr-db: the CloudNativePG PodMonitor + dashboard; Seerr and FlareSolverr have no metrics endpoint (pod availability is in the
+#     kube-state-metrics alerts of kube-prometheus-stack). Alerts: templates/prometheusrule.yaml; dashboard: monitoring-config (media-stack-dashboard).
+metrics:
+  namespace: monitoring
+  interval: 30s
+  exportarr:
+    image:
+      repository: ghcr.io/onedr0p/exportarr
+      # renovate: depName=ghcr.io/onedr0p/exportarr
+      tag: "v2.3.0@sha256:af535d94061cf97a52e1661945ffba78c03f9443eae7c0da1a80a5a4be56b520"
+    port: 9707
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  qbittorrent:
+    image:
+      repository: ghcr.io/esanchezm/prometheus-qbittorrent-exporter
+      # renovate: depName=ghcr.io/esanchezm/prometheus-qbittorrent-exporter
+      tag: "v1.8.0@sha256:f27cc3b38a7383353ccdd8517f6b57187cc90ad9e6504049630c25e111f590e9"
+    port: 8000
+    resources:
+      requests: {cpu: 10m, memory: 48Mi}
+      limits: {memory: 128Mi}
 
 # Jellyfin: the player. Official image (runs as any uid; no s6-overlay, so no root init), NVENC through the `nvidia` runtime class
 # and one time-sliced GPU replica (like Frigate). SQLite only: config + metadata and the image cache are `nvme` volumes; the transcode

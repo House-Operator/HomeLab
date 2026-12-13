@@ -70,3 +70,45 @@ itself stays non-root, read-only, capability-free.
     - name: run
       mountPath: /run
 {{- end }}
+
+{{/*
+Prometheus exporter sidecar of an *arr app (exportarr): reads the app's API over localhost with the API key of the sealed secret and
+serves /metrics on the `metrics` port. Arguments: dict "root" $ "name" <exportarr subcommand> "port" <app port> "keyName" <key in arr-api-keys>.
+*/}}
+{{- define "media-stack.exporter" -}}
+{{- $e := .root.Values.metrics.exportarr }}
+- name: exporter
+  image: {{ $e.image.repository }}:{{ $e.image.tag }}
+  args: [{{ .name }}]
+  securityContext:
+    {{- include "media-stack.containerSecurity" .root | nindent 4 }}
+  env:
+    - name: PORT
+      value: {{ $e.port | quote }}
+    - name: URL
+      value: http://127.0.0.1:{{ .port }}
+    - name: APIKEY
+      valueFrom:
+        secretKeyRef:
+          name: arr-api-keys
+          key: {{ .keyName }}
+    # queue, missing / cut-off items, indexer statistics (a few more API calls per scrape)
+    - name: ENABLE_ADDITIONAL_METRICS
+      value: "true"
+  ports:
+    - name: metrics
+      containerPort: {{ $e.port }}
+  readinessProbe:
+    tcpSocket: {port: metrics}
+    periodSeconds: 10
+  resources:
+    {{- toYaml $e.resources | nindent 4 }}
+{{- end }}
+
+{{/* Every app whose metrics Prometheus scrapes: pod label `app` -> port. One ServiceMonitor and one NetworkPolicy per entry. */}}
+{{- define "media-stack.metricsTargets" -}}
+{{- $m := .Values.metrics }}
+{{- $targets := dict "bazarr" $m.exportarr.port "jellyfin" .Values.jellyfin.port "qbittorrent-exporter" $m.qbittorrent.port }}
+{{- range $name, $_ := .Values.arr }}{{- $_ := set $targets $name $m.exportarr.port }}{{- end }}
+{{- toJson $targets }}
+{{- end }}
