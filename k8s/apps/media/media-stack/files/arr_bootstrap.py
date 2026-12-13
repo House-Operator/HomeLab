@@ -285,6 +285,10 @@ def form_pairs(prefix: str, values: dict[str, Any], current: dict[str, Any]) -> 
     return pairs
 
 
+# The per-language flags of a Bazarr language profile item (all strings). A new Bazarr version may add one: add it here, existing profiles get rewritten.
+BAZARR_ITEM_FLAGS = {"hi": "False", "forced": "False", "audio_exclude": "False", "audio_only_include": "False"}
+
+
 def bazarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     client = Client(cfg["url"], keys["bazarr"], "/api", header="X-API-KEY")
     wait_ready(client, "/system/ping")
@@ -320,12 +324,14 @@ def bazarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     profile = {
         "profileId": cfg["profileId"], "name": cfg["profileName"], "cutoff": None, "mustContain": [], "mustNotContain": [],
         "originalFormat": False, "tag": None,
-        "items": [{"id": i + 1, "language": code, "audio_exclude": "False", "hi": "False", "forced": "False"} for i, code in enumerate(wanted_languages)],
+        "items": [{"id": i + 1, "language": code, **BAZARR_ITEM_FLAGS} for i, code in enumerate(wanted_languages)],
     }  # fmt: skip
     have = client.get("/system/languages/profiles")
+    # Every flag must be present: Bazarr only fills missing ones in at startup, and its indexer then dies with KeyError on the next
+    # one it needs (`audio_only_include` since 1.6), so no subtitle is ever searched. A profile written before this was complete is rewritten.
     same = len(have) == 1 and have[0]["profileId"] == cfg["profileId"] and have[0]["name"] == cfg["profileName"] and [
         i["language"] for i in have[0]["items"]
-    ] == wanted_languages
+    ] == wanted_languages and all(set(BAZARR_ITEM_FLAGS) <= set(i) for i in have[0]["items"])
     if not same:
         pairs.append(("languages-profiles", json.dumps([profile])))
     if pairs:
