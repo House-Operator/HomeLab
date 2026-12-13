@@ -7,6 +7,7 @@ renders that touches the media volume is checked here, so a later app cannot rei
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -738,3 +739,22 @@ def test_home_assistant_may_call_seerr_from_its_own_namespace() -> None:
     assert peer["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "haos"} and peer["podSelector"]["matchLabels"] == {"app": "home-assistant"}
     assert rule["ports"] == [{"port": values()["seerr"]["port"], "protocol": "TCP"}]
     assert len(policy["spec"]["ingress"]) == 2, "the namespace-local rule (arr-bootstrap) stays"
+
+
+def test_every_image_pin_of_the_stack_is_tracked_by_renovate() -> None:
+    """Each `tag: "...@sha256:..."` in the values file has the `# renovate: depName=...` comment of format F1 right above it (a pin without
+    it is never bumped), and the depName is the repository next to it."""
+    lines = (CHART / "values.yaml").read_text().splitlines()
+    pins = [i for i, line in enumerate(lines) if re.match(r'\s+tag:\s+"[^"@]+@sha256:[a-f0-9]{64}"', line)]
+    assert len(pins) >= 12, "the stack has at least 12 image pins"
+    for i in pins:
+        comment = lines[i - 1].strip()
+        repo = lines[i - 2].split("repository:")[1].strip()
+        assert comment == f"# renovate: depName={repo}", f"values.yaml:{i + 1}: {repo} has no renovate comment"
+    assert not [line for line in lines if re.match(r"\s+image:\s+\S+@sha256:", line)], "an inline image string cannot be tracked: split it into repository/tag"
+
+
+def test_renovate_cannot_propose_the_junk_qbittorrent_tag_or_a_postgres_major() -> None:
+    config = (CHART.parents[3] / ".github/renovate.json5").read_text()
+    assert '"ghcr.io/linuxserver/qbittorrent"' in config and 'allowedVersions: "<10.0.0"' in config  # PR #275: 5.3.1 -> 20.04.1
+    assert re.search(r'matchPackageNames: \["ghcr.io/cloudnative-pg/postgresql"\],\s+matchUpdateTypes: \["major"\],\s+enabled: false', config)

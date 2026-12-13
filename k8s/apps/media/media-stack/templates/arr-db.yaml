@@ -11,7 +11,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "0"
 spec:
   instances: {{ .Values.db.instances }}
-  imageName: {{ .Values.db.image }}
+  imageName: {{ .Values.db.image.repository }}:{{ .Values.db.image.tag }}
   enableSuperuserAccess: false
   storage:
     size: {{ .Values.db.storage.size }}
