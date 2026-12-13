@@ -3,6 +3,7 @@
 {{- $c := .Values.configarr }}
 {{- $bg := $c.bulgarian }}
 {{- $aq := $c.anyQuality }}
+{{- $fa := $c.foreignAudio }}
 {{- $ns := .Release.Namespace }}
 ---
 apiVersion: v1
@@ -49,6 +50,17 @@ data:
           - {name: "{{ . }}p", implementation: ResolutionSpecification, negate: false, required: false, fields: {value: {{ . }}}}
           {{- end }}
           - {name: "Not Bulgarian", implementation: LanguageSpecification, negate: true, required: true, fields: {value: {{ $id }}}}
+      - trash_id: homelab-foreign-audio-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "Audio only in a language other than English, Bulgarian{{ if $fa.allowOriginalLanguage }} or the title's own original language{{ end }}: blocked (a Russian dub of an American show)"
+        name: "Foreign audio only"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - {name: "Not English", implementation: LanguageSpecification, negate: true, required: true, fields: {value: 1}}
+          - {name: "Not Bulgarian", implementation: LanguageSpecification, negate: true, required: true, fields: {value: {{ $id }}}}
+          {{- if $fa.allowOriginalLanguage }}
+          - {name: "Not the original language", implementation: LanguageSpecification, negate: true, required: true, fields: {value: -2}}
+          {{- end }}
       {{- range $res, $score := $aq.resolutionScores }}
       - trash_id: homelab-res-{{ $res }}-{{ $app }}
         trash_scores: {default: 0}
@@ -78,6 +90,8 @@ data:
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualTagScore }}}]
           - trash_ids: [homelab-sd-only-bg-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $aq.sdBlockScore }}}]
+          - trash_ids: [homelab-foreign-audio-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $fa.blockScore }}}]
           {{- range $res, $score := $aq.resolutionScores }}
           - trash_ids: [homelab-res-{{ $res }}-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $score }}}]
