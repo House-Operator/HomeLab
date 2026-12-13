@@ -380,26 +380,24 @@ def configarr() -> tuple[dict[str, Any], dict[str, Any]]:
     return yaml.safe_load(text), job
 
 
-def test_configarr_language_policy_dual_audio_first_then_english_and_bulgarian_only_is_refused() -> None:
+def test_configarr_language_order_dual_audio_then_bulgarian_only_then_english_only() -> None:
     config, job = configarr()
     bg = values()["configarr"]["bulgarian"]
-    assert bg["audioScore"] == 0, "a Bulgarian-only dub must get no bonus over a plain English release"
-    assert bg["onlyScore"] <= -10000, "Bulgarian without English must fall below any minimum format score"
-    assert bg["dualAudioScore"] > 0 and bg["dualTagScore"] > 0
+    english_only = 0  # no language format matches: the release scores nothing for language
+    bulgarian_only = bg["audioScore"]
+    dual = bg["audioScore"] + bg["dualAudioScore"]  # a dual release has a Bulgarian track too: the formats stack
+    assert english_only < bulgarian_only < dual, "dual audio > Bulgarian only > English only"
+    assert bg["dualTagScore"] > 0
     # the language bonus may outrank release-group tiers (TRaSH: 1700-1800, wanted on purpose) but never TRaSH's "unwanted" formats (-10000)
     assert bg["audioScore"] + bg["dualAudioScore"] + bg["dualTagScore"] < 10000
     for app in ("sonarr", "radarr"):
         defs = {d["trash_id"]: d for d in config["customFormatDefinitions"] if d["trash_id"].endswith(f"-{app}")}
-        assert set(defs) == {f"homelab-{n}-{app}" for n in ("bg-audio", "bg-only", "dual-audio", "dual-tag")}
+        assert set(defs) == {f"homelab-{n}-{app}" for n in ("bg-audio", "dual-audio", "dual-tag")}
         language_specs = lambda d: [s for s in d["specifications"] if s["implementation"] == "LanguageSpecification"]  # noqa: E731
         assert len(language_specs(defs[f"homelab-bg-audio-{app}"])) == 1  # the Language spec stands ALONE: mixed with regex specs it never matched
         assert len(language_specs(defs[f"homelab-dual-audio-{app}"])) == 2  # English AND Bulgarian, both required
-        only = language_specs(defs[f"homelab-bg-only-{app}"])
-        assert [(x["fields"]["value"] == 1, x["negate"], x["required"]) for x in only if x["name"] == "Not English"] == [(True, True, True)]  # NOT English, required
-        assert len(only) == 2 and all(x["required"] for x in only)  # ... AND Bulgarian
         assigned = {tid: s["assign_scores_to"][0]["score"] for s in config[app]["main"]["custom_formats"] for tid in s["trash_ids"]}
         assert assigned[f"homelab-bg-audio-{app}"] == bg["audioScore"] and assigned[f"homelab-dual-audio-{app}"] == bg["dualAudioScore"]
-        assert assigned[f"homelab-bg-only-{app}"] == bg["onlyScore"]
     assert job["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]["app"] == "configarr"
     assert job["spec"]["concurrencyPolicy"] == "Forbid"
 

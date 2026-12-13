@@ -369,11 +369,10 @@ seerr:
 
 # Configarr (TRaSH Guides): quality profiles, custom formats, quality definitions and naming in Sonarr/Radarr, from Git. Runs
 # on a schedule (and `kubectl -n media-stack create job --from=cronjob/configarr configarr-now`); needs github.com for the
-# TRaSH repos. Language policy, ours: (1) a release with English AND Bulgarian audio wins ("dual audio"), (2) otherwise English
-# only (the subtitles come from Bazarr: English + Bulgarian), (3) a release with Bulgarian audio but NO English is refused.
-# The dual-audio bonus deliberately outranks TRaSH's release-group tiers (1700-1800) so a dual release wins over a better-group
-# English one, but never over TRaSH's "unwanted" formats (-10000: bad encodes, BR-DISK, ...) nor below the profile's minimum
-# score, so quality floors still hold.
+# TRaSH repos. Language order, ours (best first): (1) English AND Bulgarian audio in one release ("dual audio"), (2) Bulgarian
+# audio only, (3) English only (subtitles come from Bazarr: English + Bulgarian). The bonuses deliberately outrank TRaSH's
+# release-group tiers (1700-1800) so a dual / Bulgarian release wins over a better-group English one, but never over TRaSH's
+# "unwanted" formats (-10000: bad encodes, BR-DISK, ...) nor below the profile's minimum score, so quality floors still hold.
 configarr:
   schedule: "37 */6 * * *"
   image:
@@ -402,8 +401,7 @@ configarr:
   # Custom formats evaluate the parsed LANGUAGES of a release (Sonarr/Radarr read BG/Bulgarian/ENG from the name and skip "BG subs"),
   # not the raw name. NB: within one format, different specification types are ANDed, same type ORed - hence one format per idea.
   bulgarian:
-    audioScore: 0 # a Bulgarian audio track at all: no bonus (a Bulgarian-only dub is not wanted, see onlyScore)
-    onlyScore: -10000 # Bulgarian audio and NO English: refused (below the profile's minimum format score)
+    audioScore: 500 # a Bulgarian audio track at all (English only = 0, so Bulgarian-only ranks above English-only)
     dualAudioScore: 1500 # English AND Bulgarian parsed from the name (stacks with audioScore => 2000)
     dualTagScore: 1000 # "Dual Audio" written in the name + Bulgarian parsed (stacks with audioScore)
     dualTagRegex: '(?i)\bDual[ ._-]?Audio\b'

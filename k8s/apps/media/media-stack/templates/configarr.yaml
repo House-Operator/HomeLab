@@ -1,5 +1,5 @@
 # Configarr: TRaSH Guides quality profiles / custom formats / naming for Sonarr and Radarr, from Git, plus our language
-# formats (dual audio EN+BG first, else English; Bulgarian-only refused). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
+# formats (dual audio EN+BG, then Bulgarian only, then English only). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
 {{- $c := .Values.configarr }}
 {{- $bg := $c.bulgarian }}
 {{- $ns := .Release.Namespace }}
@@ -22,14 +22,6 @@ data:
         includeCustomFormatWhenRenaming: false
         specifications:
           - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
-      - trash_id: homelab-bg-only-{{ $app }}
-        trash_scores: {default: 0}
-        trash_description: "Bulgarian audio and NO English audio (a Bulgarian-only dub): refused"
-        name: "BG Audio without English"
-        includeCustomFormatWhenRenaming: false
-        specifications:
-          - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
-          - {name: "Not English", implementation: LanguageSpecification, negate: true, required: true, fields: {value: 1}}
       - trash_id: homelab-dual-audio-{{ $app }}
         trash_scores: {default: 0}
         trash_description: "English AND Bulgarian audio in one release (both parsed from the name)"
@@ -60,8 +52,6 @@ data:
         custom_formats:
           - trash_ids: [homelab-bg-audio-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.audioScore }}}]
-          - trash_ids: [homelab-bg-only-{{ $app }}]
-            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.onlyScore }}}]
           - trash_ids: [homelab-dual-audio-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualAudioScore }}}]
           - trash_ids: [homelab-dual-tag-{{ $app }}]
