@@ -446,6 +446,7 @@ class JellyfinFake:
         self.password = ""
         self.folders: list[dict[str, Any]] = []
         self.encoding: dict[str, Any] = {"HardwareAccelerationType": "none", "EnableTonemapping": False, "HardwareDecodingCodecs": ["h264"], "Other": 1}
+        self.server: dict[str, Any] = {"LibraryMonitorDelay": 60, "LibraryUpdateDuration": 30, "ServerName": "HomeLab", "Other": 1}
         self.keys: list[dict[str, Any]] = []
         self.livetv: dict[str, Any] = {"PrePaddingSeconds": 0, "PostPaddingSeconds": 0, "EnableRecordingSubfolders": False, "RecordingPath": None}
         self.images: dict[str, bytes] = {}
@@ -480,6 +481,11 @@ class JellyfinFake:
                 self.folders.append({"Name": query["name"], "CollectionType": query["collectionType"], "Locations": [p["Path"] for p in body["LibraryOptions"]["PathInfos"]]})
                 return 204, None, {}
             return 200, self.folders, {}
+        if path == "/System/Configuration":
+            if method == "POST":
+                self.server = body
+                return 204, None, {}
+            return 200, self.server, {}
         if path == "/System/Configuration/encoding":
             if method == "POST":
                 self.encoding = body
@@ -591,6 +597,7 @@ def jellyfin_cfg(url: str) -> dict[str, Any]:
         "libraryUpdate": {"sonarr": ["onDownload", "onRename"], "radarr": ["onDownload", "onMovieDelete"]},
         "tiles": {"Movies": "movies.jpg", "Shows": "shows.jpg", "Live TV": "livetv.jpg", "Recordings": "recordings.jpg"}, "tilesDir": TILES_DIR, "branding": True, "brandingDir": BRANDING_DIR,
          "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
+        "server": {"LibraryMonitorDelay": 5, "LibraryUpdateDuration": 5},
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
         "liveTv": {
@@ -625,6 +632,7 @@ def test_jellyfin_wizard_libraries_nvenc_and_language_defaults_then_nothing_to_d
     assert jelly.completed and jelly.user["Name"] == "owner"
     assert {(f["Name"], f["CollectionType"], tuple(f["Locations"])) for f in jelly.folders} == {("Movies", "movies", ("/data/media/movies",)), ("Shows", "tvshows", ("/data/media/tv",))}
     assert jelly.encoding["HardwareAccelerationType"] == "nvenc" and jelly.encoding["Other"] == 1  # unmanaged settings survive
+    assert jelly.server["LibraryMonitorDelay"] == 5 and jelly.server["LibraryUpdateDuration"] == 5 and jelly.server["Other"] == 1
     assert jelly.user["Configuration"]["AudioLanguagePreference"] == "bul" and jelly.user["Configuration"]["SubtitleMode"] == "Smart"
     jelly.calls.clear()
     client = arr.jellyfin(cfg, ADMIN)
