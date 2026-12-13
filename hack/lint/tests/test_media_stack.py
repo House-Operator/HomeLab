@@ -645,12 +645,13 @@ def test_jellyfin_serves_a_copy_of_its_web_client_with_our_icons() -> None:
     assert "exit 1" in init["command"][2], "an icon that is not found (client layout changed) must fail the pod, not keep the stock icon silently"
 
 
-def test_live_tv_opens_on_channels_through_a_script_injected_into_the_web_client() -> None:
+def test_live_tv_default_screen_reaches_the_browser_through_a_script_injected_into_the_web_client() -> None:
     docs = render()
     icons = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "jellyfin-favicon")
     script = icons["data"]["livetv-channels.js"]
     assert script == (CHART / "files/favicon/livetv-channels.js").read_text()
-    assert "tab=" in script and "CHANNELS_TAB = 2" in script and "hashchange" in script
+    assert 'getDisplayPreferences("usersettings"' in script and '"landing-"' in script and "localStorage" in script, "mirrors the server-side landing-* preference into the browser"
+    assert 'getItem(key) === null' in script, "a screen the user picked (a present key) is never overwritten"
     pod = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "jellyfin")["spec"]["template"]["spec"]
     (init,) = pod["initContainers"]
     command = init["command"][2]
