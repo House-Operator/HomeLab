@@ -549,6 +549,17 @@ configarr:
       WEBRip-1080p, WEBDL-1080p, Bluray-1080p, Bluray-1080p Remux, HDTV-2160p, WEBRip-2160p, WEBDL-2160p, Bluray-2160p, Bluray-2160p Remux]
     radarr: [SDTV, DVD, WEBDL-480p, WEBRip-480p, Bluray-480p, Bluray-576p, HDTV-720p, WEBDL-720p, WEBRip-720p, Bluray-720p, HDTV-1080p,
       WEBDL-1080p, WEBRip-1080p, Bluray-1080p, Remux-1080p, HDTV-2160p, WEBDL-2160p, WEBRip-2160p, Bluray-2160p, Remux-2160p]
+  # Only English and Bulgarian audio is downloaded. Sonarr/Radarr give a release in any other audio language the same score as an
+  # English one (0), and the open indexers (docs/torrents.md) include Russian, Chinese, Korean and French trackers, so a Russian dub
+  # of an American show could win. The format "Foreign audio only" matches a release whose parsed languages contain neither English
+  # nor Bulgarian (nor, with allowOriginalLanguage, the title's own original language) and scores blockScore, below the profile's
+  # minimum, so it is refused. A MULTi release with an English track passes. allowOriginalLanguage: a release without a language tag is
+  # read as the title's original language, so a Japanese anime or a Korean drama in its own audio still downloads (Jellyfin then shows it
+  # with Bulgarian subtitles, see userDefaults); false = English and Bulgarian only, such releases are refused too.
+  # Checked against Sonarr 4.0.20 / Radarr 7.0.3 (/parse): RUS, FRENCH, iTALiAN, KOREAN, CHINESE dubs blocked; MULTi.RUS.ENG, BGAUDIO, untagged allowed.
+  foreignAudio:
+    blockScore: -10000 # the profile minFormatScore is 0
+    allowOriginalLanguage: true
   # Custom formats evaluate the parsed LANGUAGES of a release (Sonarr/Radarr read BG/Bulgarian/ENG from the name and skip "BG subs"),
   # not the raw name. NB: within one format, different specification types are ANDed, same type ORed - hence one format per idea.
   bulgarian:

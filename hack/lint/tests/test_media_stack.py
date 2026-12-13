@@ -403,6 +403,22 @@ def test_configarr_language_order_dual_audio_then_bulgarian_only_then_english_on
     assert job["spec"]["concurrencyPolicy"] == "Forbid"
 
 
+def test_only_english_bulgarian_and_original_language_audio_can_be_downloaded() -> None:
+    """The open indexers include Russian/Chinese/Korean/French trackers; a dub in another language must score below the profile minimum."""
+    fa = values()["configarr"]["foreignAudio"]
+    config, _ = configarr()
+    for app in ("sonarr", "radarr"):
+        (fmt,) = [d for d in config["customFormatDefinitions"] if d["trash_id"] == f"homelab-foreign-audio-{app}"]
+        specs = fmt["specifications"]
+        assert all(s["implementation"] == "LanguageSpecification" and s["negate"] and s["required"] for s in specs), "ANDed negations: none of the allowed languages is present"
+        bulgarian = values()["configarr"][app]["languageId"]
+        assert [s["fields"]["value"] for s in specs] == [1, bulgarian] + ([-2] if fa["allowOriginalLanguage"] else [])  # English, Bulgarian, (Original = -2)
+        (assigned,) = [s for s in config[app]["main"]["custom_formats"] if s["trash_ids"] == [f"homelab-foreign-audio-{app}"]]
+        score = assigned["assign_scores_to"][0]["score"]
+        assert score == fa["blockScore"] and score + values()["configarr"]["bulgarian"]["audioScore"] + values()["configarr"]["bulgarian"]["dualAudioScore"] < 0, "no bonus can lift it over the minimum"
+        assert [p["min_format_score"] for p in config[app]["main"]["quality_profiles"]] == [0] and fa["blockScore"] < 0
+
+
 def test_every_quality_sits_in_one_group_so_the_language_score_decides_not_the_quality_rank() -> None:
     """Sonarr/Radarr rank by quality BEFORE custom-format score: with separate qualities an English WEB 1080p always beat a
     Bulgarian-audio HDTV/SDTV upload (p2pbg) and the language order never applied. One group ranks them equal."""
