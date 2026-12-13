@@ -13,7 +13,7 @@ Which tracker is added, and with which priority, is `bootstrap.indexers` in `val
 
 ## Enabled: no account needed (68)
 
-Created by arr-bootstrap, at most 15 per 10-minute run (so about five runs after the merge). Tested 2026-12-13 from the home network **without** FlareSolverr; only `eztv` and `1337x` go through it (they were set up that way before). If a site starts to answer with a Cloudflare challenge, add `flaresolverr: true` to its entry.
+Created by arr-bootstrap, at most 15 per 10-minute run (so about five runs after the merge). Tested 2026-12-13 from the home network. The sites marked **(FlareSolverr)** below go through the FlareSolverr proxy: they answer a burst of requests with a Cloudflare challenge ("blocked by CloudFlare Protection"), which FlareSolverr (a headless Chrome) solves; the others never needed it. If another site starts to fail like that, add `flaresolverr: true` to its entry in `values.yaml`.
 
 - **Priority**: Bulgarian trackers first (p2pbg 10, AlaBala 12, Zamunda LIFE 15), everything else 25, and the non-English trackers (marked **40** below) behind them: on equal quality and score Sonarr/Radarr compare the indexer priority before the seeders.
 - **Movies/TV categories = no**: the tracker is about anime, music, software, adult content ... Sonarr and Radarr never query it, it only serves searches you start in Prowlarr itself. Remove its line from `values.yaml` if you do not want it at all.
@@ -25,15 +25,15 @@ Created by arr-bootstrap, at most 15 per 10-minute run (so about five runs after
 | `animetosho-xyz` | English | https://animetosho.net | 25 | yes | Anime Tosho is a Public Torrent Tracker for ANIME |
 | `bangumi-moe` | English | https://bangumi.moe | 25 | yes | Bangumi Moe is a Public torrent site for ANIME |
 | `blueroms` | English | https://www.blueroms.ws | 25 | no | BlueRoms is a Public Torrent Tracker for ROMS |
-| `btetree` | English | https://bt.etree.org | 25 | no | BT.etree is a Public Tracker dedicated to Bootleg FLAC MUSIC |
+| `btetree` (FlareSolverr) | English | https://bt.etree.org | 25 | no | BT.etree is a Public Tracker dedicated to Bootleg FLAC MUSIC |
 | `crackingpatching` | English | https://crackingpatching.com | 25 | no | CrackingPatching is a Public tracker for Software and Apps |
-| `damagnet` | English | https://damag.net | 25 | no | DaMagNet is a Public DHT Crawler |
+| `damagnet` (FlareSolverr) | English | https://damag.net | 25 | no | DaMagNet is a Public DHT Crawler |
 | `ehentai` | English | https://e-hentai.org | 25 | yes | E-Hentai is a Public site for Hentai doujinshi, manga. |
-| `extratorrent-st` | English | https://extratorrent.st | 25 | yes | ExtraTorrent.st is a Public tracker for MOVIE / TV / GENERAL magnets |
+| `extratorrent-st` (FlareSolverr) | English | https://extratorrent.st | 25 | yes | ExtraTorrent.st is a Public tracker for MOVIE / TV / GENERAL magnets |
 | `eztv` (FlareSolverr) | English | https://eztvx.to | 25 | yes | EZTV is a Public torrent site for TV shows |
 | `filemood` | English | https://filemood.com | 25 | no | FileMood is a Public BitTorrent DHT search engine. |
 | `freejavtorrent` | English | https://www.freejavtorrent.com | 25 | no | Free JAV Torrent is a Public tracker for Asian 3X (JAV) |
-| `kickasstorrents-to` | English | https://kickass.torrentbay.st | 25 | yes | kickasstorrents.to is a Public KickAssTorrent clone for MOVIES / TV / GENERAL |
+| `kickasstorrents-to` (FlareSolverr) | English | https://kickass.torrentbay.st | 25 | yes | kickasstorrents.to is a Public KickAssTorrent clone for MOVIES / TV / GENERAL |
 | `Knaben` | English | https://knaben.org | 25 | yes | Knaben is a Public torrent meta-search engine |
 | `limetorrents` | English | https://www.limetorrents.fun | 25 | yes | LimeTorrents is a Public general torrent index with mostly verified torrents |
 | `linuxtracker` | English | https://linuxtracker.org | 25 | no | LinuxTracker is a Public Linux ISO Torrent Repository |
@@ -43,28 +43,28 @@ Created by arr-bootstrap, at most 15 per 10-minute run (so about five runs after
 | `mypornclub` | English | https://myporn.club | 25 | no | MyPornClub is a Public Torrent Tracker for 3X |
 | `nipponsei` | English | https://nipponsei.minglong.org | 25 | no | Nipponsei is a Public site for MUSIC fresh from JAPAN |
 | `nyaasi` | English | https://nyaa.si | 25 | yes | Nyaa is a Public torrent site focused on Eastern ASIAN media including anime, manga, literature and music |
-| `onejav` | English | https://onejav.com | 25 | no | OneJAV is a Public tracker for ASIAN 3X (JAV) |
+| `onejav` (FlareSolverr) | English | https://onejav.com | 25 | no | OneJAV is a Public tracker for ASIAN 3X (JAV) |
 | `pandacd` | English | https://pandacd.io | 25 | no | PandaCD is a Public Tracker for MUSIC (Creative Commons and artist-permitted content) |
 | `plugintorrent` | English | https://plugintorrent.com | 25 | no | plugintorrent is a Public site for AUDIO apps, plugins and samples |
 | `pornxlab` | English | https://www.pornxlab.com | 25 | no | PornXLab is a Public tracker for 3X |
-| `sexypics` | English | https://www.sexy-pics.us | 25 | no | Sexy-Pics is a Public Magnet Links site for 3X MP4 |
+| `sexypics` (FlareSolverr) | English | https://www.sexy-pics.us | 25 | no | Sexy-Pics is a Public Magnet Links site for 3X MP4 |
 | `shanaproject` | English | https://www.shanaproject.com | 25 | yes | Shana Project is a Public torrent site for ANIME |
 | `showrss` | English | https://showrss.info | 25 | yes | showRSS is a service that allows you to keep track of your favorite TV shows |
-| `skidrowrepack` | English | https://skidrowrepack.com | 25 | no | SkidrowRepack is a Public Torrent Tracker for GAMES |
+| `skidrowrepack` (FlareSolverr) | English | https://skidrowrepack.com | 25 | no | SkidrowRepack is a Public Torrent Tracker for GAMES |
 | `SubsPlease` | English | https://subsplease.org | 25 | yes | SubsPlease - A better HorribleSubs/Erai replacement |
 | `sukebeinyaasi` | English | https://sukebei.nyaa.si | 25 | no | sukebei.nyaa is a Public torrent site focused on adult Eastern ASIAN media including anime, manga, games and … |
 | `thepiratebay` | English | https://thepiratebay.org | 25 | yes | The Pirate Bay (TPB) is the galaxy’s most resilient Public BitTorrent site |
 | `tokyotosho` | English | https://www.tokyotosho.info | 25 | yes | Tokyo Toshokan is a Public BitTorrent Library for JAPANESE Media |
 | `torrentdownload` | English | https://www.torrentdownload.info | 25 | yes | TorrentDownload is a Public torrent meta-search engine |
-| `torrentdownloads` | English | https://www.torrentdownloads.pro | 25 | yes | Torrent Downloads (TD) is a Public torrent site for all kinds of content |
+| `torrentdownloads` (FlareSolverr) | English | https://www.torrentdownloads.pro | 25 | yes | Torrent Downloads (TD) is a Public torrent site for all kinds of content |
 | `torrentkitty` | English | https://www.torrentkitty.cam | 25 | no | TorrentKitty is a Public torrent indexer |
 | `TorrentsCSV` | English | https://torrents-csv.com | 25 | no | Torrents.csv is a self-hostable open source torrent search engine and database |
-| `uindex` | English | https://uindex.org | 25 | yes | Uindex is a Public Torrent Tracker for MOVIES / TV / MUSIC / GENERAL |
+| `uindex` (FlareSolverr) | English | https://uindex.org | 25 | yes | Uindex is a Public Torrent Tracker for MOVIES / TV / MUSIC / GENERAL |
 | `vstorrent` | English | https://vstorrent.org | 25 | no | VSTorrent is a Public site for AUDIO apps, plugins and samples |
 | `vsttorrents` | English | https://vsttorrentz.net | 25 | no | VST Torrentz is a Public site for AUDIO apps, plugins and samples |
-| `xxxclub` | English | https://xxxclub.to | 25 | no | XXXClub is a Public torrent site for 3X |
+| `xxxclub` (FlareSolverr) | English | https://xxxclub.to | 25 | no | XXXClub is a Public torrent site for 3X |
 | `yts` | English | https://yts.pw | 25 | yes | YTS is a Public torrent site specialising in HD movies of small size |
-| `0magnet` | Chinese | https://16mag.net | 40 | no | ØMagnet is a CHINESE Public tracker for Asian 3X (JAV) |
+| `0magnet` (FlareSolverr) | Chinese | https://16mag.net | 40 | no | ØMagnet is a CHINESE Public tracker for Asian 3X (JAV) |
 | `acgrip` | Chinese | https://acg.rip | 40 | yes | ACG.RIP is a CHINESE Public torrent tracker for the latest anime and Japanese related torrents |
 | `anibt` | Chinese | https://anibt.net | 40 | yes | Anibt is a CHINESE Public aggregate indexer for ANIME" |
 | `comicat` | Chinese | https://www.comicat.org | 40 | yes | comicat is a CHINESE Semi-Private tracker for Anime / Hentai / Manga |
@@ -73,9 +73,9 @@ Created by arr-bootstrap, at most 15 per 10-minute run (so about five runs after
 | `u3c3` | Chinese | https://u3c3.com | 40 | no | U3C3 is a CHINESE Public tracker focused on 3X Eastern Asian media |
 | `dmhy` | Chinese (TW) | https://share.dmhy.org | 40 | yes | dmhy is a TAIWANESE Public magnet tracker for ANIME |
 | `torrent9` | French | https://www7.torrent9.to | 40 | yes | Torrent9 is a FRENCH Public site for MOVIES / TV / GENERAL |
-| `world-torrent` | French | https://www.darkfox8.cc | 40 | yes | World-torrent is a FRENCH Public site for MOVIES / TV / GENERAL |
-| `torrentsome` | Korean | https://torrentsome276.com | 40 | yes | Torrentsome is a KOREAN Public tracker for Korean media. |
-| `torrenttip` | Korean | https://torrenttip256.top | 40 | yes | Torrenttip (토렌트팁) is a Public KOREAN tracker for Korean media. |
+| `world-torrent` (FlareSolverr) | French | https://www.darkfox8.cc | 40 | yes | World-torrent is a FRENCH Public site for MOVIES / TV / GENERAL |
+| `torrentsome` (FlareSolverr) | Korean | https://torrentsome276.com | 40 | yes | Torrentsome is a KOREAN Public tracker for Korean media. |
+| `torrenttip` (FlareSolverr) | Korean | https://torrenttip256.top | 40 | yes | Torrenttip (토렌트팁) is a Public KOREAN tracker for Korean media. |
 | `pornotorrent` | Portuguese (BR) | https://pornotorrent.com.br | 40 | no | PornoTorrent is a BRAZILIAN Public Torrent Tracker for 3X |
 | `bigfangroup` | Russian | https://bigfangroup.org | 40 | yes | BigFANGroup is a RUSSIAN Public Torrent Tracker for MOVIES / TV |
 | `byrutor` | Russian | https://byrutgame.org | 40 | no | Byrutor is a RUSSIAN Public Torrent Tracker for GAMES |

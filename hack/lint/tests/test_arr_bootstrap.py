@@ -349,6 +349,24 @@ def test_dozens_of_indexers_cost_one_read_of_the_list_and_one_of_the_multi_megab
     assert ("GET", "/api/v1/indexer/schema") not in prowlarr.calls, "converged: the catalogue is not even fetched"
 
 
+def test_an_existing_indexer_gets_the_flaresolverr_tag_added_and_nothing_else_is_touched(world) -> None:  # noqa: ANN001
+    """An indexer created without the tag (before it was known to need it) is switched to FlareSolverr by the next run; the owner's tuning stays."""
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    cfg["prowlarr"]["indexers"] = [{"definition": "yts", "flaresolverr": False}]
+    assert arr.run(cfg, keys) == 0
+    (yts,) = [i for i in prowlarr.lists["/api/v1/indexer"] if i["definitionName"] == "yts"]
+    assert yts["tags"] == []
+    yts["priority"] = 33  # the owner tuned it in the UI
+    cfg["prowlarr"]["indexers"] = [{"definition": "yts", "flaresolverr": True}]
+    assert arr.run(cfg, keys) == 0
+    (yts,) = [i for i in prowlarr.lists["/api/v1/indexer"] if i["definitionName"] == "yts"]
+    (tag,) = prowlarr.lists["/api/v1/tag"]
+    assert yts["tags"] == [tag["id"]] and yts["priority"] == 33
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(prowlarr) == [], "converged: the tag is there, nothing to write"
+
+
 def test_new_indexers_are_created_in_batches_so_one_run_stays_inside_the_job_deadline(world, capsys) -> None:  # noqa: ANN001
     fakes, cfg, keys = world
     prowlarr = fakes["prowlarr"]

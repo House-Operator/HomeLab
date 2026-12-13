@@ -856,7 +856,8 @@ def test_open_indexers_are_unique_need_no_account_and_foreign_ones_rank_behind_t
         if "credentials" in entry:
             assert all(re.fullmatch(r"[A-Z0-9_]+", var) for var in entry["credentials"].values()), entry
     open_entries = [e for e in entries if "credentials" not in e]
-    assert {e["definition"] for e in open_entries if e.get("flaresolverr")} == {"eztv", "1337x"}, "FlareSolverr is one Chrome: only where the site needs it"
+    through_flaresolverr = {e["definition"] for e in open_entries if e.get("flaresolverr")}
+    assert {"eztv", "1337x", "uindex", "xxxclub"} <= through_flaresolverr and len(through_flaresolverr) == 16, "the Cloudflare-challenged sites only: FlareSolverr is one Chrome, not a default"
     foreign = [e for e in open_entries if e.get("priority") == 40]
     assert {"rutor", "torrent9", "mikan", "torrentsome"} <= {e["definition"] for e in foreign}, "non-English trackers sit behind the English and Bulgarian ones (priority is compared before seeders)"
     assert {e["definition"]: e["priority"] for e in open_entries if e.get("priority", 25) < 25} == {"zamundalife": 15}, "only the Bulgarian tracker is ahead of the default 25"
