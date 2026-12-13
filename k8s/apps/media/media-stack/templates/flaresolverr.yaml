@@ -25,9 +25,13 @@ metadata:
     app: flaresolverr
     app.kubernetes.io/part-of: media-stack
 spec:
-  replicas: 1
+  replicas: {{ .Values.flaresolverr.replicas }}
+  # One pod at a time is replaced, so the other keeps solving challenges during an update.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
   selector:
     matchLabels:
       app: flaresolverr

@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: kubelet-serving-cert-approver
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # Before metrics-server (monitoring wave): the kubelets' serving-certificate requests must find an approver.
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/House-Operator/HomeLab.git
+    targetRevision: main
+    path: k8s/infra/controllers/kubelet-serving-cert-approver/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kubelet-serving-cert-approver
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

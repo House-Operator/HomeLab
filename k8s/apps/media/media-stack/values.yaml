@@ -152,9 +152,13 @@ flaresolverr:
     tag: "v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767"
   port: 8191
   allowFrom: [prowlarr]
+  # FlareSolverr serves at most 4 challenges at once PER POD (waitress' default 4 threads, hard-coded, no setting); the 5th request
+  # queues and Prowlarr gives up after 60 s ("Connection refused" / "Task queue depth" in the log). More CPU/memory per pod does not
+  # raise that, more pods do (the Service spreads the requests): 2 pods = 8 challenges. Each Chromium takes ~300-500 MB, so a pod needs ~2 GiB for 4.
+  replicas: 2
   resources:
-    requests: {cpu: 50m, memory: 384Mi}
-    limits: {memory: 1536Mi}
+    requests: {cpu: 250m, memory: 768Mi}
+    limits: {memory: 2Gi}
 
 # qBittorrent (torrents, no VPN). The web UI is reachable only through authentik and by the arr apps; its pod accepts the
 # cluster pod network WITHOUT a password (WebUI\AuthSubnetWhitelist) because the NetworkPolicy is the gate - that is what lets

@@ -1,0 +1,37 @@
+# Alerts for the Metrics API (k8s/infra/monitoring/metrics-server) and the kubelet serving certificates its scrapes depend on
+# (k8s/infra/controllers/kubelet-serving-cert-approver). Dashboard: metrics-server-dashboard.configmap.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: metrics-server
+  namespace: monitoring
+spec:
+  groups:
+    - name: metrics-server
+      rules:
+        - alert: MetricsServerDown
+          expr: absent(up{namespace="kube-system", job="metrics-server"} == 1)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "metrics-server is down"
+            description: "No metrics-server replica is scraped successfully: `kubectl top` and HorizontalPodAutoscalers fail. `kubectl -n kube-system get pods -l app.kubernetes.io/name=metrics-server`."
+        - alert: MetricsServerKubeletScrapeFailing
+          expr: |
+            sum by (pod) (rate(metrics_server_kubelet_request_total{namespace="kube-system", job="metrics-server", success="false"}[10m]))
+              / sum by (pod) (rate(metrics_server_kubelet_request_total{namespace="kube-system", job="metrics-server"}[10m])) > 0.2
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "metrics-server cannot read some kubelets"
+            description: "More than 20% of {{ $labels.pod }}'s kubelet requests fail. Usual cause: a node's kubelet certificate is not signed by the cluster CA (the Talos machine config with serverTLSBootstrap was not applied to it, or kubelet-serving-cert-approver does not approve its request). `kubectl -n kube-system logs deploy/metrics-server | grep -i x509`."
+        - alert: KubeletServingCertificateRequestPending
+          expr: count(kube_certificatesigningrequest_cert_length{signer_name="kubernetes.io/kubelet-serving"} == 0) > 0
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "A kubelet serving-certificate request stays unapproved"
+            description: "{{ $value }} kubernetes.io/kubelet-serving CSR(s) have no certificate for 30 minutes. kubelet-serving-cert-approver is down or denies them: `kubectl get csr`, `kubectl -n kubelet-serving-cert-approver logs deploy/kubelet-serving-cert-approver`."

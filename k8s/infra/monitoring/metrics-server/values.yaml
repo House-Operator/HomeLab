@@ -1,0 +1,51 @@
+# metrics-server - chart metrics-server/metrics-server 3.14.0 (appVersion v0.9.0). Serves the Metrics API (metrics.k8s.io):
+# `kubectl top nodes|pods` and HorizontalPodAutoscalers. (Prometheus/Grafana never needed it: they read the kubelets' cAdvisor
+# through kube-prometheus-stack.)
+#
+# TLS to the kubelets is VERIFIED, no --kubelet-insecure-tls: the Talos kubelets request a serving certificate from the cluster CA
+# (KubeletConfig serverTLSBootstrap in tofu/modules/talos-cluster/machine-config/common.yaml.tftpl) and
+# k8s/infra/controllers/kubelet-serving-cert-approver approves those requests. Until a node has rotated its kubelet certificate
+# (tofu apply of that machine config) the scrape of that node fails with "x509: certificate signed by unknown authority"
+# and `kubectl top` lacks that node; nothing else is affected.
+image:
+  repository: registry.k8s.io/metrics-server/metrics-server
+  # renovate: depName=registry.k8s.io/metrics-server/metrics-server
+  tag: "v0.9.0@sha256:d9862115e7c7881280d3d75ca26bda8ffc0fc213315979575bf23ce9826205c0"
+
+# Two replicas on different nodes: with one, every pod restart (node drain, upgrade) would blank `kubectl top` and every HPA.
+replicas: 2
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: metrics-server
+
+# Default args of the chart (resolution 15s, kubelet read-only data port off) - listed so a chart bump cannot silently change them.
+defaultArgs:
+  - --cert-dir=/tmp
+  - --kubelet-preferred-address-types=InternalIP,Hostname
+  - --kubelet-use-node-status-port
+  - --metric-resolution=15s
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 200Mi
+  limits:
+    memory: 400Mi
+
+# /metrics of metrics-server itself (scrape health, kubelet request latency) - the Grafana dashboard and alerts of
+# monitoring-config use them.
+metrics:
+  enabled: true
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 20s
