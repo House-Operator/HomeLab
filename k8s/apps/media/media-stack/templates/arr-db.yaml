@@ -51,7 +51,10 @@ metadata:
   name: {{ $database }}
   namespace: {{ $.Release.Namespace }}
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    # NOT a later wave than the apps: Argo waits for every resource of a wave to be Healthy before it starts the next one, and an
+    # app whose database does not exist yet never becomes healthy (new database = new app = deadlock, seen with Bazarr). The operator
+    # retries until the Cluster is ready; the app's pod restarts until the database exists.
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   name: {{ $database }}
   owner: {{ $role }}

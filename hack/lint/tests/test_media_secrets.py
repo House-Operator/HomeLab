@@ -148,3 +148,13 @@ def test_the_alabala_api_key_has_its_own_secret(tmp_path: Path) -> None:
     out = credentials.build({"AlaBala API key": ("k3y", "")}, secret="alabala-key", seal=sealer)
     assert [p.name for p in out] == ["alabala-key.sealedsecret.yaml"]
     assert sealer.docs["alabala-key"]["stringData"] == {"ALABALA_API_KEY": "k3y"}
+
+
+def test_databases_are_created_in_the_same_sync_wave_as_the_apps_that_need_them() -> None:
+    """A later wave deadlocks Argo CD: wave 0 waits for the new app to be Healthy, which needs its database from wave 1."""
+    rendered = subprocess.run(["helm", "template", "media-stack", str(CHART), "-n", "media-stack"], check=True, capture_output=True, text=True).stdout
+    docs = [d for d in yaml.safe_load_all(rendered) if d]
+    waves = lambda d: int(d["metadata"].get("annotations", {}).get("argocd.argoproj.io/sync-wave", "0"))  # noqa: E731
+    app_waves = {waves(d) for d in docs if d["kind"] == "Deployment"}
+    for database in (d for d in docs if d["kind"] == "Database"):
+        assert waves(database) <= min(app_waves), database["metadata"]["name"]
