@@ -714,3 +714,13 @@ def test_bazarr_uses_the_arr_db_role_not_sqlite() -> None:
     for key, secret_key in (("POSTGRES_USERNAME", "username"), ("POSTGRES_PASSWORD", "password")):
         ref = env[key]["valueFrom"]["secretKeyRef"]
         assert (ref["name"], ref["key"]) == ("arr-db-bazarr", secret_key)
+
+
+def test_home_assistant_may_call_seerr_from_its_own_namespace() -> None:
+    docs = render()
+    policy = next(d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "seerr")
+    rule = next(r for r in policy["spec"]["ingress"] if r["from"][0].get("namespaceSelector"))
+    (peer,) = rule["from"]
+    assert peer["namespaceSelector"]["matchLabels"] == {"kubernetes.io/metadata.name": "haos"} and peer["podSelector"]["matchLabels"] == {"app": "home-assistant"}
+    assert rule["ports"] == [{"port": values()["seerr"]["port"], "protocol": "TCP"}]
+    assert len(policy["spec"]["ingress"]) == 2, "the namespace-local rule (arr-bootstrap) stays"
