@@ -483,6 +483,13 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
     if drift:
         client.call("POST", "/System/Configuration/encoding", {**encoding, **drift})
         log(f"jellyfin: encoding updated {sorted(drift)}")
+    wanted = cfg.get("server", {})  # server-wide settings we manage (real-time monitor delay, ...); the rest of the document is kept
+    if wanted:
+        server = client.get("/System/Configuration")
+        drift = {k: v for k, v in wanted.items() if not same(server.get(k), v)}
+        if drift:
+            client.call("POST", "/System/Configuration", {**server, **drift})
+            log(f"jellyfin: server settings updated {sorted(drift)}")
     defaults = cfg["userDefaults"]
     for person in client.get("/Users"):
         conf = person["Configuration"]
