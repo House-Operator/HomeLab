@@ -266,6 +266,9 @@ bootstrap:
     libraries:
       - {name: Movies, type: movies, path: /data/media/movies}
       - {name: Shows, type: tvshows, path: /data/media/tv}
+    # Jellyfin waits LibraryMonitorDelay seconds after a file change (its own real-time monitor AND the update calls of Sonarr/Radarr)
+    # and LibraryUpdateDuration seconds before telling clients; the defaults are 60 / 30. Short = new episodes show up within seconds.
+    server: {LibraryMonitorDelay: 5, LibraryUpdateDuration: 5}
     # Turing (RTX 4000): NVENC/NVDEC for h264/hevc/vp9/vc1/mpeg2, no AV1 decode. HEVC output stays off (browsers/TVs can't take it).
     encoding:
       HardwareAccelerationType: nvenc
