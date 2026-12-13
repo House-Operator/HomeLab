@@ -333,6 +333,18 @@ def prowlarr_with_p2pbg(cfg: dict[str, Any]) -> None:
     cfg["prowlarr"]["indexers"].append({"definition": "p2pbg", "flaresolverr": False, "priority": 10, "credentials": {"username": "P2PBG_USERNAME", "password": "P2PBG_PASSWORD"}})
 
 
+def test_a_stock_indexer_replaced_by_our_own_definition_is_switched_off_not_deleted(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    prowlarr.lists["/api/v1/indexer"].append({"id": 50, "definitionName": "p2pbg", "name": "P2PBG", "enable": True, "fields": [], "tags": []})
+    cfg["prowlarr"]["disable"] = ["p2pbg"]
+    assert arr.run(cfg, keys) == 0
+    (stock,) = [i for i in prowlarr.lists["/api/v1/indexer"] if i["definitionName"] == "p2pbg"]
+    assert stock["enable"] is False and stock["id"] == 50
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(prowlarr) == [], "converged: nothing to switch off"
+
+
 def test_a_private_indexer_without_credentials_is_skipped_not_failed(world, capsys) -> None:  # noqa: ANN001
     fakes, cfg, keys = world
     prowlarr_with_p2pbg(cfg)

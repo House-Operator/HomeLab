@@ -1,0 +1,12 @@
+# Prowlarr custom indexer definitions (files/prowlarr/*.yml), mounted at /config/Definitions/Custom: a definition of our own never
+# collides with the stock ones that Prowlarr keeps refreshing. Currently: p2pbg-homelab (see the header of the file).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prowlarr-definitions
+  namespace: {{ .Release.Namespace }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/prowlarr/*.yml" }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}

@@ -95,6 +95,7 @@ arr:
     port: 9696
     envPrefix: PROWLARR
     db: prowlarr
+    customDefinitions: true # files/prowlarr/*.yml -> /config/Definitions/Custom (ConfigMap prowlarr-definitions)
     media: false
     configSize: 1Gi
     allowFrom: [sonarr, radarr, arr-bootstrap]
@@ -239,11 +240,15 @@ bootstrap:
     - {definition: 1337x, flaresolverr: true}
     # Private Bulgarian tracker (https://www.p2pbg.com, pay-to-download: check your account/credits and its ratio rules). Needs
     # P2PBG_USERNAME/P2PBG_PASSWORD in the `media-credentials` secret (scripts/media-credentials.py); without them it is skipped.
-    # priority 10 (lower = preferred; the public indexers are at 25): the releases here usually carry Bulgarian audio/subs. Sonarr/Radarr
-    # rank by quality, then custom-format score, THEN indexer priority: of two equally scored (e.g. both dual-audio) releases this
-    # tracker wins; a dual-audio release elsewhere still beats a non-dual one from here. Seed rules of the tracker are NOT
-    # enforced by this stack: qBittorrent pauses at ratio 1.0 (bootstrap.qbittorrent.preferences) - raise it if the tracker demands more.
-    - {definition: p2pbg, flaresolverr: false, priority: 10, credentials: {username: P2PBG_USERNAME, password: P2PBG_PASSWORD}}
+    # Our own definition (files/prowlarr/p2pbg-homelab.yml): the stock one titles every result with the bare show name, so Sonarr/Radarr
+    # cannot map it to a season/episode; this one builds "Elementary S02E24 SDTV Bulgarian" from the magnet name and the tracker's
+    # "BG audio" flag. priority 10 (lower = preferred; the public indexers are at 25): Sonarr/Radarr rank quality, then custom-format
+    # score, THEN indexer priority: of two equally scored (e.g. both dual-audio) releases this tracker wins; a dual-audio release
+    # elsewhere still beats a non-dual one from here. Seed rules of the tracker are NOT enforced by this stack: qBittorrent pauses
+    # at ratio 1.0 (bootstrap.qbittorrent.preferences) - raise it if the tracker demands more.
+    - {definition: p2pbg-homelab, flaresolverr: false, priority: 10, credentials: {username: P2PBG_USERNAME, password: P2PBG_PASSWORD}}
+  # Stock definitions to switch off (kept, just disabled): p2pbg is replaced by p2pbg-homelab above.
+  disableIndexers: [p2pbg]
   # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the
   # `jellyfin-admin` secret (scripts/media-credentials.py --secret jellyfin-admin); without it Jellyfin is set up by hand in
   # the browser and this step (and Seerr's) is skipped. Existing users that have no audio/subtitle preference yet get ours

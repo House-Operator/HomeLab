@@ -615,6 +615,42 @@ def test_jellyfin_serves_a_copy_of_its_web_client_with_our_icons() -> None:
     assert "exit 1" in init["command"][2], "an icon that is not found (client layout changed) must fail the pod, not keep the stock icon silently"
 
 
+def p2pbg_definition() -> dict[str, Any]:
+    return yaml.safe_load((CHART / "files/prowlarr/p2pbg-homelab.yml").read_text())
+
+
+def test_prowlarr_gets_our_p2pbg_definition_as_a_custom_definition_and_the_bootstrap_uses_it() -> None:
+    docs = render()
+    definition = p2pbg_definition()
+    assert definition["id"] == "p2pbg-homelab" and definition["id"] != "p2pbg", "own id: the stock definition is refreshed by Prowlarr"
+    cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "prowlarr-definitions")
+    assert yaml.safe_load(cm["data"]["p2pbg-homelab.yml"]) == definition
+    prowlarr = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "prowlarr")["spec"]["template"]
+    mounts = {m["name"]: m for m in prowlarr["spec"]["containers"][0]["volumeMounts"]}
+    assert mounts["custom-definitions"]["mountPath"] == "/config/Definitions/Custom" and mounts["custom-definitions"]["readOnly"] is True
+    assert any(v["name"] == "custom-definitions" and v["configMap"]["name"] == "prowlarr-definitions" for v in prowlarr["spec"]["volumes"])
+    assert "checksum/definitions" in prowlarr["metadata"]["annotations"], "a changed definition must roll Prowlarr (it reads them at start)"
+    for app in ("sonarr", "radarr"):
+        dep = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == app)["spec"]["template"]
+        assert all(m["name"] != "custom-definitions" for m in dep["spec"]["containers"][0]["volumeMounts"])
+    cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])["prowlarr"]
+    indexers = {i["definition"]: i for i in cfg["indexers"]}
+    assert "p2pbg-homelab" in indexers and "p2pbg" not in indexers
+    assert indexers["p2pbg-homelab"]["priority"] < min(i.get("priority", 25) for n, i in indexers.items() if n != "p2pbg-homelab")
+    assert cfg["disable"] == ["p2pbg"]
+
+
+def test_the_p2pbg_definition_titles_results_so_sonarr_can_parse_them_and_never_nests_if() -> None:
+    fields = p2pbg_definition()["search"]["fields"]
+    for name, field in fields.items():
+        text = str(field.get("text", ""))
+        assert text.count("{{ if") <= 1 and text.count("{{ end }}") <= 1, f"{name}: Prowlarr's template engine cannot nest {{{{ if }}}}"
+    assert "Bulgarian" in fields["title"]["text"] and "bg_audio" in fields["title"]["text"]
+    assert "torrent-flag-bg-audio" in fields["bg_audio"]["selector"]
+    assert fields["dn"]["selector"].startswith('a[href^="magnet:')
+    assert p2pbg_definition()["search"]["keywordsfilters"], "the tracker searches title text: 'Show S01E02' finds nothing, season/episode must be dropped"
+
+
 def test_the_tiles_configmap_is_applied_server_side_because_its_pictures_exceed_the_last_applied_annotation_limit() -> None:
     tiles = next(d for d in render() if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "jellyfin-tiles")
     assert "ServerSideApply=true" in tiles["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
