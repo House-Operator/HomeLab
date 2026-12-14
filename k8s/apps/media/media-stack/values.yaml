@@ -428,6 +428,16 @@ bootstrap:
       stalledMaxStrikes: 6             # downloading, but no progress and no peers
       erroredMaxStrikes: 3
       stalledRuleName: Stalled public torrents
+    # Finished torrents: removed from qBittorrent together with their files once they reached the ratio OR seeded for the maximum
+    # time (hours). torrents/ and media/ share the data through hardlinks, so only the torrents/ name goes; the library file stays.
+    downloadCleaner:
+      cronExpression: "0 0 * * * ?" # hourly
+      ruleName: Seed to ratio 1.0 or one day
+      categories: [tv, movies]
+      maxRatio: 1.0
+      minSeedTimeHours: 0
+      maxSeedTimeHours: 24
+      deleteSourceFiles: true
 
 # Bazarr: subtitles for EVERY series/movie, automatically, in English and Bulgarian (language profile below, set as the default
 # for new series and movies). Reads Sonarr/Radarr, writes `<video>.<lang>.srt` next to the file on the same /data volume
