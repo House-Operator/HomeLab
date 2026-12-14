@@ -12,6 +12,7 @@ Declarative: it reads /config/bootstrap.json (rendered from `bootstrap` in value
   Jellyfin     (needs the admin account in the `jellyfin-admin` secret) first-start wizard, Movies/Shows libraries, NVENC, the
                audio/subtitle language defaults of users that have none
   Seerr        sign-in with that Jellyfin admin (= Seerr's setup), enabled libraries, Radarr/Sonarr with the Configarr profiles
+  Maintainerr  Jellyfin (API key), Radarr, Sonarr, Seerr (API key), qBittorrent and four clean-up rule groups (created once, the owner tunes them)
   Cleanuparr   the admin account (password derived from the Prowlarr API key, never typed), no login from the pod network, Sonarr/Radarr,
                the qBittorrent client, the queue cleaner (stuck metadata, stalled and errored torrents are removed, blocklisted, searched again)
 
@@ -778,6 +779,104 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     return client
 
 
+# Maintainerr: rule groups are created ONCE (found again by name; the owner tunes them in the UI afterwards, the job never reverts them).
+# Jellyfin property ids of Maintainerr's rule engine (apps/server/src/modules/rules/constants): application 6 = Jellyfin.
+MT_JELLYFIN = 6
+MT_ADD_DATE, MT_VIEW_COUNT, MT_LAST_VIEWED, MT_SHOW_LAST_WATCHED, MT_SHOW_LAST_EPISODE_ADDED, MT_SHOW_VIEWS = 0, 5, 7, 13, 16, 17
+MT_BEFORE, MT_EQUALS = 5, 2  # RulePossibility
+MT_NUMBER = 0  # RuleType: a number; on a date property with BEFORE it means "this many seconds ago"
+
+
+def maintainerr_rule(prop: int, action: int, value: int, operator: int | None) -> dict[str, Any]:
+    return {"operator": operator, "action": action, "firstVal": [MT_JELLYFIN, prop], "customVal": {"ruleTypeId": MT_NUMBER, "value": str(value)}, "section": 0}
+
+
+def maintainerr_groups(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """The four clean-up rule groups: movies and shows, never watched / not watched for a long time."""
+    day = 86400
+    g, never, long_ago, quiet = cfg["graceDays"], cfg["neverWatchedDays"], cfg["notWatchedDays"], cfg["newEpisodeQuietDays"]
+    collection = {"deleteAfterDays": g, "keepLogsForMonths": 6, "visibleOnHome": False, "visibleOnRecommended": False}
+    movie = {"dataType": "movie", "library": cfg["moviesLibrary"], "radarr": True}
+    show = {"dataType": "show", "library": cfg["showsLibrary"], "sonarr": True}
+    return [
+        {**movie, "name": "Movies: never watched", "description": f"Added more than {never} days ago and nobody has watched it. Collected, then deleted after {g} days.",
+         "rules": [maintainerr_rule(MT_ADD_DATE, MT_BEFORE, never * day, None), maintainerr_rule(MT_VIEW_COUNT, MT_EQUALS, 0, 0)], "collection": collection},
+        {**movie, "name": "Movies: not watched for a long time", "description": f"Last watched more than {long_ago} days ago (and added that long ago). Collected, then deleted after {g} days.",
+         "rules": [maintainerr_rule(MT_LAST_VIEWED, MT_BEFORE, long_ago * day, None), maintainerr_rule(MT_ADD_DATE, MT_BEFORE, long_ago * day, 0)], "collection": collection},
+        {**show, "name": "Shows: never watched", "description": f"No episode watched and no new episode for {quiet} days (a running show is left alone). Collected, then deleted after {g} days.",
+         "rules": [maintainerr_rule(MT_SHOW_VIEWS, MT_EQUALS, 0, None), maintainerr_rule(MT_SHOW_LAST_EPISODE_ADDED, MT_BEFORE, quiet * day, 0)], "collection": collection},
+        {**show, "name": "Shows: not watched for a long time", "description": f"Last episode watched more than {long_ago} days ago and no new episode for {quiet} days. Collected, then deleted after {g} days.",
+         "rules": [maintainerr_rule(MT_SHOW_LAST_WATCHED, MT_BEFORE, long_ago * day, None), maintainerr_rule(MT_SHOW_LAST_EPISODE_ADDED, MT_BEFORE, quiet * day, 0)], "collection": collection},
+    ]
+
+
+def maintainerr_save(client: Client, path: str, body: dict[str, Any], what: str) -> None:
+    """Maintainerr answers 200 even when it refuses (`code` 0 + `message`, e.g. a failed connection test): that is an error here."""
+    answer = client.call("POST", path, body)
+    if isinstance(answer, dict) and answer.get("code") == 0:
+        raise ApiError(f"POST {path}: {what}: {answer.get('message')}")
+
+
+def maintainerr(cfg: dict[str, Any], keys: dict[str, str], jelly: Client | None, seerr_client: Client | None) -> Client:
+    """Jellyfin, Radarr, Sonarr, Seerr, qBittorrent and the clean-up rules of Maintainerr, from what the cluster already knows."""
+    client = Client(cfg["url"], "", "/api")
+    wait_ready(client, "/health/ready")
+    if jelly is not None:
+        key = jellyfin_api_key(jelly)
+        have = client.get("/settings/jellyfin")
+        if (have.get("jellyfin_url") or "").rstrip("/") != cfg["jellyfin"].rstrip("/") or have.get("jellyfin_api_key") != key:
+            maintainerr_save(client, "/settings/jellyfin", {"jellyfin_url": cfg["jellyfin"], "jellyfin_api_key": key}, "Jellyfin")
+            log("maintainerr: Jellyfin connected")
+    else:
+        log("maintainerr: Jellyfin skipped (not set up yet)")
+    for app in ("radarr", "sonarr"):
+        wanted = cfg[app]
+        existing = {r["serverName"]: r for r in client.get(f"/settings/{app}")}
+        body = {"serverName": wanted["name"], "url": wanted["url"], "apiKey": keys[app]}
+        have = existing.get(wanted["name"])
+        if have is None:
+            maintainerr_save(client, f"/settings/{app}", body, app)
+            log(f"maintainerr: {app} connected")
+        elif have["url"].rstrip("/") != wanted["url"].rstrip("/") or have["apiKey"] != keys[app]:
+            client.call("PUT", f"/settings/{app}/{have['id']}", body)
+            log(f"maintainerr: {app} updated")
+    if seerr_client is not None:
+        seerr_key = seerr_client.get("/settings/main")["apiKey"]
+        have = client.get("/settings/seerr")
+        if (have.get("url") or "").rstrip("/") != cfg["seerr"].rstrip("/") or have.get("api_key") != seerr_key:
+            maintainerr_save(client, "/settings/seerr", {"url": cfg["seerr"], "api_key": seerr_key}, "Seerr")
+            log("maintainerr: Seerr connected")
+    download = cfg["downloadClient"]
+    have = client.get("/settings/download-client")
+    wanted_client = {"download_client_type": "qbittorrent", "download_client_url": download["url"], "download_client_username": "", "download_client_password": "",
+                     "download_client_delete_data": download["deleteData"], "download_client_fallback_ratio": download["fallbackRatio"]}  # fmt: skip
+    if any(have.get(k) != v for k, v in wanted_client.items() if k != "download_client_password"):
+        maintainerr_save(client, "/settings/download-client", wanted_client, "qBittorrent")
+        log("maintainerr: qBittorrent connected")
+    # rule groups
+    libraries = {lib["title"]: lib["id"] for lib in client.get("/media-server/libraries")} if jelly is not None else {}
+    settings_ids = {app: {r["serverName"]: r["id"] for r in client.get(f"/settings/{app}")}.get(cfg[app]["name"]) for app in ("radarr", "sonarr")}
+    existing_groups = {g["name"] for g in client.get("/rules")}
+    for group in maintainerr_groups(cfg["rules"]):
+        if group["name"] in existing_groups:
+            continue
+        library = libraries.get(group["library"])
+        app = "radarr" if group.get("radarr") else "sonarr"
+        if library is None or settings_ids[app] is None:
+            log(f"maintainerr: rule group {group['name']!r} waits for the Jellyfin library {group['library']!r} and {app}")
+            continue
+        body = {
+            "name": group["name"], "description": group["description"], "libraryId": library, "dataType": group["dataType"], "isActive": True, "useRules": True,
+            "arrAction": 0, "forceSeerr": seerr_client is not None, "listExclusions": False, f"{app}SettingsId": settings_ids[app],
+            "collection": group["collection"], "rules": group["rules"],
+        }  # fmt: skip
+        answer = client.call("POST", "/rules", body)
+        if isinstance(answer, dict) and answer.get("code") == 0:
+            raise ApiError(f"POST /rules: {group['name']}: {answer.get('message')}")
+        log(f"maintainerr: rule group {group['name']!r} created")
+    return client
+
+
 def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     failures = 0
     steps = [("qbittorrent", lambda: qbittorrent(cfg["qbittorrent"]))]
@@ -786,6 +885,7 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
     steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys)), ("cleanuparr", lambda: cleanuparr(cfg["cleanuparr"], keys))]
     results: dict[str, Client] = {}
+    steps.append(("maintainerr", lambda: maintainerr(cfg["maintainerr"], keys, results.get("jellyfin"), results.get("seerr"))))
     steps.append(("jellyfin-notify", lambda: jellyfin_notify(cfg, keys, results.get("jellyfin"))))
     for name, step in steps:
         try:

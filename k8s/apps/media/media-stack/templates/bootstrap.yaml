@@ -42,6 +42,15 @@
       "downloadClient" (dict "name" "qBittorrent" "host" (printf "http://qbittorrent:%v" .Values.qbittorrent.port))
       "queueCleaner" $b.cleanuparr.queueCleaner
       "downloadCleaner" $b.cleanuparr.downloadCleaner) }}
+{{- /* Maintainerr: the apps it talks to (by in-cluster URL; the keys come from the cluster itself) and the thresholds of the clean-up rules (`bootstrap.maintainerr`) */ -}}
+{{- $_ := set $cfg "maintainerr" (dict
+      "url" (printf "http://maintainerr:%v" .Values.maintainerr.port)
+      "jellyfin" (printf "http://jellyfin:%v" .Values.jellyfin.port)
+      "seerr" (printf "http://seerr:%v" .Values.seerr.port)
+      "radarr" (dict "name" "Radarr" "url" $url.radarr)
+      "sonarr" (dict "name" "Sonarr" "url" $url.sonarr)
+      "downloadClient" (dict "url" (printf "http://qbittorrent:%v" .Values.qbittorrent.port) "deleteData" $b.maintainerr.deleteDownloadData "fallbackRatio" $b.maintainerr.fallbackRatio)
+      "rules" (dict "moviesLibrary" $b.maintainerr.moviesLibrary "showsLibrary" $b.maintainerr.showsLibrary "graceDays" $b.maintainerr.graceDays "neverWatchedDays" $b.maintainerr.neverWatchedDays "notWatchedDays" $b.maintainerr.notWatchedDays "newEpisodeQuietDays" $b.maintainerr.newEpisodeQuietDays)) }}
 {{- $_ := set $cfg "bazarr" (merge (dict "url" (printf "http://bazarr:%v" .Values.bazarr.port)) $b.bazarr) }}
 {{- $_ := set $cfg "jellyfin" (merge (dict "url" (printf "http://jellyfin:%v" .Values.jellyfin.port) "host" "jellyfin" "port" .Values.jellyfin.port "tilesDir" "/tiles" "brandingDir" "/branding") $b.jellyfin) }}
 {{- /* Seerr talks to Jellyfin (libraries come from `bootstrap.jellyfin`) and to Sonarr/Radarr with the Configarr profiles */ -}}

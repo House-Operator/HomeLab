@@ -295,13 +295,81 @@ class CleanuparrFake:
         return 404, {"error": f"no route {method} {path}"}
 
 
+class MaintainerrFake:
+    """Maintainerr 3.34 as seen in a lab container (real Jellyfin, Radarr, Sonarr, qBittorrent behind it): settings are saved with `code` 1/0
+    in a 200 answer, the rule groups are listed by name, libraries come from the media server."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.jellyfin: dict[str, Any] = {"jellyfin_url": None, "jellyfin_api_key": None, "jellyfin_user_id": None}
+        self.arr: dict[str, list[dict[str, Any]]] = {"radarr": [], "sonarr": []}
+        self.seerr: dict[str, Any] = {"api_key": None, "url": None}
+        self.download: dict[str, Any] = {"download_client_type": None, "download_client_url": "", "download_client_username": "", "download_client_password": "", "download_client_delete_data": True, "download_client_fallback_ratio": 0.5}
+        self.libraries = [{"id": "lib-movies", "title": "Movies", "type": "movie"}, {"id": "lib-shows", "title": "Shows", "type": "show"}]
+        self.groups: list[dict[str, Any]] = []
+        self.refuse: str | None = None  # a setting name whose save is refused (a failed connection test)
+
+    def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
+        self.calls.append((method, path))
+        status, payload = self.route(method, path.removeprefix("/api"), body)
+        return status, payload, {}
+
+    def saved(self, name: str) -> dict[str, Any]:
+        return {"status": "NOK", "code": 0, "message": f"{name}: connection test failed"} if self.refuse == name else {"status": "OK", "code": 1, "message": "Success"}
+
+    def route(self, method: str, path: str, body: Any) -> tuple[int, Any]:  # noqa: C901, PLR0911
+        if path == "/health/ready":
+            return 200, {"status": "ok"}
+        if path == "/settings/jellyfin":
+            if method == "POST":
+                if self.refuse == "Jellyfin":
+                    return 200, self.saved("Jellyfin")
+                self.jellyfin = {**body, "jellyfin_user_id": "admin-id"}
+                return 200, self.saved("Jellyfin")
+            return 200, self.jellyfin
+        for app in ("radarr", "sonarr"):
+            if path == f"/settings/{app}":
+                if method == "POST":
+                    if self.refuse == app:
+                        return 200, self.saved(app)
+                    self.arr[app].append({"id": len(self.arr[app]) + 1, **body})
+                    return 200, self.saved(app)
+                return 200, self.arr[app]
+            if path.startswith(f"/settings/{app}/") and method == "PUT":
+                self.arr[app] = [{**a, **body} if path.endswith(f"/{a['id']}") else a for a in self.arr[app]]
+                return 200, self.saved(app)
+        if path == "/settings/seerr":
+            if method == "POST":
+                self.seerr = body
+                return 200, self.saved("Seerr")
+            return 200, self.seerr
+        if path == "/settings/download-client":
+            if method == "POST":
+                if self.refuse == "qBittorrent":
+                    return 200, self.saved("qBittorrent")
+                self.download = body
+                return 200, self.saved("qBittorrent")
+            return 200, self.download
+        if path == "/media-server/libraries":
+            return 200, self.libraries
+        if path == "/rules" and method == "POST":
+            if not any(lib["id"] == body["libraryId"] for lib in self.libraries):
+                return 502, {"message": "library not found"}
+            self.groups.append({"id": len(self.groups) + 1, **body})
+            return 201, {"code": 1, "result": "Success", "message": "Success"}
+        if path == "/rules":
+            return 200, self.groups
+        return 404, {"error": f"no route {method} {path}"}
+
+
 @pytest.fixture
 def world():
     fakes = {"qb": qb_fake(), "sonarr": servarr_fake("tvCategory"), "radarr": servarr_fake("movieCategory"), "prowlarr": prowlarr_fake(), "bazarr": bazarr_fake()}
     servers = {name: serve(fake) for name, fake in fakes.items()}
-    fakes["jellyfin"], fakes["seerr"], fakes["cleanuparr"] = JellyfinFake(), SeerrFake({"radarr": ["Any", "HD Bluray + WEB"], "sonarr": ["WEB-1080p"]}), CleanuparrFake()
+    fakes["jellyfin"], fakes["seerr"], fakes["cleanuparr"], fakes["maintainerr"] = JellyfinFake(), SeerrFake({"radarr": ["Any", "HD Bluray + WEB"], "sonarr": ["WEB-1080p"]}), CleanuparrFake(), MaintainerrFake()
     servers.update({name: serve_script(fakes[name]) for name in ("jellyfin", "seerr")})
     servers["cleanuparr"] = serve_script(fakes["cleanuparr"])
+    servers["maintainerr"] = serve_script(fakes["maintainerr"])
     url = {name: f"http://127.0.0.1:{s.server_address[1]}" for name, s in servers.items()}
     cfg = {
         "qbittorrent": {"url": url["qb"], "preferences": {"save_path": "/data/torrents", "auto_tmm_enabled": True}, "categories": {"tv": "/data/torrents/tv", "movies": "/data/torrents/movies"}},
@@ -310,6 +378,7 @@ def world():
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
         "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}},
+        "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
     keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
@@ -776,6 +845,8 @@ class SeerrFake:
             if path.startswith(f"/settings/{app}/") and method == "PUT":
                 self.arr[app][int(path.rsplit("/", 1)[1])] = body
                 return 200, body, {}
+        if path == "/settings/main":
+            return 200, {"apiKey": "seerr-key-123"}, {}
         if path == "/settings/initialize":
             self.initialized = True
             return 200, {"initialized": True}, {}
@@ -1119,6 +1190,77 @@ def test_download_cleaner_drift_is_repaired_and_the_owners_other_rules_and_ignor
     assert fake.download_cleaner["enabled"] is True and fake.download_cleaner["ignoredDownloads"] == ["keep-me"]
     assert {r["name"]: r["maxSeedTime"] for r in fake.seeding if r["id"] != "own"} == {"Seed to ratio 1.0 or one day": 24}
     assert [r for r in fake.seeding if r["id"] == "own"][0]["maxRatio"] == 5 and fake.seeding[0]["priority"] == 1
+
+
+def test_maintainerr_is_connected_to_everything_with_keys_the_cluster_already_has_and_the_second_run_writes_nothing(world, monkeypatch) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
+    fake = fakes["maintainerr"]
+    assert arr.run(cfg, keys) == 0
+    assert fake.jellyfin["jellyfin_url"] == "http://jellyfin:8096" and len(fake.jellyfin["jellyfin_api_key"]) > 8
+    assert [(a["serverName"], a["url"], a["apiKey"]) for a in fake.arr["radarr"]] == [("Radarr", "http://radarr:7878", keys["radarr"])]
+    assert [(a["serverName"], a["url"], a["apiKey"]) for a in fake.arr["sonarr"]] == [("Sonarr", "http://sonarr:8989", keys["sonarr"])]
+    assert fake.seerr == {"url": "http://seerr:5055", "api_key": "seerr-key-123"}
+    assert (fake.download["download_client_type"], fake.download["download_client_url"], fake.download["download_client_delete_data"], fake.download["download_client_fallback_ratio"]) == ("qbittorrent", "http://qbittorrent:8080", True, 1.0)
+    assert fake.download["download_client_password"] == "", "qBittorrent trusts the pod network: no account to store"
+    first = [c for c in fake.calls if c[0] != "GET"]
+    assert arr.run(cfg, keys) == 0 and [c for c in fake.calls if c[0] != "GET"] == first, "a converged run writes nothing"
+
+
+def test_the_four_cleanup_rule_groups_collect_first_and_delete_through_the_arrs_after_the_grace_period(world, monkeypatch) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
+    fake = fakes["maintainerr"]
+    arr.run(cfg, keys)
+    groups = {g["name"]: g for g in fake.groups}
+    assert set(groups) == {"Movies: never watched", "Movies: not watched for a long time", "Shows: never watched", "Shows: not watched for a long time"}
+    for name, group in groups.items():
+        assert group["collection"]["deleteAfterDays"] == 30, "a match is only collected; it is deleted after the grace period"
+        assert group["arrAction"] == 0 and group["isActive"] is True and group["forceSeerr"] is True
+        assert group["libraryId"] == ("lib-movies" if name.startswith("Movies") else "lib-shows")
+        assert (group["radarrSettingsId"] if name.startswith("Movies") else group["sonarrSettingsId"]) == 1
+        assert group["rules"][0]["operator"] is None and all(r["operator"] == 0 for r in group["rules"][1:]), "AND between the conditions"
+        assert all(r["firstVal"][0] == 6 for r in group["rules"]), "every condition reads Jellyfin: watch history is the source of truth"
+    day = 86400
+    never = groups["Movies: never watched"]["rules"]
+    assert [(r["firstVal"][1], r["action"], r["customVal"]["value"]) for r in never] == [(0, 5, str(180 * day)), (5, 2, "0")]
+    shows = groups["Shows: never watched"]["rules"]
+    assert [(r["firstVal"][1], r["action"], r["customVal"]["value"]) for r in shows] == [(17, 2, "0"), (16, 5, str(180 * day))], "a show that still gets episodes is left alone"
+
+
+def test_maintainerr_rules_are_created_once_and_the_owners_changes_in_its_ui_are_kept(world, monkeypatch) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
+    fake = fakes["maintainerr"]
+    arr.run(cfg, keys)
+    fake.groups[0]["isActive"] = False  # the owner switched a rule off
+    fake.groups[1]["collection"]["deleteAfterDays"] = 7
+    fake.arr["radarr"][0]["url"] = "http://old-radarr:7878"  # connections are repaired, rule groups are not
+    assert arr.run(cfg, keys) == 0
+    assert fake.groups[0]["isActive"] is False and fake.groups[1]["collection"]["deleteAfterDays"] == 7 and len(fake.groups) == 4
+    assert fake.arr["radarr"][0]["url"] == "http://radarr:7878"
+
+
+def test_a_refused_connection_is_an_error_not_a_silent_success(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fakes["maintainerr"].refuse = "qBittorrent"  # Maintainerr answers 200 with code 0 when its connection test fails
+    assert arr.run(cfg, keys) == 1
+    err = capsys.readouterr().err
+    assert "ERROR maintainerr" in err and "qBittorrent" in err
+
+
+def test_without_the_jellyfin_admin_maintainerr_still_gets_the_arrs_and_qbittorrent_and_the_rules_wait(world, monkeypatch, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    for name in ("JELLYFIN_ADMIN_USERNAME", "JELLYFIN_ADMIN_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    assert arr.run(cfg, keys) == 0
+    fake = fakes["maintainerr"]
+    assert fake.arr["radarr"] and fake.arr["sonarr"] and fake.download["download_client_type"] == "qbittorrent"
+    assert fake.jellyfin["jellyfin_url"] is None and fake.seerr["url"] is None and fake.groups == []
+    assert "maintainerr: Jellyfin skipped" in capsys.readouterr().out
 
 
 def test_cleanuparr_outside_the_trusted_networks_signs_in_with_the_derived_password(world) -> None:  # noqa: ANN001

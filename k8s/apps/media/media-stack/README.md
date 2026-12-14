@@ -22,10 +22,11 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `bazarr.yaml` | **Bazarr** (subtitles): config PVC, seed `config.yaml` with the API key, Deployment on the whole `/data` (writes `<video>.<lang>.srt` next to the file), NetworkPolicy |
 | `configarr.yaml` | **Configarr** CronJob (every 6 h): TRaSH quality profiles + custom formats + Jellyfin-friendly naming in Sonarr/Radarr, plus our Bulgarian / dual-audio formats |
 | `cleanuparr.yaml`, `arr-db-cleanuparr.sealedsecret.yaml` | **Cleanuparr** (removes dead downloads): state in Postgres role/database `cleanuparr` of `arr-db` (`DATABASE_PROVIDER=postgres`), `/config` on its own small PVC; configured by arr-bootstrap through its API |
+| `maintainerr.yaml` | **Maintainerr** (rule-based clean-up of unwatched/unrequested media): SQLite on its own config PVC (it has no Postgres option), no media mount, NetworkPolicy = authentik only; connections entered once in its UI, see [Maintainerr](#maintainerr) |
 | `jellyfin.yaml` | **Jellyfin** (player): NVENC on the GPU node, config + image cache on `nvme`, transcodes on an emptyDir, the library mounted **read-only** at `/data`, optional plain-HTTP LAN address |
 | `seerr.yaml` | **Seerr** (requests): Postgres role `seerr` in `arr-db`, settings on its own volume, users sign in with their Jellyfin account |
 | `jellyfin-admin.sealedsecret.yaml`, `media-credentials.sealedsecret.yaml` | optional: YOUR p2pbg / OpenSubtitles accounts (`scripts/media-credentials.py`) |
-| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr|cleanuparr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
+| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr|cleanuparr|maintainerr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
 
 ## Dead downloads: Cleanuparr, slots and minimum seeders
 - qBittorrent counts a torrent that is still "downloading metadata" as active. Dead magnets (nobody seeds them) used to fill all
@@ -47,6 +48,27 @@ This chart is the foundation every media app is added to. Today it holds the fou
   in batches (the per-run budget), and only while the field is still empty, so a value you set in Prowlarr stays.
 - First rollout of a NEW sealed DB role: `python3 scripts/media-secrets.py --missing` seals only the files that do not exist yet,
   existing passwords stay untouched.
+
+## Maintainerr
+`maintainerr.lan` (authentik login). Frees storage by rules: media that nobody watches is COLLECTED (a collection in Jellyfin, so the
+family can see what is leaving), waits the grace period, then is deleted: in Radarr/Sonarr (the files in `media/`), in Seerr (the request)
+and in qBittorrent (the torrent and its files, so `torrents/` is freed too; a torrent that is cross-seeded keeps its data). Its database
+is SQLite on the `maintainerr-config` volume, NOT `arr-db`: Maintainerr has no Postgres support. Back that volume up like Jellyfin's.
+
+arr-bootstrap sets it up with keys the cluster already has (nothing to copy by hand): the Jellyfin API key, the Radarr/Sonarr keys, the
+Seerr key, qBittorrent through the pod network (no password); the log shows `maintainerr: ... connected`. It then creates four rule
+groups ONCE (tune or switch them off in the UI, the job never reverts them; thresholds in `bootstrap.maintainerr`):
+
+| Rule group | Collects when (all conditions) | Deleted |
+|---|---|---|
+| Movies: never watched | added > 180 days ago, nobody played it | 30 days after collected |
+| Movies: not watched for a long time | last played > 365 days ago, added > 365 days ago | 30 days after collected |
+| Shows: never watched | no episode played, no new episode for 180 days | 30 days after collected |
+| Shows: not watched for a long time | last episode played > 365 days ago, no new episode for 180 days | 30 days after collected |
+
+Safety: a running show (new episodes in the last 180 days) is never collected; the first run only collects; to keep an item, exclude it
+in Maintainerr or add it to a collection you protect there. To watch before anything is deleted: open `maintainerr.lan` > Collections.
+Space is only freed when the data is gone everywhere, which is what the delete does (arr + Seerr + torrent).
 
 ## How the arr pods run
 

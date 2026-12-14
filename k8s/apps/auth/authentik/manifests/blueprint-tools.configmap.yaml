@@ -220,6 +220,29 @@ data:
           provider: !KeyOf provider-cleanuparr
           meta_launch_url: https://cleanuparr.lan/
           open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
+        id: provider-maintainerr
+        identifiers:
+          name: HomeLab - Maintainerr
+        attrs:
+          mode: proxy
+          external_host: https://maintainerr.lan
+          internal_host: http://maintainerr.media-stack.svc.cluster.local:6246
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: maintainerr
+        attrs:
+          name: Maintainerr
+          provider: !KeyOf provider-maintainerr
+          meta_launch_url: https://maintainerr.lan/
+          open_in_new_tab: true
       # The embedded outpost runs inside the authentik server pods; it serves every provider listed here.
       - model: authentik_outposts.outpost
         identifiers:
@@ -242,3 +265,4 @@ data:
             - !KeyOf provider-radarr
             - !KeyOf provider-bazarr
             - !KeyOf provider-cleanuparr
+            - !KeyOf provider-maintainerr

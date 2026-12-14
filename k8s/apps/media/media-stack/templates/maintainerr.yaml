@@ -1,0 +1,132 @@
+# Maintainerr: rule-based clean-up of media nobody watches or requests any more. Reads watch history from Jellyfin, requests from
+# Seerr and file info from Radarr/Sonarr; matches go into a collection, wait out a grace period, then are removed through the arrs
+# (files) and Seerr (request). It cannot use Postgres (SQLite only), so its database is on the config volume (`/opt/data`) -
+# the same way Jellyfin and Bazarr keep theirs. Connections are entered once in its UI. The UI has no login: it sits behind the
+# authentik proxy like the other admin UIs, and the NetworkPolicy admits nothing else.
+{{- $m := .Values.maintainerr }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: maintainerr-config
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.arrConfig.storageClassName }}
+  resources:
+    requests:
+      storage: {{ $m.configSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: maintainerr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: maintainerr
+spec:
+  selector:
+    app: maintainerr
+  ports:
+    - name: http
+      port: {{ $m.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maintainerr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: maintainerr
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: maintainerr
+  template:
+    metadata:
+      labels:
+        app: maintainerr
+        app.kubernetes.io/part-of: media-stack
+    spec:
+      {{- include "media-stack.podSpec" . | nindent 6 }}
+      containers:
+        - name: maintainerr
+          image: {{ $m.image.repository }}:{{ $m.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          env:
+            - name: UI_PORT
+              value: {{ $m.port | quote }}
+            - name: TELEMETRY
+              value: "off"
+          ports:
+            - name: http
+              containerPort: {{ $m.port }}
+          startupProbe:
+            httpGet: {path: /api/health/ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 72
+          readinessProbe:
+            httpGet: {path: /api/health/ready, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health/ready, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml $m.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: maintainerr-config
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+# Fail-closed like the other admin UIs: only the authentik proxy (and the listed peers, none by default).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: maintainerr
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: maintainerr
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.sso.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.sso.podLabels | nindent 14 }}
+      ports:
+        - port: {{ $m.port }}
+          protocol: TCP
+    {{- with $m.allowFrom }}
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: {{ toJson . }}
+      ports:
+        - port: {{ $m.port }}
+          protocol: TCP
+    {{- end }}

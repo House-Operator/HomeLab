@@ -119,7 +119,7 @@ arr:
     db: sonarr
     media: true
     configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -134,7 +134,7 @@ arr:
     db: radarr
     media: true
     configSize: 2Gi
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -173,7 +173,7 @@ qbittorrent:
     tag: "5.3.1@sha256:f9ce3b344bcbb2b5921392879a2a8347fe03b52ee4c66fbe35ef5bc526545a5c"
   port: 8080
   configSize: 1Gi
-  allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr]
+  allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr, maintainerr]
   podNetwork: 10.244.0.0/16 # whitelisted for password-less API access; must equal the cluster's pod CIDR
   # Never reachable from the egress: private ranges, link-local, CGNAT, loopback.
   egressExcept: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
@@ -442,6 +442,21 @@ bootstrap:
       action: Stop
       deleteSourceFiles: false
 
+  # Maintainerr (rule-based clean-up to free storage). arr-bootstrap connects Jellyfin, Radarr, Sonarr, Seerr and qBittorrent with keys the
+  # cluster already has, and creates four rule groups ONCE (tune or switch them off in its UI; the job never reverts them). A match is only
+  # COLLECTED (a collection in Jellyfin, so the family can see it) and is deleted after `graceDays`. Deleting goes through Radarr/Sonarr (the
+  # files in media/), Seerr (the request) and qBittorrent (the torrent and its files, so torrents/ is freed as well; a torrent that is
+  # cross-seeded keeps its data). Unwatched = nobody (any Jellyfin user) played it.
+  maintainerr:
+    moviesLibrary: Movies  # the Jellyfin library names (bootstrap.jellyfin.libraries)
+    showsLibrary: Shows
+    graceDays: 30            # collected media waits this long before it is deleted
+    neverWatchedDays: 180    # never watched and added more than this many days ago
+    notWatchedDays: 365      # last watched more than this many days ago
+    newEpisodeQuietDays: 180 # shows: no new episode for this long (a running show is never touched)
+    deleteDownloadData: true # also delete the downloaded files of the torrent
+    fallbackRatio: 1.0       # qBittorrent has no seeding goal of its own: a torrent is removed after ratio 1.0 (and 23 h) or 14 days
+
 # Bazarr: subtitles for EVERY series/movie, automatically, in English and Bulgarian (language profile below, set as the default
 # for new series and movies). Reads Sonarr/Radarr, writes `<video>.<lang>.srt` next to the file on the same /data volume
 # (Jellyfin picks them up). Settings live in config.yaml + SQLite on its own config volume; arr-bootstrap sets everything
@@ -503,7 +518,7 @@ jellyfin:
   configSize: 5Gi
   cacheSize: 20Gi
   transcodeSize: 20Gi
-  allowFrom: [seerr, arr-bootstrap, sonarr, radarr] # sonarr/radarr: the library-update notification
+  allowFrom: [seerr, arr-bootstrap, sonarr, radarr, maintainerr] # sonarr/radarr: the library-update notification; maintainerr: reads watch history, removes media
   # Plain HTTP for TVs/phones that do not trust the internal CA (https://jellyfin.lan works for browsers). One Cilium LB-IPAM address
   # (pool 10.10.4.60-.90; .60 gateway, .61 mosquitto, .62 frigate-webrtc, .63 home-assistant). Empty = no extra address.
   lan:
@@ -534,7 +549,7 @@ seerr:
     tag: "v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2"
   port: 5055
   configSize: 1Gi
-  allowFrom: [arr-bootstrap]
+  allowFrom: [arr-bootstrap, maintainerr]
   # Pods of OTHER namespaces that may call the API (in-cluster: http://seerr.media-stack.svc.cluster.local:5055). Home Assistant's
   # Overseerr/Seerr integration needs the URL and an API key (Seerr > Settings > General), which only you can copy: it is not in Git.
   allowFromNamespaces:
@@ -623,3 +638,19 @@ configarr:
     dualAudioScore: 1500 # English AND Bulgarian parsed from the name (stacks with audioScore => 2000)
     dualTagScore: 1000 # "Dual Audio" written in the name + Bulgarian parsed (stacks with audioScore)
     dualTagRegex: '(?i)\bDual[ ._-]?Audio\b'
+
+# Maintainerr: rules decide which media nobody watches or requested any more (via Jellyfin, Radarr/Sonarr, Seerr); matches are collected,
+# held for a grace period, then removed through the arrs (files) and Seerr (request). It can ONLY use SQLite (its TypeORM config is
+# hard-wired to better-sqlite3, no Postgres option), so the database lives on its own config volume, not in `arr-db`.
+# Its connections (Jellyfin, Radarr, Sonarr, Seerr) are entered once in its UI; it mounts no media volume (the arrs do the deleting).
+maintainerr:
+  image:
+    repository: ghcr.io/maintainerr/maintainerr
+    # renovate: depName=ghcr.io/maintainerr/maintainerr
+    tag: "3.34.0@sha256:89dc965ed21a531b30580219ba3b9903bcc201427f8abf2efc5ff2b2ffec4e2f"
+  port: 6246
+  configSize: 2Gi
+  allowFrom: [arr-bootstrap]
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 768Mi}
