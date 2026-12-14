@@ -1,0 +1,149 @@
+# Cleanuparr: removes what stays stuck in the download client - torrents that never get their metadata, stalled ones - blocklists the
+# release in Sonarr/Radarr and searches for another. Its own settings live in the shared Postgres (`arr-db`, role cleanuparr, three
+# schemas data/events/users in the database `cleanuparr`); the small config volume only holds the JWT key, the data-protection keys and logs.
+# Configured by the arr-bootstrap job (files/arr_bootstrap.py `cleanuparr`): the apps, the download client and the rules. The UI sits behind
+# the authentik proxy like the other admin UIs; the app's own login is switched off for the pod network (the NetworkPolicy is the gate).
+{{- $c := .Values.cleanuparr }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cleanuparr-config
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.arrConfig.storageClassName }}
+  resources:
+    requests:
+      storage: {{ $c.configSize }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cleanuparr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: cleanuparr
+spec:
+  selector:
+    app: cleanuparr
+  ports:
+    - name: http
+      port: {{ $c.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cleanuparr
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: cleanuparr
+    app.kubernetes.io/part-of: media-stack
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: cleanuparr
+  template:
+    metadata:
+      labels:
+        app: cleanuparr
+        app.kubernetes.io/part-of: media-stack
+        {{ .Values.db.clientLabel }}: "true"
+    spec:
+      {{- include "media-stack.podSpec" . | nindent 6 }}
+      containers:
+        - name: cleanuparr
+          image: {{ $c.image.repository }}:{{ $c.image.tag }}
+          securityContext:
+            {{- include "media-stack.containerSecurity" . | nindent 12 }}
+          env:
+            - name: HTTP_PORTS
+              value: {{ $c.port | quote }}
+            - name: DATABASE_PROVIDER
+              value: postgres
+            - name: POSTGRES_HOST
+              value: {{ .Values.db.name }}-rw
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: arr-db-cleanuparr
+                  key: username
+            - name: POSTGRES_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: arr-db-cleanuparr
+                  key: password
+            - name: POSTGRES_DB
+              value: cleanuparr
+          ports:
+            - name: http
+              containerPort: {{ $c.port }}
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 72
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: cleanuparr-config
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+# Fail-closed like the other admin UIs: only the authentik proxy and the listed peers (the bootstrap job configures it through the API).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cleanuparr
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: cleanuparr
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.sso.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml .Values.sso.podLabels | nindent 14 }}
+      ports:
+        - port: {{ $c.port }}
+          protocol: TCP
+    {{- with $c.allowFrom }}
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: {{ toJson . }}
+      ports:
+        - port: {{ $c.port }}
+          protocol: TCP
+    {{- end }}

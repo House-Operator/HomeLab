@@ -298,7 +298,7 @@ def test_the_password_less_whitelist_is_exactly_the_pod_network_and_ingress_is_g
     # the whitelist is only acceptable because only these callers can connect
     sources = [s for rule in qbittorrent_policy()["spec"]["ingress"] for s in rule["from"]]
     peers = [s for s in sources if "namespaceSelector" not in s]
-    assert [s["podSelector"]["matchExpressions"][0]["values"] for s in peers] == [["sonarr", "radarr", "arr-bootstrap", "qbittorrent-exporter"]]  # the metrics exporter reads the API
+    assert [s["podSelector"]["matchExpressions"][0]["values"] for s in peers] == [["sonarr", "radarr", "arr-bootstrap", "qbittorrent-exporter", "cleanuparr"]]  # the metrics exporter reads the API; Cleanuparr removes dead torrents
     (sso,) = [s for s in sources if "namespaceSelector" in s]
     assert sso["podSelector"]["matchLabels"] == v["sso"]["podLabels"]
     assert all("ipBlock" not in s for s in sources)
@@ -892,3 +892,34 @@ def test_flaresolverr_runs_two_pods_that_replace_each_other_one_at_a_time() -> N
     (deployment,) = [d for d in render() if d["kind"] == "Deployment" and d["metadata"]["name"] == "flaresolverr"]
     assert deployment["spec"]["replicas"] == fs["replicas"]
     assert deployment["spec"]["strategy"] == {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 1, "maxSurge": 0}}
+
+
+def test_cleanuparr_uses_the_arr_db_role_and_never_touches_the_media_volume() -> None:
+    docs = render()
+    dep = deployments(docs)["cleanuparr"]["spec"]["template"]
+    assert dep["metadata"]["labels"][values()["db"]["clientLabel"]] == "true", "without it the arr-db NetworkPolicy drops the connection"
+    env = {e["name"]: e for e in dep["spec"]["containers"][0]["env"]}
+    assert env["DATABASE_PROVIDER"]["value"] == "postgres", "the default is SQLite on the config volume; the stack keeps its state in arr-db"
+    assert env["POSTGRES_HOST"]["value"] == f"{values()['db']['name']}-rw" and env["POSTGRES_DB"]["value"] == "cleanuparr"
+    for key, secret_key in (("POSTGRES_USER", "username"), ("POSTGRES_PASS", "password")):
+        ref = env[key]["valueFrom"]["secretKeyRef"]
+        assert (ref["name"], ref["key"]) == ("arr-db-cleanuparr", secret_key)
+    assert values()["db"]["roles"]["cleanuparr"] == ["cleanuparr"]
+    assert "cleanuparr" not in {n.split("/")[1] for n, _, _ in media_pods(docs)}
+
+
+def test_cleanuparr_is_reached_by_the_bootstrap_and_the_sso_proxy_only_and_reaches_the_arrs_and_qbittorrent() -> None:
+    v = values()
+    assert v["cleanuparr"]["allowFrom"] == ["arr-bootstrap"]
+    for app in ("sonarr", "radarr"):
+        assert "cleanuparr" in v["arr"][app]["allowFrom"]
+    assert "cleanuparr" in v["qbittorrent"]["allowFrom"]
+    cfg = bootstrap_config()["cleanuparr"]
+    assert cfg["url"] == f"http://cleanuparr:{v['cleanuparr']['port']}"
+    assert cfg["trustedNetworks"] == [v["qbittorrent"]["podNetwork"]]  # the pod network needs no login; ingress is gated by the policy
+    assert bootstrap_config()["prowlarr"]["minimumSeeders"] >= 2
+
+
+def test_qbittorrent_slots_are_not_held_by_dead_or_slow_torrents() -> None:
+    prefs = values()["bootstrap"]["qbittorrent"]["preferences"]
+    assert prefs["dont_count_slow_torrents"] is True and prefs["max_active_downloads"] == 10

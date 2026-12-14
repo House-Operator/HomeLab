@@ -67,6 +67,18 @@ def test_two_runs_never_produce_the_same_secrets() -> None:
     assert first.docs["arr-api-keys"]["stringData"] != second.docs["arr-api-keys"]["stringData"]
 
 
+def test_missing_seals_only_the_files_that_do_not_exist_yet_and_never_touches_existing_secrets(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(script, "UNIT", tmp_path)
+    monkeypatch.setattr(script, "API_KEYS_OUT", tmp_path / "arr-api-keys.sealedsecret.yaml")
+    for path in (script.API_KEYS_OUT, *(script.db_out(r) for r in script.DB_ROLES if r != "cleanuparr")):
+        path.write_text("existing")
+    sealer = FakeSealer()
+    out = script.build(seal=sealer, missing=True)
+    assert list(out) == [script.db_out("cleanuparr")]  # the one new role; the API keys and the other passwords stay as they are
+    assert list(sealer.docs) == ["arr-db-cleanuparr"]
+    assert set(script.build(seal=FakeSealer())) >= {script.API_KEYS_OUT, *(script.db_out(r) for r in script.DB_ROLES)}  # default: everything
+
+
 def test_committed_sealed_files_exist_for_every_secret_and_are_bound_to_name_and_namespace() -> None:
     for role in script.DB_ROLES:
         doc = yaml.safe_load(script.db_out(role).read_text())
@@ -96,7 +108,7 @@ def test_chart_roles_and_secrets_agree_with_the_script() -> None:
     databases = [d for d in docs if d["kind"] == "Database"]
     assert {d["spec"]["owner"] for d in databases} == set(script.DB_ROLES)
     assert all(d["spec"]["databaseReclaimPolicy"] == "retain" for d in databases)
-    assert {"sonarr-main", "sonarr-log", "radarr-main", "radarr-log", "prowlarr-main", "prowlarr-log", "seerr", "bazarr"} == {
+    assert {"sonarr-main", "sonarr-log", "radarr-main", "radarr-log", "prowlarr-main", "prowlarr-log", "seerr", "bazarr", "cleanuparr"} == {
         d["spec"]["name"] for d in databases
     }
     sealed_names = {d["metadata"]["name"] for d in docs if d["kind"] == "SealedSecret"}

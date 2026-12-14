@@ -73,6 +73,7 @@ db:
     prowlarr: [prowlarr-main, prowlarr-log]
     seerr: [seerr]
     bazarr: [bazarr]
+    cleanuparr: [cleanuparr] # three schemas (data, events, users) in one database; the owner may create them
   # Pods carrying this label may connect to the database (NetworkPolicy arr-db).
   clientLabel: media-stack.homelab/db-client
 
@@ -118,7 +119,7 @@ arr:
     db: sonarr
     media: true
     configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -133,7 +134,7 @@ arr:
     db: radarr
     media: true
     configSize: 2Gi
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -172,7 +173,7 @@ qbittorrent:
     tag: "5.3.1@sha256:f9ce3b344bcbb2b5921392879a2a8347fe03b52ee4c66fbe35ef5bc526545a5c"
   port: 8080
   configSize: 1Gi
-  allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter]
+  allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr]
   podNetwork: 10.244.0.0/16 # whitelisted for password-less API access; must equal the cluster's pod CIDR
   # Never reachable from the egress: private ranges, link-local, CGNAT, loopback.
   egressExcept: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
@@ -217,7 +218,13 @@ bootstrap:
       lsd: false
       anonymous_mode: false
       queueing_enabled: true
-      max_active_downloads: 5
+      max_active_downloads: 10
+      # Torrents that are not moving (no peers for the magnet's metadata, or under 2 KiB/s for a minute) do not occupy a slot: five dead
+      # magnets used to fill the five slots and keep every other download queued. Cleanuparr then removes and blocklists them.
+      dont_count_slow_torrents: true
+      slow_torrent_dl_rate_threshold: 2
+      slow_torrent_ul_rate_threshold: 2
+      slow_torrent_inactive_timer: 60
       max_active_uploads: 10
       max_active_torrents: 15
       web_ui_host_header_validation_enabled: false # reached as qbittorrent:8080 and through the proxy's host name
@@ -255,14 +262,14 @@ bootstrap:
     # score, THEN indexer priority: of two equally scored (e.g. both dual-audio) releases this tracker wins; a dual-audio release
     # elsewhere still beats a non-dual one from here. Seed rules of the tracker are NOT enforced by this stack: qBittorrent pauses
     # at ratio 1.0 (bootstrap.qbittorrent.preferences) - raise it if the tracker demands more.
-    - {definition: p2pbg-homelab, flaresolverr: false, priority: 10, credentials: {username: P2PBG_USERNAME, password: P2PBG_PASSWORD}}
+    - {definition: p2pbg-homelab, flaresolverr: false, priority: 10, minimumSeeders: 1, credentials: {username: P2PBG_USERNAME, password: P2PBG_PASSWORD}}
     # More Bulgarian trackers (AlaBala 12, Zamunda LIFE 15, after p2pbg's 10; the public English ones are at 25). Zamunda LIFE: public archive, no account, works without
     # FlareSolverr; many releases carry the language in the name (BGAUDiO, DualAudio) which Sonarr/Radarr turn into the Bulgarian
     # language. Its seeder count is a constant 1 (archive), so the minimum-seeders rule never rejects it: a dead torrent just stalls.
     # AlaBala (https://alabala.net, private): logs in with an API KEY (alabala.net/apikey.php), sealed with
     # `scripts/media-credentials.py --secret alabala-key` (own Secret, so the other accounts need not be retyped); skipped without it.
-    - {definition: zamundalife, flaresolverr: false, priority: 15}
-    - {definition: alabala-api, flaresolverr: false, priority: 12, credentials: {apikey: ALABALA_API_KEY}}
+    - {definition: zamundalife, flaresolverr: false, priority: 15, minimumSeeders: 1}
+    - {definition: alabala-api, flaresolverr: false, priority: 12, minimumSeeders: 1, credentials: {apikey: ALABALA_API_KEY}}
     # EVERY other tracker that needs no account (docs/torrents.md lists the ones that do): the 61 other definitions of Prowlarr 3.1.0 that passed a live test on 2026-12-13
     # without FlareSolverr (internetarchive passed too, but adding it times out). 14 of them (`flaresolverr: true`) answered a burst of requests with a
     # Cloudflare challenge on a second test and passed through FlareSolverr, the others never did. Add `flaresolverr: true` to one that starts failing with "blocked by CloudFlare Protection".
@@ -334,6 +341,11 @@ bootstrap:
   # At most this many NEW indexers are created per run (every one costs Prowlarr several seconds, it also syncs it to Sonarr and Radarr, and the Job has a deadline):
   # 70 indexers settle in a handful of runs (10 minutes apart); a converged run creates none.
   newIndexersPerRun: 15
+  # Minimum seeders Sonarr/Radarr require of a release, set per indexer in Prowlarr (torrentBaseSettings.appMinimumSeeders; the stock
+  # sync profile says 1, which let dead one-seed torrents through: they sit in "downloading metadata" forever). Only filled in while
+  # an indexer has none, so a value you set in Prowlarr's UI stays. An indexer entry may override it (`minimumSeeders:`): the
+  # Bulgarian trackers report no real seeder count (Zamunda LIFE: a constant 1) or are private, so they keep 1.
+  minimumSeeders: 3
   # Stock definitions to switch off (kept, just disabled): p2pbg is replaced by p2pbg-homelab above.
   disableIndexers: [p2pbg]
   # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the
@@ -403,6 +415,19 @@ bootstrap:
   # Seerr: signs in with the Jellyfin admin (first run = setup), enables the libraries, connects Sonarr/Radarr with the Configarr
   # profiles (names come from `configarr` below) and finishes the setup wizard. Users sign in to Seerr with their Jellyfin account.
   seerr: {}
+  # Cleanuparr: removes what stays stuck in qBittorrent, blocklists the release in Sonarr/Radarr and searches for another. A pass runs every
+  # `cronExpression` (every 5 minutes); a torrent is removed after that many consecutive strikes: 6 = about half an hour. Only public
+  # torrents; private trackers' torrents are never touched. Everything else (more rules, notifications, the slow-download rule) is yours to add in its UI.
+  # `sonarrVersion` / `radarrVersion` are the major versions Cleanuparr knows how to talk to.
+  cleanuparr:
+    sonarrVersion: 4
+    radarrVersion: 6
+    queueCleaner:
+      cronExpression: "0 0/5 * * * ?"
+      downloadingMetadataMaxStrikes: 6 # a magnet that finds no metadata for ~30 minutes is dead
+      stalledMaxStrikes: 6             # downloading, but no progress and no peers
+      erroredMaxStrikes: 3
+      stalledRuleName: Stalled public torrents
 
 # Bazarr: subtitles for EVERY series/movie, automatically, in English and Bulgarian (language profile below, set as the default
 # for new series and movies). Reads Sonarr/Radarr, writes `<video>.<lang>.srt` next to the file on the same /data volume
@@ -504,6 +529,20 @@ seerr:
   resources:
     requests: {cpu: 50m, memory: 384Mi}
     limits: {memory: 1Gi}
+
+# Cleanuparr: removes torrents that stay stuck (no metadata, stalled), blocklists the release and searches for another. Settings in the
+# shared Postgres (`arr-db`, role cleanuparr); the config volume only holds keys and logs. Configured by arr-bootstrap (`bootstrap.cleanuparr`).
+cleanuparr:
+  image:
+    repository: ghcr.io/cleanuparr/cleanuparr
+    # renovate: depName=ghcr.io/cleanuparr/cleanuparr
+    tag: "2.11.3@sha256:cdfeff21366be8a1018b90af9e98467f555ace2b738a5a50961546bdf673c1f5"
+  port: 11011
+  configSize: 1Gi
+  allowFrom: [arr-bootstrap]
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}
 
 # Configarr (TRaSH Guides): quality profiles, custom formats, quality definitions and naming in Sonarr/Radarr, from Git. Runs
 # on a schedule (and `kubectl -n media-stack create job --from=cronjob/configarr configarr-now`); needs github.com for the

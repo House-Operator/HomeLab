@@ -183,8 +183,8 @@ def prowlarr_fake(masked: bool = False) -> Fake:
     ]
     fake.lists["/api/v1/indexer"] = []
     fake.schemas["/api/v1/indexer"] = [
-        {"definitionName": "eztv", "name": "EZTV", "fields": [], "presets": [], "tags": []},
-        {"definitionName": "yts", "name": "YTS", "fields": [], "presets": [], "tags": []},
+        {"definitionName": "eztv", "name": "EZTV", "fields": [{"name": "torrentBaseSettings.appMinimumSeeders", "value": None}], "presets": [], "tags": []},
+        {"definitionName": "yts", "name": "YTS", "fields": [{"name": "torrentBaseSettings.appMinimumSeeders", "value": None}], "presets": [], "tags": []},
     ]
     return fake
 
@@ -203,12 +203,87 @@ def qb_fake() -> Fake:
     return fake
 
 
+class CleanuparrFake:
+    """Cleanuparr 2.11 as seen in a lab container: setup -> login (bearer token) -> /api/configuration/*; trusted networks need no token."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.account: dict[str, str] | None = None
+        self.completed = False
+        self.logins = 0
+        self.general: dict[str, Any] = {"dryRun": False, "httpTimeout": 100, "log": {"level": "Information"}, "auth": {"disableAuthForLocalAddresses": False, "trustForwardedHeaders": False, "trustedNetworks": []}}
+        self.apps: dict[str, dict[str, Any]] = {"sonarr": {"instances": []}, "radarr": {"instances": []}}
+        self.clients: list[dict[str, Any]] = []
+        self.cleaner: dict[str, Any] = {"enabled": False, "cronExpression": "0 0 * * * ?", "downloadingMetadataMaxStrikes": 0, "errored": {"maxStrikes": 0, "ignorePrivate": False}, "failedImport": {"maxStrikes": 0}}
+        self.stall: list[dict[str, Any]] = []
+
+    def bypass(self) -> bool:
+        return bool(self.general["auth"]["disableAuthForLocalAddresses"] and self.general["auth"]["trustedNetworks"])
+
+    def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
+        self.calls.append((method, path))
+        status, payload = self.route(method, path, body, headers)
+        return status, payload, {}
+
+    def route(self, method: str, path: str, body: Any, headers: Any) -> tuple[int, Any]:  # noqa: C901, PLR0911, PLR0912
+        if path == "/api/auth/status":
+            return 200, {"setupCompleted": self.completed, "authBypassActive": self.bypass()}
+        if path == "/api/auth/setup/account":
+            self.account = {"username": body["username"], "password": body["password"]}
+            return 201, {"userId": "1"}
+        if path == "/api/auth/setup/complete":
+            self.completed = True
+            return 200, {"message": "Setup complete"}
+        if path == "/api/auth/login":
+            if body != self.account:
+                return 401, {"title": "Invalid credentials"}
+            self.logins += 1
+            return 200, {"requiresTwoFactor": False, "tokens": {"accessToken": "jwt-token"}}
+        if not (self.bypass() or headers.get("Authorization") == "Bearer jwt-token"):
+            return 401, {"title": "Unauthorized"}
+        if path == "/api/configuration/general":
+            if method == "PUT":
+                self.general = body
+            return 200, self.general
+        for app, config in self.apps.items():
+            if path == f"/api/configuration/{app}":
+                return 200, {"type": app.title(), "instances": config["instances"]}
+            if path == f"/api/configuration/{app}/instances" and method == "POST":
+                config["instances"].append({"id": f"{app}-{len(config['instances'])}", **body, "url": body["url"] + "/", "apiKey": "\u2022\u2022\u2022\u2022"})
+                return 201, config["instances"][-1]
+            if path.startswith(f"/api/configuration/{app}/instances/") and method == "PUT":
+                config["instances"][:] = [{**i, **body, "id": i["id"], "apiKey": "\u2022\u2022\u2022\u2022"} if path.endswith(i["id"]) else i for i in config["instances"]]
+                return 200, {}
+        if path == "/api/configuration/download_client":
+            if method == "POST":
+                self.clients.append({"id": f"c{len(self.clients)}", **body})
+                return 201, self.clients[-1]
+            return 200, {"clients": self.clients}
+        if path.startswith("/api/configuration/download_client/") and method == "PUT":
+            self.clients[:] = [{**c, **body} if path.endswith(c["id"]) else c for c in self.clients]
+            return 200, {}
+        if path == "/api/configuration/queue_cleaner":
+            if method == "PUT":
+                self.cleaner = body
+            return 200, self.cleaner
+        if path == "/api/queue-rules/stall":
+            if method == "POST":
+                self.stall.append({"id": f"r{len(self.stall)}", **body})
+                return 201, self.stall[-1]
+            return 200, self.stall
+        if path.startswith("/api/queue-rules/stall/") and method == "PUT":
+            self.stall[:] = [body if path.endswith(r["id"]) else r for r in self.stall]
+            return 200, {}
+        return 404, {"error": f"no route {method} {path}"}
+
+
 @pytest.fixture
 def world():
     fakes = {"qb": qb_fake(), "sonarr": servarr_fake("tvCategory"), "radarr": servarr_fake("movieCategory"), "prowlarr": prowlarr_fake(), "bazarr": bazarr_fake()}
     servers = {name: serve(fake) for name, fake in fakes.items()}
-    fakes["jellyfin"], fakes["seerr"] = JellyfinFake(), SeerrFake({"radarr": ["Any", "HD Bluray + WEB"], "sonarr": ["WEB-1080p"]})
+    fakes["jellyfin"], fakes["seerr"], fakes["cleanuparr"] = JellyfinFake(), SeerrFake({"radarr": ["Any", "HD Bluray + WEB"], "sonarr": ["WEB-1080p"]}), CleanuparrFake()
     servers.update({name: serve_script(fakes[name]) for name in ("jellyfin", "seerr")})
+    servers["cleanuparr"] = serve_script(fakes["cleanuparr"])
     url = {name: f"http://127.0.0.1:{s.server_address[1]}" for name, s in servers.items()}
     cfg = {
         "qbittorrent": {"url": url["qb"], "preferences": {"save_path": "/data/torrents", "auto_tmm_enabled": True}, "categories": {"tv": "/data/torrents/tv", "movies": "/data/torrents/movies"}},
@@ -216,6 +291,7 @@ def world():
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
+        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "stalledRuleName": "Stalled public torrents"}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
     keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
@@ -365,6 +441,52 @@ def test_an_existing_indexer_gets_the_flaresolverr_tag_added_and_nothing_else_is
     assert yts["tags"] == [tag["id"]] and yts["priority"] == 33
     prowlarr.calls.clear()
     assert arr.run(cfg, keys) == 0 and writes(prowlarr) == [], "converged: the tag is there, nothing to write"
+
+
+def seeders(fake: Fake, definition: str) -> Any:
+    (item,) = [i for i in fake.lists["/api/v1/indexer"] if i["definitionName"] == definition]
+    return {f["name"]: f["value"] for f in item["fields"]}["torrentBaseSettings.appMinimumSeeders"]
+
+
+def test_dead_torrents_are_kept_out_by_a_minimum_of_seeders_that_an_indexer_can_override(world) -> None:  # noqa: ANN001
+    """Prowlarr's sync profile says 1; a new indexer gets `minimumSeeders`, one that reports no real seeder count (Zamunda LIFE) keeps 1."""
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    cfg["prowlarr"]["minimumSeeders"] = 3
+    cfg["prowlarr"]["indexers"] = [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False, "minimumSeeders": 1}]
+    assert arr.run(cfg, keys) == 0
+    assert (seeders(prowlarr, "eztv"), seeders(prowlarr, "yts")) == (3, 1)
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(prowlarr) == []
+
+
+def test_existing_indexers_get_the_minimum_only_while_they_have_none_and_the_owners_value_stays(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    cfg["prowlarr"]["indexers"] = [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]
+    assert arr.run(cfg, keys) == 0  # created before the minimum was known: both unset
+    assert (seeders(prowlarr, "eztv"), seeders(prowlarr, "yts")) == (None, None)
+    for item in prowlarr.lists["/api/v1/indexer"]:
+        if item["definitionName"] == "yts":
+            item["fields"][0]["value"] = 10  # the owner chose 10 in Prowlarr's UI
+    cfg["prowlarr"]["minimumSeeders"] = 3
+    assert arr.run(cfg, keys) == 0
+    assert (seeders(prowlarr, "eztv"), seeders(prowlarr, "yts")) == (3, 10)
+    assert "indexer eztv minimum seeders 3" in capsys.readouterr().out
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(prowlarr) == []
+
+
+def test_the_minimum_seeders_changes_share_the_per_run_budget_so_the_job_deadline_holds(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    cfg["prowlarr"]["indexers"] = [{"definition": "eztv", "flaresolverr": False}, {"definition": "yts", "flaresolverr": False}]
+    assert arr.run(cfg, keys) == 0
+    cfg["prowlarr"].update({"minimumSeeders": 3, "newIndexersPerRun": 1})
+    assert arr.run(cfg, keys) == 0
+    assert sorted(x is None for x in (seeders(prowlarr, "eztv"), seeders(prowlarr, "yts"))) == [False, True]
+    assert "1 more indexers follow in the next runs" in capsys.readouterr().out
+    assert arr.run(cfg, keys) == 0 and seeders(prowlarr, "eztv") == seeders(prowlarr, "yts") == 3
 
 
 def test_new_indexers_are_created_in_batches_so_one_run_stays_inside_the_job_deadline(world, capsys) -> None:  # noqa: ANN001
@@ -914,3 +1036,51 @@ def test_a_default_screen_the_user_chose_is_never_overwritten(media_servers) -> 
     jelly.calls.clear()
     client = arr.jellyfin(cfg, ADMIN)
     assert jelly.display["CustomPrefs"]["landing-livetv"] == "guide" and client.writes == 0
+
+
+def test_cleanuparr_is_set_up_through_its_api_and_later_runs_need_no_login(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fake = fakes["cleanuparr"]
+    assert arr.run(cfg, keys) == 0
+    assert fake.account == {"username": "admin", "password": arr.cleanuparr_password(keys["prowlarr"])} and fake.completed
+    assert len(arr.cleanuparr_password(keys["prowlarr"])) == 64 and arr.cleanuparr_password("other") != arr.cleanuparr_password(keys["prowlarr"])
+    assert fake.general["auth"] == {"disableAuthForLocalAddresses": True, "trustForwardedHeaders": False, "trustedNetworks": ["10.244.0.0/16"]}
+    assert [i["name"] for i in fake.apps["sonarr"]["instances"]] == ["Sonarr"] and fake.apps["radarr"]["instances"][0]["version"] == 6
+    assert [(c["name"], c["typeName"], c["host"]) for c in fake.clients] == [("qBittorrent", "qBittorrent", "http://qbittorrent:8080")]
+    assert fake.cleaner["enabled"] and fake.cleaner["downloadingMetadataMaxStrikes"] == 6 and fake.cleaner["errored"]["maxStrikes"] == 3
+    assert fake.cleaner["failedImport"] == {"maxStrikes": 0}, "what we do not manage stays"
+    (rule,) = fake.stall
+    assert (rule["name"], rule["maxStrikes"], rule["privacyType"]) == ("Stalled public torrents", 6, "Public"), "private trackers are never touched"
+    assert "cleanuparr: no login from the pod network" in capsys.readouterr().out
+    fake.calls.clear()
+    logins = fake.logins
+    assert arr.run(cfg, keys) == 0
+    assert fake.logins == logins and not any(m == "POST" and "login" in p for m, p in fake.calls), "the trusted network is not asked to sign in"
+    assert writes(fake) == []
+
+
+def test_cleanuparr_drift_is_repaired_and_the_owners_other_rules_are_kept(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fake = fakes["cleanuparr"]
+    arr.run(cfg, keys)
+    fake.cleaner["downloadingMetadataMaxStrikes"] = 0  # someone switched the metadata rule off
+    fake.general["dryRun"] = True  # the owner's own setting
+    fake.stall[0]["maxStrikes"] = 99
+    fake.stall.append({"id": "own", "name": "My rule", "maxStrikes": 3})
+    fake.clients[0]["host"] = "http://elsewhere:1"
+    fake.apps["sonarr"]["instances"][0]["url"] = "http://old:8989/"
+    assert arr.run(cfg, keys) == 0
+    assert fake.cleaner["downloadingMetadataMaxStrikes"] == 6 and fake.general["dryRun"] is True
+    assert {r["name"]: r["maxStrikes"] for r in fake.stall} == {"Stalled public torrents": 6, "My rule": 3}
+    assert fake.clients[0]["host"] == "http://qbittorrent:8080" and fake.apps["sonarr"]["instances"][0]["url"].startswith("http://sonarr:8989")
+
+
+def test_cleanuparr_outside_the_trusted_networks_signs_in_with_the_derived_password(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fake = fakes["cleanuparr"]
+    arr.run(cfg, keys)
+    fake.general["auth"]["disableAuthForLocalAddresses"] = False  # bypass off again: a token is needed
+    assert arr.run(cfg, keys) == 0 and fake.logins >= 2
+    fake.account = {"username": "admin", "password": "changed-by-hand"}
+    fake.general["auth"]["disableAuthForLocalAddresses"] = False
+    assert arr.run(cfg, keys) == 1, "a password changed in the UI while the bypass is off is an error, not a second account"
