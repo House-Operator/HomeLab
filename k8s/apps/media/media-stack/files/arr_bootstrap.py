@@ -750,6 +750,8 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         "cronExpression": cleaner["cronExpression"],
         "downloadingMetadataMaxStrikes": cleaner["downloadingMetadataMaxStrikes"],
         "errored": {"maxStrikes": cleaner["erroredMaxStrikes"]},
+        # Exclude + no patterns = every blocked/failed import counts, whatever the arr's reason (Include would need a pattern list)
+        "failedImport": {"maxStrikes": cleaner["failedImportMaxStrikes"], "ignorePrivate": True, "deletePrivate": False, "patternMode": "Exclude", "patterns": []},
     }):  # fmt: skip
         log("cleanuparr: queue cleaner set")
     stalled = {
@@ -760,8 +762,7 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     if result != "ok":
         log(f"cleanuparr: stall rule {result}")
 
-    # Download Cleaner: a finished torrent is removed WITH its files once it has seeded enough. The files in torrents/ are hardlinks of
-    # the library files, so only that name goes; the library copy stays (it is the same data under a second name).
+    # Download Cleaner: a finished torrent is STOPPED (not deleted) once it has seeded enough; it stays in qBittorrent with its files.
     seeding = cfg["downloadCleaner"]
     if cleanuparr_put(client, "/configuration/download_cleaner", {"enabled": True, "cronExpression": seeding["cronExpression"], "useAdvancedScheduling": False}):
         log("cleanuparr: download cleaner set")
@@ -769,7 +770,7 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     seed_rule = {
         "name": seeding["ruleName"], "categories": seeding["categories"], "privacyType": "Public", "maxRatio": seeding["maxRatio"],
         "minSeedTime": seeding["minSeedTimeHours"], "maxSeedTime": seeding["maxSeedTimeHours"], "deleteSourceFiles": seeding["deleteSourceFiles"],
-        "action": "Delete",
+        "action": seeding["action"],
     }  # fmt: skip
     result = cleanuparr_seeding_rule(client, qbit["id"], seed_rule)
     if result != "ok":

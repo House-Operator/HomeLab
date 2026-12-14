@@ -36,10 +36,12 @@ This chart is the foundation every media app is added to. Today it holds the fou
   and a replacement is searched. Its database is the `cleanuparr` role in `arr-db`, like the other apps. arr-bootstrap creates its
   admin account (password derived from the Prowlarr key, only needed outside the pod network), the Sonarr/Radarr instances, the
   qBittorrent client and the rules; the pod network needs no login (`trustedNetworks`), the UI is reached through authentik.
-- **Download Cleaner** (hourly) removes FINISHED torrents with their files once they reached ratio 1.0 or seeded 24 hours
-  (rule for the `tv` and `movies` categories, `bootstrap.cleanuparr.downloadCleaner`). `torrents/` and `media/` hold the same data
-  through hardlinks, so only the `torrents/` name is deleted; the library file stays and its space is not freed until it is deleted
-  too. Anything the importing arr could not import is also removed after a day, so fix failed imports in Sonarr/Radarr's queue first.
+- **Download Cleaner** (hourly) STOPS finished torrents (they stay in qBittorrent with their files) once they reached ratio 1.0 or
+  seeded 24 hours (rule for the `tv` and `movies` categories, `bootstrap.cleanuparr.downloadCleaner`; `action: Delete` would remove
+  them instead). `torrents/` and `media/` hold the same data through hardlinks, so space comes back only when the torrent is deleted
+  (in qBittorrent, "delete files") AND the library file is deleted (Radarr/Sonarr).
+- **Failed imports**: a download the arr cannot import (blocked/failed, any reason; public trackers only) is removed with its files
+  after 6 strikes (~30 min), blocklisted in the arr, and a replacement is searched (`queueCleaner.failedImportMaxStrikes`).
 - **Minimum seeders** is `bootstrap.minimumSeeders` (3) per Prowlarr indexer (`appMinimumSeeders`), overridable per indexer
   (`minimumSeeders: 1` for the trackers that report a constant seeder count, e.g. Zamunda LIFE). Existing indexers get the value
   in batches (the per-run budget), and only while the field is still empty, so a value you set in Prowlarr stays.

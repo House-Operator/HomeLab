@@ -427,9 +427,11 @@ bootstrap:
       downloadingMetadataMaxStrikes: 6 # a magnet that finds no metadata for ~30 minutes is dead
       stalledMaxStrikes: 6             # downloading, but no progress and no peers
       erroredMaxStrikes: 3
+      failedImportMaxStrikes: 6       # the arr could not import it (blocked/failed): removed with its files, blocklisted, replacement searched
       stalledRuleName: Stalled public torrents
-    # Finished torrents: removed from qBittorrent together with their files once they reached the ratio OR seeded for the maximum
-    # time (hours). torrents/ and media/ share the data through hardlinks, so only the torrents/ name goes; the library file stays.
+    # Finished torrents: STOPPED (not removed) in qBittorrent once they reached the ratio OR seeded for the maximum time (hours). They
+    # stay in the client with their files; delete them there (or in the arr) when you want the space back. `Delete` would remove the
+    # torrent, and with deleteSourceFiles its files too (torrents/ and media/ share the data through hardlinks: only torrents/ goes).
     downloadCleaner:
       cronExpression: "0 0 * * * ?" # hourly
       ruleName: Seed to ratio 1.0 or one day
@@ -437,7 +439,8 @@ bootstrap:
       maxRatio: 1.0
       minSeedTimeHours: 0
       maxSeedTimeHours: 24
-      deleteSourceFiles: true
+      action: Stop
+      deleteSourceFiles: false
 
 # Bazarr: subtitles for EVERY series/movie, automatically, in English and Bulgarian (language profile below, set as the default
 # for new series and movies). Reads Sonarr/Radarr, writes `<video>.<lang>.srt` next to the file on the same /data volume

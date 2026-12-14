@@ -309,7 +309,7 @@ def world():
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
-        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "deleteSourceFiles": True}},
+        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
     keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
@@ -1066,7 +1066,7 @@ def test_cleanuparr_is_set_up_through_its_api_and_later_runs_need_no_login(world
     assert [i["name"] for i in fake.apps["sonarr"]["instances"]] == ["Sonarr"] and fake.apps["radarr"]["instances"][0]["version"] == 6
     assert [(c["name"], c["typeName"], c["host"]) for c in fake.clients] == [("qBittorrent", "qBittorrent", "http://qbittorrent:8080")]
     assert fake.cleaner["enabled"] and fake.cleaner["downloadingMetadataMaxStrikes"] == 6 and fake.cleaner["errored"]["maxStrikes"] == 3
-    assert fake.cleaner["failedImport"] == {"maxStrikes": 0}, "what we do not manage stays"
+    assert fake.cleaner["failedImport"]["maxStrikes"] == 6 and fake.cleaner["failedImport"]["ignorePrivate"] is True, "private trackers are never touched"
     (rule,) = fake.stall
     assert (rule["name"], rule["maxStrikes"], rule["privacyType"]) == ("Stalled public torrents", 6, "Public"), "private trackers are never touched"
     assert "cleanuparr: no login from the pod network" in capsys.readouterr().out
@@ -1093,15 +1093,16 @@ def test_cleanuparr_drift_is_repaired_and_the_owners_other_rules_are_kept(world)
     assert fake.clients[0]["host"] == "http://qbittorrent:8080" and fake.apps["sonarr"]["instances"][0]["url"].startswith("http://sonarr:8989")
 
 
-def test_finished_torrents_are_removed_with_their_files_after_ratio_one_or_a_day(world) -> None:  # noqa: ANN001
+def test_finished_torrents_are_only_stopped_after_ratio_one_or_a_day(world) -> None:  # noqa: ANN001
     fakes, cfg, keys = world
     fake = fakes["cleanuparr"]
     arr.run(cfg, keys)
     assert fake.download_cleaner["enabled"] is True and fake.download_cleaner["cronExpression"] == "0 0 * * * ?"
     (rule,) = fake.seeding
-    assert rule["categories"] == ["tv", "movies"] and rule["privacyType"] == "Public" and rule["action"] == "Delete"
+    assert rule["categories"] == ["tv", "movies"] and rule["privacyType"] == "Public" and rule["action"] == "Stop"
     assert (rule["maxRatio"], rule["maxSeedTime"], rule["minSeedTime"]) == (1.0, 24, 0)
-    assert rule["deleteSourceFiles"] is True, "the torrent's own files go with it; the library copy is another hardlink of the same data and stays"
+    assert rule["deleteSourceFiles"] is False, "the torrent stays in qBittorrent with its files; nothing is deleted"
+    assert fake.cleaner["failedImport"] == {"maxStrikes": 6, "ignorePrivate": True, "deletePrivate": False, "patternMode": "Exclude", "patterns": []}
     first = len(writes(fake))
     assert arr.run(cfg, keys) == 0 and len(writes(fake)) == first, "a converged run writes nothing"
 
