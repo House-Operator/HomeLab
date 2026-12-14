@@ -14,9 +14,9 @@ image:
 registry: noop
 policy: upsert-only
 
-# Only manage .lan hostnames — leaves ogizhelev.com untouched.
-domainFilters:
-  - lan
+# Only manage .lan hostnames — leaves ogizhelev.com untouched. Expressed as regexes (see extraArgs): once a regex exclusion is set,
+# external-dns ignores --domain-filter, so the ".lan only" rule has to be a regex too.
+domainFilters: []
 
 sources:
   - gateway-httproute
@@ -35,3 +35,7 @@ env:
 
 extraArgs:
   - --pihole-server=http://10.10.6.6
+  - --regex-domain-filter=\.lan$
+  # Pi-hole cannot hold a wildcard record. The central https-redirect-lan route (hostname *.lan) would otherwise abort every run
+  # with "Pihole DNS names cannot return wildcard", so new .lan hosts only got their record after many retries.
+  - --regex-domain-exclusion=^\*\.
