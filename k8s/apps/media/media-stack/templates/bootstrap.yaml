@@ -40,7 +40,8 @@
       "sonarr" (dict "name" "Sonarr" "url" $url.sonarr "version" $b.cleanuparr.sonarrVersion)
       "radarr" (dict "name" "Radarr" "url" $url.radarr "version" $b.cleanuparr.radarrVersion)
       "downloadClient" (dict "name" "qBittorrent" "host" (printf "http://qbittorrent:%v" .Values.qbittorrent.port))
-      "queueCleaner" $b.cleanuparr.queueCleaner) }}
+      "queueCleaner" $b.cleanuparr.queueCleaner
+      "downloadCleaner" $b.cleanuparr.downloadCleaner) }}
 {{- $_ := set $cfg "bazarr" (merge (dict "url" (printf "http://bazarr:%v" .Values.bazarr.port)) $b.bazarr) }}
 {{- $_ := set $cfg "jellyfin" (merge (dict "url" (printf "http://jellyfin:%v" .Values.jellyfin.port) "host" "jellyfin" "port" .Values.jellyfin.port "tilesDir" "/tiles" "brandingDir" "/branding") $b.jellyfin) }}
 {{- /* Seerr talks to Jellyfin (libraries come from `bootstrap.jellyfin`) and to Sonarr/Radarr with the Configarr profiles */ -}}

@@ -216,6 +216,8 @@ class CleanuparrFake:
         self.clients: list[dict[str, Any]] = []
         self.cleaner: dict[str, Any] = {"enabled": False, "cronExpression": "0 0 * * * ?", "downloadingMetadataMaxStrikes": 0, "errored": {"maxStrikes": 0, "ignorePrivate": False}, "failedImport": {"maxStrikes": 0}}
         self.stall: list[dict[str, Any]] = []
+        self.download_cleaner: dict[str, Any] = {"enabled": False, "cronExpression": "0 0 * * * ?", "useAdvancedScheduling": False, "ignoredDownloads": [], "clients": []}
+        self.seeding: list[dict[str, Any]] = []
 
     def bypass(self) -> bool:
         return bool(self.general["auth"]["disableAuthForLocalAddresses"] and self.general["auth"]["trustedNetworks"])
@@ -274,6 +276,22 @@ class CleanuparrFake:
         if path.startswith("/api/queue-rules/stall/") and method == "PUT":
             self.stall[:] = [body if path.endswith(r["id"]) else r for r in self.stall]
             return 200, {}
+        if path == "/api/configuration/download_cleaner":
+            if method == "PUT":
+                self.download_cleaner = {**self.download_cleaner, **body}
+            return 200, self.download_cleaner
+        if path.startswith("/api/seeding-rules/") and method == "GET":
+            if not any(path.endswith(c["id"]) for c in self.clients):
+                return 404, {"title": "client not found"}
+            return 200, self.seeding
+        if path.startswith("/api/seeding-rules/") and method == "POST":
+            if not any(path.endswith(c["id"]) for c in self.clients):
+                return 404, {"title": "client not found"}
+            self.seeding.append({"id": f"s{len(self.seeding)}", "priority": len(self.seeding) + 1, "trackerPatterns": [], "tagsAny": [], "tagsAll": [], **body})
+            return 201, self.seeding[-1]
+        if path.startswith("/api/seeding-rules/") and method == "PUT":
+            self.seeding[:] = [{**r, **body, "id": r["id"], "priority": r["priority"]} if path.endswith(r["id"]) else r for r in self.seeding]
+            return 200, {}
         return 404, {"error": f"no route {method} {path}"}
 
 
@@ -291,7 +309,7 @@ def world():
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
-        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "stalledRuleName": "Stalled public torrents"}},
+        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
     keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
@@ -1048,7 +1066,7 @@ def test_cleanuparr_is_set_up_through_its_api_and_later_runs_need_no_login(world
     assert [i["name"] for i in fake.apps["sonarr"]["instances"]] == ["Sonarr"] and fake.apps["radarr"]["instances"][0]["version"] == 6
     assert [(c["name"], c["typeName"], c["host"]) for c in fake.clients] == [("qBittorrent", "qBittorrent", "http://qbittorrent:8080")]
     assert fake.cleaner["enabled"] and fake.cleaner["downloadingMetadataMaxStrikes"] == 6 and fake.cleaner["errored"]["maxStrikes"] == 3
-    assert fake.cleaner["failedImport"] == {"maxStrikes": 0}, "what we do not manage stays"
+    assert fake.cleaner["failedImport"]["maxStrikes"] == 6 and fake.cleaner["failedImport"]["ignorePrivate"] is True, "private trackers are never touched"
     (rule,) = fake.stall
     assert (rule["name"], rule["maxStrikes"], rule["privacyType"]) == ("Stalled public torrents", 6, "Public"), "private trackers are never touched"
     assert "cleanuparr: no login from the pod network" in capsys.readouterr().out
@@ -1073,6 +1091,34 @@ def test_cleanuparr_drift_is_repaired_and_the_owners_other_rules_are_kept(world)
     assert fake.cleaner["downloadingMetadataMaxStrikes"] == 6 and fake.general["dryRun"] is True
     assert {r["name"]: r["maxStrikes"] for r in fake.stall} == {"Stalled public torrents": 6, "My rule": 3}
     assert fake.clients[0]["host"] == "http://qbittorrent:8080" and fake.apps["sonarr"]["instances"][0]["url"].startswith("http://sonarr:8989")
+
+
+def test_finished_torrents_are_only_stopped_after_ratio_one_or_a_day(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fake = fakes["cleanuparr"]
+    arr.run(cfg, keys)
+    assert fake.download_cleaner["enabled"] is True and fake.download_cleaner["cronExpression"] == "0 0 * * * ?"
+    (rule,) = fake.seeding
+    assert rule["categories"] == ["tv", "movies"] and rule["privacyType"] == "Public" and rule["action"] == "Stop"
+    assert (rule["maxRatio"], rule["maxSeedTime"], rule["minSeedTime"]) == (1.0, 24, 0)
+    assert rule["deleteSourceFiles"] is False, "the torrent stays in qBittorrent with its files; nothing is deleted"
+    assert fake.cleaner["failedImport"] == {"maxStrikes": 6, "ignorePrivate": True, "deletePrivate": False, "patternMode": "Exclude", "patterns": []}
+    first = len(writes(fake))
+    assert arr.run(cfg, keys) == 0 and len(writes(fake)) == first, "a converged run writes nothing"
+
+
+def test_download_cleaner_drift_is_repaired_and_the_owners_other_rules_and_ignored_downloads_are_kept(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fake = fakes["cleanuparr"]
+    arr.run(cfg, keys)
+    fake.download_cleaner["enabled"] = False
+    fake.download_cleaner["ignoredDownloads"] = ["keep-me"]
+    fake.seeding[0]["maxSeedTime"] = 9999
+    fake.seeding.append({"id": "own", "name": "Mine", "priority": 2, "categories": ["music"], "maxRatio": 5})
+    assert arr.run(cfg, keys) == 0
+    assert fake.download_cleaner["enabled"] is True and fake.download_cleaner["ignoredDownloads"] == ["keep-me"]
+    assert {r["name"]: r["maxSeedTime"] for r in fake.seeding if r["id"] != "own"} == {"Seed to ratio 1.0 or one day": 24}
+    assert [r for r in fake.seeding if r["id"] == "own"][0]["maxRatio"] == 5 and fake.seeding[0]["priority"] == 1
 
 
 def test_cleanuparr_outside_the_trusted_networks_signs_in_with_the_derived_password(world) -> None:  # noqa: ANN001

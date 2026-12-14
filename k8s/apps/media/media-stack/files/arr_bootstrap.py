@@ -694,6 +694,19 @@ def cleanuparr_rule(client: Client, kind: str, rule: dict[str, Any]) -> str:
     return "updated"
 
 
+def cleanuparr_seeding_rule(client: Client, client_id: str, rule: dict[str, Any]) -> str:
+    """One seeding rule of the Download Cleaner for a download client, found by name; other rules the owner adds are kept."""
+    existing = {r["name"]: r for r in client.get(f"/seeding-rules/{client_id}")}
+    if rule["name"] not in existing:
+        client.call("POST", f"/seeding-rules/{client_id}", rule)
+        return "created"
+    have = existing[rule["name"]]
+    if all(have.get(k) == v for k, v in rule.items()):
+        return "ok"
+    client.call("PUT", f"/seeding-rules/{have['id']}", {**have, **rule})  # the priority is not part of an update (it has its own endpoint)
+    return "updated"
+
+
 def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     client = Client(cfg["url"], "", "/api")
     wait_ready(client, "/auth/status")
@@ -737,6 +750,8 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         "cronExpression": cleaner["cronExpression"],
         "downloadingMetadataMaxStrikes": cleaner["downloadingMetadataMaxStrikes"],
         "errored": {"maxStrikes": cleaner["erroredMaxStrikes"]},
+        # Exclude + no patterns = every blocked/failed import counts, whatever the arr's reason (Include would need a pattern list)
+        "failedImport": {"maxStrikes": cleaner["failedImportMaxStrikes"], "ignorePrivate": True, "deletePrivate": False, "patternMode": "Exclude", "patterns": []},
     }):  # fmt: skip
         log("cleanuparr: queue cleaner set")
     stalled = {
@@ -746,6 +761,20 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     result = cleanuparr_rule(client, "stall", stalled)
     if result != "ok":
         log(f"cleanuparr: stall rule {result}")
+
+    # Download Cleaner: a finished torrent is STOPPED (not deleted) once it has seeded enough; it stays in qBittorrent with its files.
+    seeding = cfg["downloadCleaner"]
+    if cleanuparr_put(client, "/configuration/download_cleaner", {"enabled": True, "cronExpression": seeding["cronExpression"], "useAdvancedScheduling": False}):
+        log("cleanuparr: download cleaner set")
+    (qbit,) = [c for c in client.get("/configuration/download_client")["clients"] if c["name"] == download["name"]]
+    seed_rule = {
+        "name": seeding["ruleName"], "categories": seeding["categories"], "privacyType": "Public", "maxRatio": seeding["maxRatio"],
+        "minSeedTime": seeding["minSeedTimeHours"], "maxSeedTime": seeding["maxSeedTimeHours"], "deleteSourceFiles": seeding["deleteSourceFiles"],
+        "action": seeding["action"],
+    }  # fmt: skip
+    result = cleanuparr_seeding_rule(client, qbit["id"], seed_rule)
+    if result != "ok":
+        log(f"cleanuparr: seeding rule {result}")
     return client
 
 
