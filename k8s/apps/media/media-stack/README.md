@@ -18,13 +18,29 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `flaresolverr.yaml` | Cloudflare challenge solver for Prowlarr's public indexers (only Prowlarr may call it) |
 | `qbittorrent.yaml` | **qBittorrent** (torrents, no VPN): config PVC, first-start seed config, Deployment on the whole `/data`, ingress = authentik + arr apps, **egress = DNS + public internet only** |
 | `docs/torrents.md` | every Prowlarr torrent definition: the account-free ones that are enabled, the ones that did not work, and the ~550 that need an account (to choose from) |
-| `bootstrap.yaml`, `files/arr_bootstrap.py` | **arr-bootstrap** CronJob (every 10 min, idempotent): qBittorrent preferences/categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications + FlareSolverr proxy + indexers (public ones, plus p2pbg when its credentials exist), Bazarr languages/profile/providers/arr connections |
+| `bootstrap.yaml`, `files/arr_bootstrap.py` | **arr-bootstrap** CronJob (every 10 min, idempotent): qBittorrent preferences/categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications + FlareSolverr proxy + indexers (public ones, plus p2pbg when its credentials exist), Bazarr languages/profile/providers/arr connections, **Cleanuparr** (admin account, arr instances, qBittorrent, queue cleaner) |
 | `bazarr.yaml` | **Bazarr** (subtitles): config PVC, seed `config.yaml` with the API key, Deployment on the whole `/data` (writes `<video>.<lang>.srt` next to the file), NetworkPolicy |
 | `configarr.yaml` | **Configarr** CronJob (every 6 h): TRaSH quality profiles + custom formats + Jellyfin-friendly naming in Sonarr/Radarr, plus our Bulgarian / dual-audio formats |
+| `cleanuparr.yaml`, `arr-db-cleanuparr.sealedsecret.yaml` | **Cleanuparr** (removes dead downloads): state in Postgres role/database `cleanuparr` of `arr-db` (`DATABASE_PROVIDER=postgres`), `/config` on its own small PVC; configured by arr-bootstrap through its API |
 | `jellyfin.yaml` | **Jellyfin** (player): NVENC on the GPU node, config + image cache on `nvme`, transcodes on an emptyDir, the library mounted **read-only** at `/data`, optional plain-HTTP LAN address |
 | `seerr.yaml` | **Seerr** (requests): Postgres role `seerr` in `arr-db`, settings on its own volume, users sign in with their Jellyfin account |
 | `jellyfin-admin.sealedsecret.yaml`, `media-credentials.sealedsecret.yaml` | optional: YOUR p2pbg / OpenSubtitles accounts (`scripts/media-credentials.py`) |
-| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
+| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr|cleanuparr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
+
+## Dead downloads: Cleanuparr, slots and minimum seeders
+- qBittorrent counts a torrent that is still "downloading metadata" as active. Dead magnets (nobody seeds them) used to fill all
+  `max_active_downloads` slots and everything else stayed queued. Now `max_active_downloads` is 10 and `dont_count_slow_torrents`
+  is on (a torrent below 2 KiB/s for 60 s no longer holds a slot), so one dead torrent cannot block the queue.
+- **Cleanuparr** (`cleanuparr.lan`, behind the authentik login) watches the Sonarr/Radarr queues every 5 minutes: a torrent stuck in
+  metadata, stalled with no progress (public trackers, 6 strikes), or errored is removed from qBittorrent, blocklisted in the arr,
+  and a replacement is searched. Its database is the `cleanuparr` role in `arr-db`, like the other apps. arr-bootstrap creates its
+  admin account (password derived from the Prowlarr key, only needed outside the pod network), the Sonarr/Radarr instances, the
+  qBittorrent client and the rules; the pod network needs no login (`trustedNetworks`), the UI is reached through authentik.
+- **Minimum seeders** is `bootstrap.minimumSeeders` (3) per Prowlarr indexer (`appMinimumSeeders`), overridable per indexer
+  (`minimumSeeders: 1` for the trackers that report a constant seeder count, e.g. Zamunda LIFE). Existing indexers get the value
+  in batches (the per-run budget), and only while the field is still empty, so a value you set in Prowlarr stays.
+- First rollout of a NEW sealed DB role: `python3 scripts/media-secrets.py --missing` seals only the files that do not exist yet,
+  existing passwords stay untouched.
 
 ## How the arr pods run
 

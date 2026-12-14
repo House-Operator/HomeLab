@@ -5,11 +5,12 @@
       SONARR_API_KEY RADARR_API_KEY PROWLARR_API_KEY BAZARR_API_KEY SABNZBD_API_KEY
       (each app reads its own key from `<APP>__AUTH__APIKEY`; Prowlarr, Seerr, Bazarr and Configarr read the others')
   k8s/apps/media/media-stack/templates/arr-db-<role>.sealedsecret.yaml     media-stack/arr-db-<role>
-      kubernetes.io/basic-auth (username, password) for the CloudNativePG managed role of sonarr, radarr, prowlarr, seerr, bazarr;
+      kubernetes.io/basic-auth (username, password) for the CloudNativePG managed role of sonarr, radarr, prowlarr, seerr, bazarr, cleanuparr;
       the same Secret is the role's passwordSecret AND what the app reads (`<APP>__POSTGRES__PASSWORD`)
 
 Values live in memory and in kubeseal's stdin only (strict scope: the sealed file is bound to its name + namespace).
-It refuses to overwrite existing files unless --rotate: a rotated API key must be re-synced into Prowlarr's application
+It refuses to overwrite existing files unless --rotate (or does nothing to them with --missing, which seals only what does not exist
+yet: how a NEW app's database role is added without touching a single existing key or password): a rotated API key must be re-synced into Prowlarr's application
 links and Seerr's connections, a rotated DB password is picked up by CNPG (`cnpg.io/reload`) and the app's next restart.
 
 Usernames, API keys, and the qBittorrent / Usenet credentials the OWNER provides are not handled here: Usenet provider and
@@ -37,7 +38,7 @@ NAMESPACE = "media-stack"
 API_KEYS_OUT = UNIT / "arr-api-keys.sealedsecret.yaml"
 API_KEY_NAMES = ("SONARR_API_KEY", "RADARR_API_KEY", "PROWLARR_API_KEY", "BAZARR_API_KEY", "SABNZBD_API_KEY")
 # CNPG managed roles (the databases they own are declared in templates/arr-db.yaml; the arrs do NOT create their own).
-DB_ROLES = ("sonarr", "radarr", "prowlarr", "seerr", "bazarr")
+DB_ROLES = ("sonarr", "radarr", "prowlarr", "seerr", "bazarr", "cleanuparr")
 
 Sealer = Callable[[dict[str, object]], str]
 
@@ -101,32 +102,36 @@ def kubeseal(doc: dict[str, object]) -> str:
     return result.stdout.decode()
 
 
-def build(*, seal: Sealer = kubeseal, out_dir: Path | None = None) -> dict[Path, str]:
-    """Return {output file: sealed YAML}. `out_dir` redirects the files (tests)."""
+def build(*, seal: Sealer = kubeseal, out_dir: Path | None = None, missing: bool = False) -> dict[Path, str]:
+    """Return {output file: sealed YAML}. `out_dir` redirects the files (tests). `missing`: skip every file that already exists."""
 
     def target(path: Path) -> Path:
         return out_dir / path.name if out_dir else path
 
-    # Servarr API keys are 32 hex characters.
-    keys = {name: secrets.token_hex(16) for name in API_KEY_NAMES}
-    sealed = {target(API_KEYS_OUT): seal(api_keys_doc(keys))}
+    sealed: dict[Path, str] = {}
+    if not (missing and API_KEYS_OUT.exists()):
+        # Servarr API keys are 32 hex characters.
+        keys = {name: secrets.token_hex(16) for name in API_KEY_NAMES}
+        sealed[target(API_KEYS_OUT)] = seal(api_keys_doc(keys))
     for role in DB_ROLES:
-        sealed[target(db_out(role))] = seal(db_doc(role, secrets.token_urlsafe(32)))
+        if not (missing and db_out(role).exists()):
+            sealed[target(db_out(role))] = seal(db_doc(role, secrets.token_urlsafe(32)))
     return sealed
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rotate", action="store_true", help="overwrite existing sealed files (new keys and passwords)")
+    parser.add_argument("--missing", action="store_true", help="seal only the files that do not exist yet (a new app's database role); existing secrets stay untouched")
     args = parser.parse_args(argv)
 
     if subprocess.run(["which", "kubeseal"], capture_output=True, check=False).returncode:  # noqa: S603,S607
         sys.exit("ERROR: 'kubeseal' not found in PATH")
     existing = [p for p in (API_KEYS_OUT, *(db_out(r) for r in DB_ROLES)) if p.exists()]
-    if existing and not args.rotate:
-        sys.exit("ERROR: already sealed (use --rotate to replace all of them): " + ", ".join(p.name for p in existing))
+    if existing and not (args.rotate or args.missing):
+        sys.exit("ERROR: already sealed (--missing seals only the new ones, --rotate replaces all of them): " + ", ".join(p.name for p in existing))
 
-    for path, text in build().items():
+    for path, text in build(missing=args.missing).items():
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(text)
         tmp.replace(path)

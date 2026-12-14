@@ -209,6 +209,19 @@ entries:
     note: |
       Bazarr behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
 
+  cleanuparr:
+    namespace: media-stack
+    tool: cleanuparr
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: cleanuparr.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-cleanuparr.yaml
+    note: |
+      Cleanuparr behind authentik SSO (outpost proxies to the upstream in access/access.yaml); its own login is off for the pod network.
+
   radarr:
     namespace: media-stack
     tool: radarr

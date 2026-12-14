@@ -110,3 +110,8 @@ data:
           order: 10
           target: !Find [authentik_core.application, [slug, bazarr]]
           group: !KeyOf group-admins
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 10
+          target: !Find [authentik_core.application, [slug, cleanuparr]]
+          group: !KeyOf group-admins

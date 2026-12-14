@@ -12,6 +12,8 @@ Declarative: it reads /config/bootstrap.json (rendered from `bootstrap` in value
   Jellyfin     (needs the admin account in the `jellyfin-admin` secret) first-start wizard, Movies/Shows libraries, NVENC, the
                audio/subtitle language defaults of users that have none
   Seerr        sign-in with that Jellyfin admin (= Seerr's setup), enabled libraries, Radarr/Sonarr with the Configarr profiles
+  Cleanuparr   the admin account (password derived from the Prowlarr API key, never typed), no login from the pod network, Sonarr/Radarr,
+               the qBittorrent client, the queue cleaner (stuck metadata, stalled and errored torrents are removed, blocklisted, searched again)
 
 An object is only written when it differs, so a converged run changes nothing. Secrets are never printed; the apps mask them
 when they are read back, so a masked field is not compared (set ARR_BOOTSTRAP_FORCE=1 to rewrite after rotating an API key).
@@ -21,6 +23,8 @@ A public indexer that cannot be created (site down/blocked) is only a warning. E
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import os
 import sys
@@ -241,6 +245,9 @@ def adopt_profile(client: Client, name: str, wanted: str, stock: list[str]) -> N
         log(f"{name}: {len(moving)} {kind} moved to the {wanted} profile")
 
 
+SEEDERS_FIELD = "torrentBaseSettings.appMinimumSeeders"  # per indexer: what Sonarr/Radarr require (unset = the Prowlarr sync profile's 1); usenet has none
+
+
 def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     client = Client(cfg["url"], keys["prowlarr"], "/api/v1")
     wait_ready(client, "/system/status")
@@ -278,12 +285,24 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         if "priority" in indexer:
             top["priority"] = indexer["priority"]
         fields = {**creds, **indexer.get("fields", {})}
+        seeders = indexer.get("minimumSeeders", cfg.get("minimumSeeders"))
         if indexer["definition"] in existing:
             item = existing[indexer["definition"]]
+            changes: list[str] = []
             if indexer.get("flaresolverr") and fs_tag not in item.get("tags", []):  # only ever ADDED: the owner's other tuning (priority, limits) is never reverted
                 item["tags"] = [*item.get("tags", []), fs_tag]
+                changes.append("now goes through FlareSolverr")
+            seeders_field = next((f for f in item.get("fields", []) if f["name"] == SEEDERS_FIELD), None)
+            if seeders is not None and seeders_field is not None and seeders_field.get("value") is None:  # filled in only while unset: a value the owner chose in the UI stays
+                if attempted < batch:  # a write is synced to Sonarr and Radarr: the same per-run budget as a new indexer
+                    attempted += 1
+                    seeders_field["value"] = seeders
+                    changes.append(f"minimum seeders {seeders}")
+                else:
+                    deferred += 1
+            if changes:
                 client.call("PUT", f"/indexer/{item['id']}", item, query="?forceSave=true")
-                log(f"prowlarr: indexer {indexer['definition']} now goes through FlareSolverr")
+                log(f"prowlarr: indexer {indexer['definition']} {', '.join(changes)}")
             if not fields:
                 continue  # created once; the owner may tune it in the UI (priority, limits) without this job reverting it
             if set_fields(item, fields):  # credentials/fields we manage; masked passwords are compared only with FORCE
@@ -301,6 +320,10 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         schema.pop("presets", None)
         schema.update(top)
         set_fields(schema, fields)
+        if seeders is not None:
+            for field in schema.get("fields", []):
+                if field["name"] == SEEDERS_FIELD:
+                    field["value"] = seeders
         try:
             existing[indexer["definition"]] = client.call("POST", "/indexer", schema, query="?forceSave=true") or schema
         except ApiError as error:
@@ -309,7 +332,7 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
             continue
         log(f"prowlarr: indexer {indexer['definition']} created")
     if deferred:
-        log(f"prowlarr: {deferred} more indexers follow in the next runs (at most {batch} new ones per run)")
+        log(f"prowlarr: {deferred} more indexers follow in the next runs (at most {batch} new or changed ones per run)")
     return client
 
 
@@ -629,13 +652,110 @@ def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str])
     return client
 
 
+CLEANUPARR_USER = "admin"
+
+
+def cleanuparr_password(prowlarr_key: str) -> str:
+    """The Cleanuparr admin password: derived from a secret the cluster already has, so nobody has to type, seal or remember one. The
+    UI is behind authentik and the pod network needs no login (below); this only serves the first run and a run from outside the trusted networks."""
+    return hmac.new(prowlarr_key.encode(), b"cleanuparr-admin", hashlib.sha256).hexdigest()
+
+
+def cleanuparr_put(client: Client, path: str, desired: dict[str, Any]) -> bool:
+    """GET `path`, overlay `desired` (nested dicts merge), PUT back only when something differs. True when written."""
+    current = client.get(path)
+
+    def merge(have: dict[str, Any], want: dict[str, Any]) -> bool:
+        changed = False
+        for key, value in want.items():
+            if isinstance(value, dict) and isinstance(have.get(key), dict):
+                changed |= merge(have[key], value)
+            elif have.get(key) != value:
+                have[key] = value
+                changed = True
+        return changed
+
+    if not merge(current, desired):
+        return False
+    client.call("PUT", path, current)
+    return True
+
+
+def cleanuparr_rule(client: Client, kind: str, rule: dict[str, Any]) -> str:
+    """One queue rule (`stall` or `slow`), found by name; the dashboard keeps whatever else the owner adds."""
+    existing = {r["name"]: r for r in client.get(f"/queue-rules/{kind}")}
+    if rule["name"] not in existing:
+        client.call("POST", f"/queue-rules/{kind}", rule)
+        return "created"
+    have = existing[rule["name"]]
+    if all(have.get(k) == v for k, v in rule.items()):
+        return "ok"
+    client.call("PUT", f"/queue-rules/{kind}/{have['id']}", {**have, **rule})
+    return "updated"
+
+
+def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
+    client = Client(cfg["url"], "", "/api")
+    wait_ready(client, "/auth/status")
+    status = client.get("/auth/status")
+    password = cleanuparr_password(keys["prowlarr"])
+    credentials = {"username": CLEANUPARR_USER, "password": password}
+    if not status["setupCompleted"]:
+        client.call("POST", "/auth/setup/account", credentials)
+        client.call("POST", "/auth/setup/complete")
+        log("cleanuparr: admin account created")
+    if not status["authBypassActive"]:  # the very first run, before the pod network is trusted (or a run from elsewhere)
+        tokens = client.call("POST", "/auth/login", credentials)
+        client.writes -= 1  # signing in is not a configuration change
+        client.header, client.api_key = "Authorization", f"Bearer {tokens['tokens']['accessToken']}"
+    if cleanuparr_put(client, "/configuration/general", {"auth": {"disableAuthForLocalAddresses": True, "trustForwardedHeaders": False, "trustedNetworks": cfg["trustedNetworks"]}}):
+        log("cleanuparr: no login from the pod network (authentik is the front door)")
+    for app in ("sonarr", "radarr"):
+        wanted = cfg[app]
+        instances = {i["name"]: i for i in client.get(f"/configuration/{app}")["instances"]}
+        body = {"enabled": True, "name": wanted["name"], "url": wanted["url"], "apiKey": keys[app], "version": wanted["version"]}
+        if wanted["name"] not in instances:
+            client.call("POST", f"/configuration/{app}/instances", body)
+            log(f"cleanuparr: {app} connected")
+            continue
+        have = instances[wanted["name"]]  # the API key comes back masked: only rewritten when forced (rotated key)
+        if os.environ.get("ARR_BOOTSTRAP_FORCE") or have["url"].rstrip("/") != wanted["url"].rstrip("/") or have["version"] != wanted["version"] or not have["enabled"]:
+            client.call("PUT", f"/configuration/{app}/instances/{have['id']}", body)
+            log(f"cleanuparr: {app} updated")
+    download = cfg["downloadClient"]
+    clients = {c["name"]: c for c in client.get("/configuration/download_client")["clients"]}
+    body = {"enabled": True, "name": download["name"], "typeName": "qBittorrent", "host": download["host"]}
+    if download["name"] not in clients:
+        client.call("POST", "/configuration/download_client", body)
+        log("cleanuparr: qBittorrent connected")
+    elif clients[download["name"]]["host"].rstrip("/") != download["host"].rstrip("/") or not clients[download["name"]]["enabled"]:
+        client.call("PUT", f"/configuration/download_client/{clients[download['name']]['id']}", {**clients[download["name"]], **body})
+        log("cleanuparr: qBittorrent updated")
+    cleaner = cfg["queueCleaner"]
+    if cleanuparr_put(client, "/configuration/queue_cleaner", {
+        "enabled": True,
+        "cronExpression": cleaner["cronExpression"],
+        "downloadingMetadataMaxStrikes": cleaner["downloadingMetadataMaxStrikes"],
+        "errored": {"maxStrikes": cleaner["erroredMaxStrikes"]},
+    }):  # fmt: skip
+        log("cleanuparr: queue cleaner set")
+    stalled = {
+        "name": cleaner["stalledRuleName"], "enabled": True, "maxStrikes": cleaner["stalledMaxStrikes"], "privacyType": "Public", "contentType": "All",
+        "minCompletionPercentage": 0, "maxCompletionPercentage": 100, "resetStrikesOnProgress": True,
+    }  # fmt: skip
+    result = cleanuparr_rule(client, "stall", stalled)
+    if result != "ok":
+        log(f"cleanuparr: stall rule {result}")
+    return client
+
+
 def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     failures = 0
     steps = [("qbittorrent", lambda: qbittorrent(cfg["qbittorrent"]))]
     steps += [(n, lambda n=n: servarr(n, cfg[n], keys[n])) for n in ("sonarr", "radarr")]
     steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
     admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
-    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys))]
+    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys)), ("cleanuparr", lambda: cleanuparr(cfg["cleanuparr"], keys))]
     results: dict[str, Client] = {}
     steps.append(("jellyfin-notify", lambda: jellyfin_notify(cfg, keys, results.get("jellyfin"))))
     for name, step in steps:

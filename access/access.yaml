@@ -81,3 +81,8 @@ systems:
       host: bazarr.lan
       upstream: http://bazarr.media-stack.svc.cluster.local:6767
       teams: [admins]
+    cleanuparr:
+      title: Cleanuparr
+      host: cleanuparr.lan
+      upstream: http://cleanuparr.media-stack.svc.cluster.local:11011
+      teams: [admins]
