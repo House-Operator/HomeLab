@@ -173,7 +173,7 @@ qbittorrent:
     tag: "5.3.1@sha256:f9ce3b344bcbb2b5921392879a2a8347fe03b52ee4c66fbe35ef5bc526545a5c"
   port: 8080
   configSize: 1Gi
-  allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr]
+  allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr, maintainerr]
   podNetwork: 10.244.0.0/16 # whitelisted for password-less API access; must equal the cluster's pod CIDR
   # Never reachable from the egress: private ranges, link-local, CGNAT, loopback.
   egressExcept: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
@@ -442,6 +442,21 @@ bootstrap:
       action: Stop
       deleteSourceFiles: false
 
+  # Maintainerr (rule-based clean-up to free storage). arr-bootstrap connects Jellyfin, Radarr, Sonarr, Seerr and qBittorrent with keys the
+  # cluster already has, and creates four rule groups ONCE (tune or switch them off in its UI; the job never reverts them). A match is only
+  # COLLECTED (a collection in Jellyfin, so the family can see it) and is deleted after `graceDays`. Deleting goes through Radarr/Sonarr (the
+  # files in media/), Seerr (the request) and qBittorrent (the torrent and its files, so torrents/ is freed as well; a torrent that is
+  # cross-seeded keeps its data). Unwatched = nobody (any Jellyfin user) played it.
+  maintainerr:
+    moviesLibrary: Movies  # the Jellyfin library names (bootstrap.jellyfin.libraries)
+    showsLibrary: Shows
+    graceDays: 30            # collected media waits this long before it is deleted
+    neverWatchedDays: 180    # never watched and added more than this many days ago
+    notWatchedDays: 365      # last watched more than this many days ago
+    newEpisodeQuietDays: 180 # shows: no new episode for this long (a running show is never touched)
+    deleteDownloadData: true # also delete the downloaded files of the torrent
+    fallbackRatio: 1.0       # qBittorrent has no seeding goal of its own: a torrent is removed after ratio 1.0 (and 23 h) or 14 days
+
 # Bazarr: subtitles for EVERY series/movie, automatically, in English and Bulgarian (language profile below, set as the default
 # for new series and movies). Reads Sonarr/Radarr, writes `<video>.<lang>.srt` next to the file on the same /data volume
 # (Jellyfin picks them up). Settings live in config.yaml + SQLite on its own config volume; arr-bootstrap sets everything
@@ -635,7 +650,7 @@ maintainerr:
     tag: "3.34.0@sha256:89dc965ed21a531b30580219ba3b9903bcc201427f8abf2efc5ff2b2ffec4e2f"
   port: 6246
   configSize: 2Gi
-  allowFrom: []
+  allowFrom: [arr-bootstrap]
   resources:
     requests: {cpu: 50m, memory: 256Mi}
     limits: {memory: 768Mi}

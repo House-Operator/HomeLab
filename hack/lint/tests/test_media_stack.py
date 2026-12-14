@@ -298,7 +298,7 @@ def test_the_password_less_whitelist_is_exactly_the_pod_network_and_ingress_is_g
     # the whitelist is only acceptable because only these callers can connect
     sources = [s for rule in qbittorrent_policy()["spec"]["ingress"] for s in rule["from"]]
     peers = [s for s in sources if "namespaceSelector" not in s]
-    assert [s["podSelector"]["matchExpressions"][0]["values"] for s in peers] == [["sonarr", "radarr", "arr-bootstrap", "qbittorrent-exporter", "cleanuparr"]]  # the metrics exporter reads the API; Cleanuparr removes dead torrents
+    assert [s["podSelector"]["matchExpressions"][0]["values"] for s in peers] == [["sonarr", "radarr", "arr-bootstrap", "qbittorrent-exporter", "cleanuparr", "maintainerr"]]  # the metrics exporter reads the API; Cleanuparr and Maintainerr remove torrents
     (sso,) = [s for s in sources if "namespaceSelector" in s]
     assert sso["podSelector"]["matchLabels"] == v["sso"]["podLabels"]
     assert all("ipBlock" not in s for s in sources)
@@ -941,6 +941,8 @@ def test_maintainerr_may_call_jellyfin_the_arrs_and_seerr_and_is_reached_through
     v = values()
     for app in (v["arr"]["sonarr"], v["arr"]["radarr"], v["jellyfin"], v["seerr"]):
         assert "maintainerr" in app["allowFrom"]
-    assert v["maintainerr"]["allowFrom"] == []
+    assert v["maintainerr"]["allowFrom"] == ["arr-bootstrap"]
     policy = policies(render())["maintainerr"]["spec"]["ingress"]
-    assert len(policy) == 1 and "namespaceSelector" in policy[0]["from"][0]
+    assert len(policy) == 2 and "namespaceSelector" in policy[0]["from"][0] and policy[1]["from"][0]["podSelector"]["matchExpressions"][0]["values"] == ["arr-bootstrap"]
+    assert "maintainerr" in v["qbittorrent"]["allowFrom"], "it removes the torrent through qBittorrent's API (pod network, no password)"
+    assert bootstrap_config()["maintainerr"]["downloadClient"]["url"] == f"http://qbittorrent:{v['qbittorrent']['port']}"

@@ -50,14 +50,25 @@ This chart is the foundation every media app is added to. Today it holds the fou
   existing passwords stay untouched.
 
 ## Maintainerr
-`maintainerr.lan` (authentik login). It decides which movies/series to remove (for example not watched for 6 months and not requested
-recently), puts them in a collection, waits a grace period, then deletes through Radarr/Sonarr (files, hardlinks included) and Seerr.
-Its database is SQLite on the `maintainerr-config` volume, NOT `arr-db`: Maintainerr has no Postgres support. Back that volume up
-like Jellyfin's.
-First setup in its UI (once, nothing is in Git because the keys are yours): Settings > Jellyfin (URL `http://jellyfin:8096` + an API key
-from Jellyfin > Dashboard > API Keys), Radarr (`http://radarr:7878`, key from `arr-api-keys`), Sonarr (`http://sonarr:8989`),
-Seerr (`http://seerr:5055`, key from Seerr > Settings > General). Then Rules: pick conditions, an action (delete in the arr / unmonitor)
-and the grace period. Start with a rule that only collects (no action) and check the list before enabling deletion.
+`maintainerr.lan` (authentik login). Frees storage by rules: media that nobody watches is COLLECTED (a collection in Jellyfin, so the
+family can see what is leaving), waits the grace period, then is deleted: in Radarr/Sonarr (the files in `media/`), in Seerr (the request)
+and in qBittorrent (the torrent and its files, so `torrents/` is freed too; a torrent that is cross-seeded keeps its data). Its database
+is SQLite on the `maintainerr-config` volume, NOT `arr-db`: Maintainerr has no Postgres support. Back that volume up like Jellyfin's.
+
+arr-bootstrap sets it up with keys the cluster already has (nothing to copy by hand): the Jellyfin API key, the Radarr/Sonarr keys, the
+Seerr key, qBittorrent through the pod network (no password); the log shows `maintainerr: ... connected`. It then creates four rule
+groups ONCE (tune or switch them off in the UI, the job never reverts them; thresholds in `bootstrap.maintainerr`):
+
+| Rule group | Collects when (all conditions) | Deleted |
+|---|---|---|
+| Movies: never watched | added > 180 days ago, nobody played it | 30 days after collected |
+| Movies: not watched for a long time | last played > 365 days ago, added > 365 days ago | 30 days after collected |
+| Shows: never watched | no episode played, no new episode for 180 days | 30 days after collected |
+| Shows: not watched for a long time | last episode played > 365 days ago, no new episode for 180 days | 30 days after collected |
+
+Safety: a running show (new episodes in the last 180 days) is never collected; the first run only collects; to keep an item, exclude it
+in Maintainerr or add it to a collection you protect there. To watch before anything is deleted: open `maintainerr.lan` > Collections.
+Space is only freed when the data is gone everywhere, which is what the delete does (arr + Seerr + torrent).
 
 ## How the arr pods run
 
