@@ -30,6 +30,7 @@ data:
       port: socket://10.10.4.107:6638
       adapter: zstack
     advanced:
+      last_seen: ISO_8601
       channel: 20
       network_key: '!secret network_key'
       pan_id: 20503
