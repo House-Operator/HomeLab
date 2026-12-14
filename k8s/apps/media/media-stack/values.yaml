@@ -119,7 +119,7 @@ arr:
     db: sonarr
     media: true
     configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -134,7 +134,7 @@ arr:
     db: radarr
     media: true
     configSize: 2Gi
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -503,7 +503,7 @@ jellyfin:
   configSize: 5Gi
   cacheSize: 20Gi
   transcodeSize: 20Gi
-  allowFrom: [seerr, arr-bootstrap, sonarr, radarr] # sonarr/radarr: the library-update notification
+  allowFrom: [seerr, arr-bootstrap, sonarr, radarr, maintainerr] # sonarr/radarr: the library-update notification; maintainerr: reads watch history, removes media
   # Plain HTTP for TVs/phones that do not trust the internal CA (https://jellyfin.lan works for browsers). One Cilium LB-IPAM address
   # (pool 10.10.4.60-.90; .60 gateway, .61 mosquitto, .62 frigate-webrtc, .63 home-assistant). Empty = no extra address.
   lan:
@@ -534,7 +534,7 @@ seerr:
     tag: "v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2"
   port: 5055
   configSize: 1Gi
-  allowFrom: [arr-bootstrap]
+  allowFrom: [arr-bootstrap, maintainerr]
   # Pods of OTHER namespaces that may call the API (in-cluster: http://seerr.media-stack.svc.cluster.local:5055). Home Assistant's
   # Overseerr/Seerr integration needs the URL and an API key (Seerr > Settings > General), which only you can copy: it is not in Git.
   allowFromNamespaces:
@@ -623,3 +623,19 @@ configarr:
     dualAudioScore: 1500 # English AND Bulgarian parsed from the name (stacks with audioScore => 2000)
     dualTagScore: 1000 # "Dual Audio" written in the name + Bulgarian parsed (stacks with audioScore)
     dualTagRegex: '(?i)\bDual[ ._-]?Audio\b'
+
+# Maintainerr: rules decide which media nobody watches or requested any more (via Jellyfin, Radarr/Sonarr, Seerr); matches are collected,
+# held for a grace period, then removed through the arrs (files) and Seerr (request). It can ONLY use SQLite (its TypeORM config is
+# hard-wired to better-sqlite3, no Postgres option), so the database lives on its own config volume, not in `arr-db`.
+# Its connections (Jellyfin, Radarr, Sonarr, Seerr) are entered once in its UI; it mounts no media volume (the arrs do the deleting).
+maintainerr:
+  image:
+    repository: ghcr.io/maintainerr/maintainerr
+    # renovate: depName=ghcr.io/maintainerr/maintainerr
+    tag: "3.34.0@sha256:89dc965ed21a531b30580219ba3b9903bcc201427f8abf2efc5ff2b2ffec4e2f"
+  port: 6246
+  configSize: 2Gi
+  allowFrom: []
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 768Mi}

@@ -86,3 +86,8 @@ systems:
       host: cleanuparr.lan
       upstream: http://cleanuparr.media-stack.svc.cluster.local:11011
       teams: [admins]
+    maintainerr:
+      title: Maintainerr
+      host: maintainerr.lan
+      upstream: http://maintainerr.media-stack.svc.cluster.local:6246
+      teams: [admins]

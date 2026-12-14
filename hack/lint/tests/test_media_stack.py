@@ -923,3 +923,24 @@ def test_cleanuparr_is_reached_by_the_bootstrap_and_the_sso_proxy_only_and_reach
 def test_qbittorrent_slots_are_not_held_by_dead_or_slow_torrents() -> None:
     prefs = values()["bootstrap"]["qbittorrent"]["preferences"]
     assert prefs["dont_count_slow_torrents"] is True and prefs["max_active_downloads"] == 10
+
+
+def test_maintainerr_keeps_sqlite_on_its_own_volume_because_it_cannot_use_postgres_and_never_touches_the_media_volume() -> None:
+    docs = render()
+    dep = deployments(docs)["maintainerr"]["spec"]["template"]
+    assert values()["db"]["clientLabel"] not in dep["metadata"]["labels"], "no arr-db connection: Maintainerr has no Postgres support"
+    assert "maintainerr" not in values()["db"]["roles"]
+    spec = dep["spec"]
+    assert {m["mountPath"] for m in spec["containers"][0]["volumeMounts"]} == {"/opt/data", "/tmp"}
+    assert next(v for v in spec["volumes"] if v["name"] == "data")["persistentVolumeClaim"]["claimName"] == "maintainerr-config"
+    assert "maintainerr" not in {n.split("/")[1] for n, _, _ in media_pods(docs)}, "it deletes through Radarr/Sonarr, not on the volume"
+    assert {e["name"]: e["value"] for e in spec["containers"][0]["env"]}["TELEMETRY"] == "off"
+
+
+def test_maintainerr_may_call_jellyfin_the_arrs_and_seerr_and_is_reached_through_the_sso_proxy_only() -> None:
+    v = values()
+    for app in (v["arr"]["sonarr"], v["arr"]["radarr"], v["jellyfin"], v["seerr"]):
+        assert "maintainerr" in app["allowFrom"]
+    assert v["maintainerr"]["allowFrom"] == []
+    policy = policies(render())["maintainerr"]["spec"]["ingress"]
+    assert len(policy) == 1 and "namespaceSelector" in policy[0]["from"][0]

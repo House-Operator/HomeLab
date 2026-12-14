@@ -22,10 +22,11 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `bazarr.yaml` | **Bazarr** (subtitles): config PVC, seed `config.yaml` with the API key, Deployment on the whole `/data` (writes `<video>.<lang>.srt` next to the file), NetworkPolicy |
 | `configarr.yaml` | **Configarr** CronJob (every 6 h): TRaSH quality profiles + custom formats + Jellyfin-friendly naming in Sonarr/Radarr, plus our Bulgarian / dual-audio formats |
 | `cleanuparr.yaml`, `arr-db-cleanuparr.sealedsecret.yaml` | **Cleanuparr** (removes dead downloads): state in Postgres role/database `cleanuparr` of `arr-db` (`DATABASE_PROVIDER=postgres`), `/config` on its own small PVC; configured by arr-bootstrap through its API |
+| `maintainerr.yaml` | **Maintainerr** (rule-based clean-up of unwatched/unrequested media): SQLite on its own config PVC (it has no Postgres option), no media mount, NetworkPolicy = authentik only; connections entered once in its UI, see [Maintainerr](#maintainerr) |
 | `jellyfin.yaml` | **Jellyfin** (player): NVENC on the GPU node, config + image cache on `nvme`, transcodes on an emptyDir, the library mounted **read-only** at `/data`, optional plain-HTTP LAN address |
 | `seerr.yaml` | **Seerr** (requests): Postgres role `seerr` in `arr-db`, settings on its own volume, users sign in with their Jellyfin account |
 | `jellyfin-admin.sealedsecret.yaml`, `media-credentials.sealedsecret.yaml` | optional: YOUR p2pbg / OpenSubtitles accounts (`scripts/media-credentials.py`) |
-| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr|cleanuparr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
+| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr|cleanuparr|maintainerr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
 
 ## Dead downloads: Cleanuparr, slots and minimum seeders
 - qBittorrent counts a torrent that is still "downloading metadata" as active. Dead magnets (nobody seeds them) used to fill all
@@ -47,6 +48,16 @@ This chart is the foundation every media app is added to. Today it holds the fou
   in batches (the per-run budget), and only while the field is still empty, so a value you set in Prowlarr stays.
 - First rollout of a NEW sealed DB role: `python3 scripts/media-secrets.py --missing` seals only the files that do not exist yet,
   existing passwords stay untouched.
+
+## Maintainerr
+`maintainerr.lan` (authentik login). It decides which movies/series to remove (for example not watched for 6 months and not requested
+recently), puts them in a collection, waits a grace period, then deletes through Radarr/Sonarr (files, hardlinks included) and Seerr.
+Its database is SQLite on the `maintainerr-config` volume, NOT `arr-db`: Maintainerr has no Postgres support. Back that volume up
+like Jellyfin's.
+First setup in its UI (once, nothing is in Git because the keys are yours): Settings > Jellyfin (URL `http://jellyfin:8096` + an API key
+from Jellyfin > Dashboard > API Keys), Radarr (`http://radarr:7878`, key from `arr-api-keys`), Sonarr (`http://sonarr:8989`),
+Seerr (`http://seerr:5055`, key from Seerr > Settings > General). Then Rules: pick conditions, an action (delete in the arr / unmonitor)
+and the grace period. Start with a rule that only collects (no action) and check the list before enabling deletion.
 
 ## How the arr pods run
 

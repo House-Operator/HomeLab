@@ -76,6 +76,7 @@ spec:
     - hass.lan
     - jellyfin.lan
     - lpr.lan
+    - maintainerr.lan
     - mqtt.hass.lan
     - prowlarr.lan
     - qbittorrent.lan
