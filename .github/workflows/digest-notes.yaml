@@ -1,0 +1,47 @@
+name: digest-notes
+
+# Renovate bumps an image pin `tag@sha256:...` to a new digest whenever the publisher REBUILDS the same tag, and the PR then shows
+# two digests and nothing a person can judge (e.g. qbittorrent `5.3.1` stays `5.3.1`). This comments what the new digest really is:
+# the version the image itself reports (`ls493 -> ls494`), when it was built and a link to the source diff.
+# hack/ci/digest_notes.py reads the registry (public images, no credentials); the comment is updated in place on every push.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "k8s/**/*.yaml"
+
+permissions: {}
+
+jobs:
+  notes:
+    name: image bump notes
+    # Renovate's own branches only (a fork has no token that may comment, and its text is not trusted)
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'renovate/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Make sure skopeo is there
+        run: command -v skopeo >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq skopeo; }
+      - name: What changed inside the images
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 hack/ci/digest_notes.py > "$RUNNER_TEMP/notes.md"
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -s "$RUNNER_TEMP/notes.md" ]; then
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/notes.md" --edit-last --create-if-none
+          else
+            echo "no image pin changed: nothing to say"
+          fi

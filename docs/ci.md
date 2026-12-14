@@ -279,6 +279,14 @@ manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`.
 together; digest-only refreshes go to `renovate/<unit>-digests`. You approve → auto-merge + the
 merge queue (see *Auto-merge*).
 
+**What a digest bump contains:** a digest-only PR keeps the tag (`5.3.1`) and only changes the
+`@sha256:`, so the diff shows no version. [digest-notes](../.github/workflows/digest-notes.yaml)
+([`hack/ci/digest_notes.py`](../hack/ci/digest_notes.py)) comments on every Renovate PR that changes
+an image pin with a table of old → new, read from the registry labels
+(`org.opencontainers.image.version`, build date, revision), e.g. `5.3.1_v2.1.3-ls493 → 5.3.1_v2.1.3-ls494`,
+plus a compare link when the image publishes its source. The comment is edited in place on each push.
+It is read-only (`contents: read`; only the comment needs `pull-requests: write`).
+
 **Own apps** (`lpr-management`, `bulsatcom`): GHCR is private and a GitHub App token can't read
 packages, so versions and image digests come from the apps' **GitHub Releases** (custom
 datasource `house-operator-release`, which parses `pull by digest:` from the release body). The
