@@ -16,4 +16,4 @@ spec:
       # cameras) free on top, and deletes the oldest recordings first once less is left (see
       # record: in configmap-config.yaml). Grown online (StorageClass hdd allows expansion; the
       # zfs quota on hdd/k8s/prod must grow with it) — it cannot be shrunk.
-      storage: 2Ti
+      storage: 100Gi
