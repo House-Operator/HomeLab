@@ -628,6 +628,40 @@ def jellyfin_notify(cfg: dict[str, Any], keys: dict[str, str], jelly: Client | N
     return last
 
 
+SEERR_TAG_JOB = "process-blocklisted-tags"
+
+
+def seerr_adult_filter(client: Client, cfg: dict[str, Any]) -> None:
+    """Blocklisted tags (TMDB keywords, found by name) + the job that turns them into blocklist entries. The job also runs once whenever the
+    keyword set changes (saving the setting does not start it). A name TMDB does not know is skipped with a warning; a failed lookup raises
+    (nothing is written), so a TMDB outage never shrinks the list: removed keywords are un-blocklisted by the next job run."""
+    ids: set[int] = set()
+    for name in cfg["keywords"]:
+        found = client.get(f"/search/keyword?{urllib.parse.urlencode({'query': name, 'page': 1})}")
+        match = next((k["id"] for k in found.get("results", []) if k["name"].lower() == name.lower()), None)
+        if match is None:
+            log(f"WARN seerr: adult filter: TMDB has no keyword named {name!r}, skipped")
+        else:
+            ids.add(match)
+    if not ids:
+        raise ApiError("seerr: adult filter: none of the keywords was found at TMDB, nothing written")
+    wanted = {"blocklistedTags": ",".join(str(i) for i in sorted(ids)), "blocklistedTagsLimit": cfg["pages"], "hideBlocklisted": True}
+    have = client.get("/settings/main")
+    drift = {k: v for k, v in wanted.items() if not same(have.get(k), v)}
+    if drift:
+        client.call("POST", "/settings/main", drift)
+        log(f"seerr: adult filter set ({len(ids)} keywords)")
+    job = next((j for j in client.get("/settings/jobs") if j["id"] == SEERR_TAG_JOB), None)
+    if job is None:
+        raise ApiError(f"seerr: job {SEERR_TAG_JOB} not found")
+    if job["cronSchedule"] != cfg["schedule"]:
+        client.call("POST", f"/settings/jobs/{SEERR_TAG_JOB}/schedule", {"schedule": cfg["schedule"]})
+        log(f"seerr: {SEERR_TAG_JOB} scheduled {cfg['schedule']}")
+    if "blocklistedTags" in drift and not job["running"]:
+        client.call("POST", f"/settings/jobs/{SEERR_TAG_JOB}/run")
+        log("seerr: blocklisting the titles of the keywords now (the job takes a while)")
+
+
 def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str]) -> Client | None:
     """Sign in with the Jellyfin admin (the very first sign-in IS the setup), libraries, Sonarr/Radarr, finish the wizard."""
     user, password = creds
@@ -681,6 +715,8 @@ def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str])
         if drift:
             client.call("POST", "/settings/main", drift)
             log(f"seerr: settings {sorted(drift)} set")
+    if "adultFilter" in cfg:
+        seerr_adult_filter(client, cfg["adultFilter"])
     if not initialized:
         client.call("POST", "/settings/initialize")
         log("seerr: setup wizard completed")

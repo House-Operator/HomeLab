@@ -63,7 +63,7 @@
       "radarr" (dict "host" "radarr" "port" .Values.arr.radarr.port "profile" .Values.configarr.radarr.profile "rootFolder" (printf "%s/media/movies" .Values.media.mountPath) "extra" (dict "minimumAvailability" "released"))
       "sonarr" (dict "host" "sonarr" "port" .Values.arr.sonarr.port "profile" .Values.configarr.sonarr.profile "rootFolder" (printf "%s/media/tv" .Values.media.mountPath) "extra" (dict "seriesType" "standard" "animeSeriesType" "anime" "enableSeasonFolders" true))) }}
 {{- /* The child's Seerr: the same connections, its own URL; `main.defaultPermissions` 32 = REQUEST only (never auto-approve), so every request waits for the admin */ -}}
-{{- $_ := set $cfg "seerrAdi" (merge (dict "url" (printf "http://seerr-adi:%v" .Values.seerrAdi.port) "main" (dict "defaultPermissions" 32)) (deepCopy (omit (get $cfg "seerr") "url"))) }}
+{{- $_ := set $cfg "seerrAdi" (merge (dict "url" (printf "http://seerr-adi:%v" .Values.seerrAdi.port) "main" (dict "defaultPermissions" 32) "adultFilter" .Values.seerrAdi.adultFilter) (deepCopy (omit (get $cfg "seerr") "url"))) }}
 ---
 apiVersion: v1
 kind: ConfigMap
