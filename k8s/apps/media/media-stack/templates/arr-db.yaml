@@ -13,6 +13,10 @@ spec:
   instances: {{ .Values.db.instances }}
   imageName: {{ .Values.db.image.repository }}:{{ .Values.db.image.tag }}
   enableSuperuserAccess: false
+  # A rolling update (new image digest, memory, parameters) used to restart the primary in place, so the database was down for ~30 s and
+  # every arr app that happened to start then crashed on "Connection refused" (Bazarr, 2026-12-15 06:40 and again 17:08). `switchover`
+  # promotes the already updated replica first and only then restarts the old primary: connections drop for a moment, the service stays.
+  primaryUpdateMethod: switchover
   storage:
     size: {{ .Values.db.storage.size }}
     storageClass: {{ .Values.db.storage.class }}

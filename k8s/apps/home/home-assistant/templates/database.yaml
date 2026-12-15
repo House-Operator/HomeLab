@@ -9,6 +9,8 @@ spec:
   instances: {{ $db.instances }}
   imageName: {{ $db.image.repository }}:{{ $db.image.tag }}
   enableSuperuserAccess: false
+  # Rolling updates promote the updated replica first (switchover) instead of restarting the primary in place (~30 s without a database).
+  primaryUpdateMethod: switchover
   storage:
     size: {{ $db.size }}
     storageClass: {{ $db.storageClassName }}
