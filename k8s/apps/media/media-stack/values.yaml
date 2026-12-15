@@ -441,6 +441,19 @@ bootstrap:
       maxSeedTimeHours: 24
       action: Stop
       deleteSourceFiles: false
+    # The Seeker: after Cleanuparr removes a dead download it searches a replacement (always on). It cannot do that for a release that
+    # comes back after it was removed (the same torrent re-grabbed from another indexer under a slightly different title): "Replacement
+    # search was not triggered", on purpose, to avoid a grab/remove loop. `proactive` closes that gap by itself: every `intervalMinutes`
+    # it searches monitored items that are still missing (each at most once per `minCycleDays`), so nothing waits for a manual search.
+    seeker:
+      proactive: true
+      intervalMinutes: 30
+      postReleaseGraceHours: 6   # not before an episode/movie has been out this long
+      activeDownloadLimit: 0     # 0 = never held back by a busy queue (qBittorrent's own active-download limit paces the downloads)
+      minCycleDays: 3            # a missing item is searched again after this many days
+      ignoreStruckDownloads: true
+      restUnits: true            # an episode/movie whose searches keep finding nothing rests, twice as long each time (max restMaxDays)
+      restMaxDays: 14
 
   # Maintainerr (rule-based clean-up to free storage). arr-bootstrap connects Jellyfin, Radarr, Sonarr, Seerr and qBittorrent with keys the
   # cluster already has, and creates four rule groups ONCE (tune or switch them off in its UI; the job never reverts them). A match is only

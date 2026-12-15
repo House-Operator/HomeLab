@@ -37,6 +37,11 @@ This chart is the foundation every media app is added to. Today it holds the fou
   and a replacement is searched. Its database is the `cleanuparr` role in `arr-db`, like the other apps. arr-bootstrap creates its
   admin account (password derived from the Prowlarr key, only needed outside the pod network), the Sonarr/Radarr instances, the
   qBittorrent client and the rules; the pod network needs no login (`trustedNetworks`), the UI is reached through authentik.
+- **Seeker** (every 30 minutes; `bootstrap.cleanuparr.seeker`): after a removal Cleanuparr searches a replacement itself, except for a
+  release that came back after it was removed (the same torrent re-grabbed from another indexer under a slightly different title):
+  that one is skipped on purpose ("Replacement search was not triggered", to avoid a grab/remove loop). Proactive search searches the
+  monitored items that are still missing, each at most every 3 days, and lets items whose searches keep finding nothing rest, so nothing
+  waits for a manual search.
 - **Download Cleaner** (hourly) STOPS finished torrents (they stay in qBittorrent with their files) once they reached ratio 1.0 or
   seeded 24 hours (rule for the `tv` and `movies` categories, `bootstrap.cleanuparr.downloadCleaner`; `action: Delete` would remove
   them instead). `torrents/` and `media/` hold the same data through hardlinks, so space comes back only when the torrent is deleted
