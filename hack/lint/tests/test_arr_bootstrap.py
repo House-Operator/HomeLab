@@ -410,7 +410,7 @@ def world():
         "sonarr": {"url": url["sonarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
-        "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]), "seerrAdi": {**seerr_cfg(url["seerr-adi"]), "main": {"defaultPermissions": 32}},
+        "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]), "seerrAdi": {**seerr_cfg(url["seerr-adi"]), "main": {"defaultPermissions": 32}, "adultFilter": {"pages": 25, "schedule": "0 30 1 * * *", "keywords": ["erotic movie", "nudity", "gore", "no such keyword"]}},
         "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
         "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
@@ -853,7 +853,10 @@ class SeerrFake:
         self.libraries: list[dict[str, Any]] = []
         self.arr: dict[str, list[dict[str, Any]]] = {"radarr": [], "sonarr": []}
         self.logins: list[dict[str, Any]] = []
-        self.main: dict[str, Any] = {"apiKey": "seerr-key-123", "defaultPermissions": 32}
+        self.main: dict[str, Any] = {"apiKey": "seerr-key-123", "defaultPermissions": 32, "blocklistedTags": "", "blocklistedTagsLimit": 50, "hideBlocklisted": False}
+        self.keywords = {"erotic movie": 1, "nudity": 2, "gore": 3}  # what TMDB knows (any other name has no exact match)
+        self.job: dict[str, Any] = {"id": "process-blocklisted-tags", "cronSchedule": "0 30 1 */7 * *", "running": False}
+        self.job_runs = 0
         self.calls: list[tuple[str, str]] = []
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
@@ -899,6 +902,17 @@ class SeerrFake:
             if method == "POST":
                 self.main.update(body)
             return 200, self.main, {}
+        if path == "/search/keyword":
+            word = query["query"].lower()
+            return 200, {"results": [{"id": i, "name": n.title()} for n, i in self.keywords.items() if word in n] + [{"id": 99, "name": word + " party"}]}, {}
+        if path == "/settings/jobs":
+            return 200, [self.job, {"id": "jellyfin-full-scan", "cronSchedule": "0 0 3 * * *", "running": False}], {}
+        if path == "/settings/jobs/process-blocklisted-tags/schedule":
+            self.job["cronSchedule"] = body["schedule"]
+            return 200, self.job, {}
+        if path == "/settings/jobs/process-blocklisted-tags/run":
+            self.job_runs += 1
+            return 200, self.job, {}
         if path == "/settings/initialize":
             self.initialized = True
             return 200, {"initialized": True}, {}
@@ -1271,6 +1285,25 @@ def test_the_child_can_only_watch_up_to_pg_and_never_live_tv_and_the_second_seer
     adi_seerr.main["defaultPermissions"] = 2  # someone made new users administrators
     assert arr.run(cfg, keys) == 0 and adi_seerr.main["defaultPermissions"] == 32
     assert first
+
+
+def test_the_childs_seerr_blocklists_adult_keywords_found_by_name_and_runs_the_job_once(world, monkeypatch, capsys) -> None:  # noqa: ANN001
+    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
+    fakes, cfg, keys = world
+    child, main = fakes["seerr-adi"], fakes["seerr"]
+    assert arr.run(cfg, keys) == 0
+    assert child.main["blocklistedTags"] == "1,2,3", "exact name matches only: 'no such keyword' and look-alikes are not blocklisted"
+    assert (child.main["blocklistedTagsLimit"], child.main["hideBlocklisted"]) == (25, True)
+    assert child.job["cronSchedule"] == "0 30 1 * * *" and child.job_runs == 1
+    assert "TMDB has no keyword named 'no such keyword'" in capsys.readouterr().out
+    assert main.main["blocklistedTags"] == "" and main.job_runs == 0, "the other Seerr is not affected"
+    assert arr.run(cfg, keys) == 0 and child.job_runs == 1, "a converged run does not start the job again"
+    cfg["seerrAdi"]["adultFilter"]["keywords"].append("sex")  # a new keyword: saved and blocklisted by a new job run
+    child.keywords["sex"] = 4
+    assert arr.run(cfg, keys) == 0 and child.main["blocklistedTags"] == "1,2,3,4" and child.job_runs == 2
+    child.keywords.clear()
+    assert arr.run(cfg, keys) == 1 and child.main["blocklistedTags"] == "1,2,3,4", "nothing found = error, the list is never emptied"
 
 
 def test_parental_controls_wait_for_a_user_that_does_not_exist_and_never_touch_an_administrator(world, capsys, monkeypatch) -> None:  # noqa: ANN001
