@@ -353,10 +353,10 @@ bootstrap:
   # 70 indexers settle in a handful of runs (10 minutes apart); a converged run creates none.
   newIndexersPerRun: 15
   # Minimum seeders Sonarr/Radarr require of a release, set per indexer in Prowlarr (torrentBaseSettings.appMinimumSeeders; the stock
-  # sync profile says 1, which let dead one-seed torrents through: they sit in "downloading metadata" forever). Only filled in while
-  # an indexer has none, so a value you set in Prowlarr's UI stays. An indexer entry may override it (`minimumSeeders:`): the
-  # Bulgarian trackers report no real seeder count (Zamunda LIFE: a constant 1) or are private, so they keep 1.
-  minimumSeeders: 3
+  # sync profile says 1, which let dead one-seed torrents through: they sit in "downloading metadata" forever). RAISED to this value
+  # where an indexer has none or less (never lowered: a higher value you set in Prowlarr's UI stays). An indexer entry may override
+  # it (`minimumSeeders:`): the Bulgarian trackers report no real seeder count (Zamunda LIFE: a constant 1) or are private, so they keep 1.
+  minimumSeeders: 5
   # Stock definitions to switch off (kept, just disabled; enable one again in Prowlarr's UI and it stays on): p2pbg is replaced by
   # p2pbg-homelab above. The other four are dead ends measured in Sonarr's history on 2026-12-15 (grabs that were imported vs removed by
   # Cleanuparr): 1337x 1 of 56, LimeTorrents 5 of 31, kickasstorrents.to 0 of 18, ExtraTorrent.st 0 of 4 (The Pirate Bay: 50 of 50, Zamunda
