@@ -237,12 +237,16 @@ bootstrap:
     languages: [en, bg]
     profileId: 1
     profileName: English + Bulgarian
-    providers: [podnapisi, subssabbz, subsunacs, yavkanet, vladoonmooo, embeddedsubtitles]
+    # No `podnapisi`: Bazarr 1.6 does not load it (it is missing from the live provider list). English: opensubtitles.com (free account: ~20
+    # downloads a day, then it is throttled for 6 h), subf2m and tvsubtitles (TV) and yifysubtitles (movies) need no account and cover the
+    # rest of the day; embeddedsubtitles takes a track that is inside the video.
+    providers: [subssabbz, subsunacs, yavkanet, vladoonmooo, embeddedsubtitles, subf2m, tvsubtitles, yifysubtitles]
     general:
       minimum_score: 80 # series; Bulgarian providers rarely match release names exactly, the default 90 would skip many
       minimum_score_movie: 65
       use_embedded_subs: true
       adaptive_searching: true
+      adaptive_searching_delta: 3d # an episode that still has no subtitle is searched again every 3 days (default 1 week); the sweep itself runs every 6 h
       auto_update: false # the image is updated through Renovate, not in place
     sonarr: {host: sonarr, port: 8989}
     radarr: {host: radarr, port: 7878}
