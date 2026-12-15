@@ -17,17 +17,13 @@ spec:
     size: {{ .Values.db.storage.size }}
     storageClass: {{ .Values.db.storage.class }}
   resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 512Mi
+    {{- toYaml .Values.db.resources | nindent 4 }}
   affinity:
     podAntiAffinityType: preferred
   postgresql:
     parameters:
-      shared_buffers: 64MB
-      max_connections: "100"
+      shared_buffers: {{ .Values.db.sharedBuffers }}
+      max_connections: {{ .Values.db.maxConnections | quote }}
   bootstrap:
     initdb:
       # An unused default database; the real ones are the Database objects below.
