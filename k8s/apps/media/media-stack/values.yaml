@@ -629,6 +629,7 @@ seerrAdi:
   # skipped), writes them, hides blocklisted titles, sets the schedule and runs the job once whenever the keyword set changes. TMDB's own
   # `adult` flag is already excluded from every Seerr search and Discover. This is best effort: a title that carries none of the keywords, or
   # that is not on the first pages of its keyword, is not hidden; the real age limit is Jellyfin's rating cap and your approval of each request.
+  # Names are TMDB's own spelling (checked against the live keyword search on 2026-12-15; a mistyped one is logged and skipped).
   adultFilter:
     pages: 25
     schedule: "0 30 1 * * *"
@@ -638,14 +639,22 @@ seerrAdi:
       - softcore
       - sexploitation
       - nudity
-      - female nudity
-      - male nudity
+      - topless women
+      - male frontal nudity
+      - natural nudity
       - sex
       - sex scene
-      - explicit sex
+      - explicite sex # sic: TMDB's spelling
+      - sexual content
+      - erotic
       - pornography
       - hardcore
+      - hardcore sex
+      - pornographic video
+      - hentai
       - sexual violence
+      - sexual abuse
+      - sexual assault
       - rape
       - prostitution
       - stripper
@@ -656,6 +665,9 @@ seerrAdi:
       - splatter
       - slasher
       - torture
+      - torture porn
+      - graphic violence
+      - extreme violence
 
 # Cleanuparr: removes torrents that stay stuck (no metadata, stalled), blocklists the release and searches for another. Settings in the
 # shared Postgres (`arr-db`, role cleanuparr); the config volume only holds keys and logs. Configured by arr-bootstrap (`bootstrap.cleanuparr`).
