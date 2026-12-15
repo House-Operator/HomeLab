@@ -269,11 +269,11 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         if result != "ok":
             log(f"prowlarr: application {app['name']} {result}")
     profile = client.get("/appprofile")[0]["id"]
-    for definition in cfg.get("disable", []):  # a stock definition replaced by one of ours: switched off, not deleted
+    for definition in cfg.get("disable", []):  # switched off, not deleted (a stock definition replaced by one of ours, or an indexer whose grabs keep dying)
         for item in client.get("/indexer"):
             if item["definitionName"] == definition and item["enable"]:
                 client.call("PUT", f"/indexer/{item['id']}", {**item, "enable": False}, query="?forceSave=true")
-                log(f"prowlarr: indexer {definition} disabled (replaced)")
+                log(f"prowlarr: indexer {definition} disabled")
     existing = {i["definitionName"]: i for i in client.get("/indexer")}  # one read for the whole loop (70+ indexers)
     schemas: list[dict[str, Any]] = []  # the definition catalogue is several MB: fetched at most once, and only when something is new
     batch, attempted, deferred = cfg.get("newIndexersPerRun", 15), 0, 0  # every new indexer costs Prowlarr seconds (it also syncs it to Sonarr/Radarr): a Job deadline must survive 70 of them
