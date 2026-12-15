@@ -635,11 +635,11 @@ SEERR_TAG_JOB = "process-blocklisted-tags"
 
 def seerr_adult_filter(client: Client, cfg: dict[str, Any]) -> None:
     """Blocklisted tags (TMDB keywords, found by name) + the job that turns them into blocklist entries. The job also runs once whenever the
-    keyword set changes (saving the setting does not start it). A name TMDB does not know is skipped with a warning; a failed lookup raises
+    keyword set changes (saving the setting does not start it). The name is percent-encoded (%20, not +): Seerr answers 400 to a +. A name TMDB does not know is skipped with a warning; a failed lookup raises
     (nothing is written), so a TMDB outage never shrinks the list: removed keywords are un-blocklisted by the next job run."""
     ids: set[int] = set()
     for name in cfg["keywords"]:
-        found = client.get(f"/search/keyword?{urllib.parse.urlencode({'query': name, 'page': 1})}")
+        found = client.get(f"/search/keyword?{urllib.parse.urlencode({'query': name, 'page': 1}, quote_via=urllib.parse.quote)}")
         match = next((k["id"] for k in found.get("results", []) if k["name"].lower() == name.lower()), None)
         if match is None:
             log(f"WARN seerr: adult filter: TMDB has no keyword named {name!r}, skipped")

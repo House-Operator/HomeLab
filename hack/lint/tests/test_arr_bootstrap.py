@@ -716,7 +716,7 @@ def serve_script(handler):  # noqa: ANN001, ANN201
             parsed = urlparse(self.path)
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             body = (json.loads(raw) if "json" in self.headers.get("Content-Type", "") else raw) if raw else None  # raw bytes: an image upload
-            status, payload, extra = handler(self.command, parsed.path, {k: v[0] for k, v in parse_qs(parsed.query).items()}, body, self.headers)
+            status, payload, extra = handler(self.command, parsed.path, {**{k: v[0] for k, v in parse_qs(parsed.query).items()}, "_raw": parsed.query}, body, self.headers)
             out = json.dumps(payload).encode() if payload is not None else b""
             self.send_response(status)
             self.send_header("Content-Length", str(len(out)))
@@ -904,6 +904,8 @@ class SeerrFake:
                 self.main.update(body)
             return 200, self.main, {}
         if path == "/search/keyword":
+            if "+" in query["_raw"]:  # what the real Seerr answers: its validator wants %20
+                return 400, {"message": "Parameter 'query' must be url encoded. Its value may not contain reserved characters."}, {}
             word = query["query"].lower()
             return 200, {"results": [{"id": i, "name": n.title()} for n, i in self.keywords.items() if word in n] + [{"id": 99, "name": word + " party"}]}, {}
         if path == "/settings/jobs":
