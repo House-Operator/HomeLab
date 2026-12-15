@@ -447,7 +447,7 @@ bootstrap:
     # it searches monitored items that are still missing (each at most once per `minCycleDays`), so nothing waits for a manual search.
     seeker:
       proactive: true
-      intervalMinutes: 30
+      intervalMinutes: 3         # ONE search per run, replacements of removed downloads first: 30 min = 48 a day, fewer than the removals, so the queue never drained
       postReleaseGraceHours: 6   # not before an episode/movie has been out this long
       activeDownloadLimit: 0     # 0 = never held back by a busy queue (qBittorrent's own active-download limit paces the downloads)
       minCycleDays: 3            # a missing item is searched again after this many days
