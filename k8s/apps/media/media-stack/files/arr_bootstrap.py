@@ -776,6 +776,18 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     result = cleanuparr_seeding_rule(client, qbit["id"], seed_rule)
     if result != "ok":
         log(f"cleanuparr: seeding rule {result}")
+    blocker = cfg["malwareBlocker"]
+    blocklist = {"enabled": True, "blocklistType": "Blacklist", "blocklistPath": blocker["blocklistUrl"]}
+    if cleanuparr_put(client, "/configuration/malware_blocker", {
+        "enabled": True, "cronExpression": blocker["cronExpression"], "useAdvancedScheduling": False, "ignorePrivate": blocker["ignorePrivate"],
+        "deletePrivate": blocker["deletePrivate"], "processNoContentId": blocker["processNoContentId"], "deleteIfAnyFileBlocked": blocker["deleteIfAnyFileBlocked"],
+        "sonarr": blocklist, "radarr": blocklist,
+    }):  # fmt: skip
+        log("cleanuparr: malware blocker set")
+    sync = cfg["blacklistSync"]
+    # the schedule of the sync is fixed (hourly)
+    if cleanuparr_put(client, "/configuration/blacklist_sync", {"enabled": True, "blacklistPath": sync["blocklistUrl"]}):
+        log("cleanuparr: blacklist sync set (qBittorrent excluded file names)")
     if cleanuparr_seeker(client, cfg["seeker"]):
         log("cleanuparr: seeker set (missing items are searched by itself)")
     return client

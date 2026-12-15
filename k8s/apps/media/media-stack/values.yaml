@@ -212,6 +212,7 @@ bootstrap:
       max_ratio_act: 0
       upnp: false
       random_port: false
+      excluded_file_names_enabled: true # the list itself is synced by Cleanuparr (bootstrap.cleanuparr.blacklistSync)
       listen_port: 6881
       dht: true
       pex: true
@@ -445,6 +446,22 @@ bootstrap:
     # comes back after it was removed (the same torrent re-grabbed from another indexer under a slightly different title): "Replacement
     # search was not triggered", on purpose, to avoid a grab/remove loop. `proactive` closes that gap by itself: every `intervalMinutes`
     # it searches monitored items that are still missing (each at most once per `minCycleDays`), so nothing waits for a manual search.
+    # Malware Blocker: a torrent whose files are ALL on the blocklist (a fake episode that is only an .exe/.lnk/.zip "player") is removed from
+    # qBittorrent, blocklisted in the arr and searched again; blocked files next to real ones are just not downloaded. The official
+    # `blacklist_permissive` list (fetched every 5 minutes by Cleanuparr): executables, scripts, archives, disk images, .nfo/.txt/images, but
+    # NOT video, audio or subtitles (the strict `blacklist` also blocks .srt/.webm/.m2ts, and would break the subtitle releases).
+    # Private-tracker torrents are never touched.
+    malwareBlocker:
+      cronExpression: "0 0/5 * * * ?"
+      blocklistUrl: https://cleanuparr.pages.dev/static/blacklist_permissive
+      ignorePrivate: true
+      deletePrivate: false
+      processNoContentId: false      # a download no arr knows (no content id) cannot be searched again: leave it alone
+      deleteIfAnyFileBlocked: false  # one blocked file next to real ones must not cost the whole torrent
+    # Blacklist Sync: the same list is pushed hourly into qBittorrent's "Excluded file names" (Cleanuparr only writes the list; the switch
+    # `excluded_file_names_enabled` is in `bootstrap.qbittorrent.preferences`), so the blocked files are never downloaded at all.
+    blacklistSync: # hourly (fixed by Cleanuparr)
+      blocklistUrl: https://cleanuparr.pages.dev/static/blacklist_permissive
     seeker:
       proactive: true
       intervalMinutes: 30
