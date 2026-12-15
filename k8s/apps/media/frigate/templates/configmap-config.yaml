@@ -432,14 +432,26 @@ data:
         record: preset-record-generic-audio-aac
       apple_compatibility: true
 
+    # Two providers, one per role (a role has exactly one provider): the local model writes the event/review descriptions, Gemini keeps
+    # the chat (a bigger model, tool calls). Ollama runs in the `ollama` namespace on the shared RTX 4000 (about 2 GB of VRAM while it
+    # works, unloaded after 5 minutes idle: keep_alive); `embeddings` has no provider (semantic search is off).
     genai:
       default:
         api_key: "{FRIGATE_GEMINI_API_KEY}"
         model: gemini-2.5-flash-lite
         provider: gemini
         roles:
-          - descriptions
           - chat
+      local:
+        provider: ollama
+        base_url: http://ollama.ollama.svc.cluster.local:11434
+        model: qwen3-vl:2b
+        provider_options:
+          keep_alive: 5m # NOT -1 (the docs' example): the model must give the VRAM back to Frigate and Jellyfin when idle
+          options:
+            num_ctx: 8192 # the same as OLLAMA_CONTEXT_LENGTH on the server
+        roles:
+          - descriptions
 
     go2rtc:
       rtsp:

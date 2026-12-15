@@ -326,7 +326,6 @@ bootstrap:
     - {definition: xxxclub, flaresolverr: true}
     # Other languages (indexer priority 40: on a tie Sonarr/Radarr prefer the English and Bulgarian ones above, see the note on audio languages)
     - {definition: 0magnet, flaresolverr: true, priority: 40}
-    - {definition: acgrip, flaresolverr: false, priority: 40}
     - {definition: anibt, flaresolverr: false, priority: 40}
     - {definition: bigfangroup, flaresolverr: false, priority: 40}
     - {definition: byrutor, flaresolverr: false, priority: 40}
@@ -345,7 +344,6 @@ bootstrap:
     - {definition: torrent-pirat, flaresolverr: false, priority: 40}
     - {definition: torrent9, flaresolverr: false, priority: 40}
     - {definition: torrentsome, flaresolverr: true, priority: 40}
-    - {definition: torrenttip, flaresolverr: true, priority: 40}
     - {definition: u3c3, flaresolverr: false, priority: 40}
     - {definition: world-torrent, flaresolverr: true, priority: 40}
     - {definition: xxxtor, flaresolverr: false, priority: 40}
@@ -363,7 +361,9 @@ bootstrap:
   # LIFE 48 of 78). Their listings claim seeders that are not there, so every grab sat 30 min in "downloading metadata", was removed and
   # blocklisted by hash, and the next copy of the same release (other uploader, other hash, same name) from the same indexers came back:
   # Cleanuparr's "Download keeps coming back after deletion". Sonarr/Radarr only reject the exact hash.
-  disableIndexers: [p2pbg, 1337x, limetorrents, extratorrent-st, kickasstorrents-to]
+  # acgrip (Chinese anime) and torrenttip (Korean) are off too: both refuse every connection from this network ("unavailable due to failures
+  # for more than 6 hours" in Prowlarr's health check, since 2026-12-14) and neither has English or Bulgarian releases.
+  disableIndexers: [p2pbg, 1337x, limetorrents, extratorrent-st, kickasstorrents-to, acgrip, torrenttip]
   # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the
   # `jellyfin-admin` secret (scripts/media-credentials.py --secret jellyfin-admin); without it Jellyfin is set up by hand in
   # the browser and this step (and Seerr's) is skipped. Existing users that have no audio/subtitle preference yet get ours
