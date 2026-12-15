@@ -536,6 +536,7 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
             continue  # the user chose something: never overwrite it
         client.call("POST", "/Users/Configuration", {**conf, **defaults}, query=f"?userId={person['Id']}")
         log(f"jellyfin: language defaults set for {person['Name']}")
+    jellyfin_restrict(client, cfg.get("restrictedUsers", {}))
     landing = cfg.get("landing", {})  # the web client's "default screen" per library, kept in each user's display preferences
     for person in client.get("/Users") if landing else []:
         query = f"?userId={person['Id']}&client=emby"
@@ -554,6 +555,32 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
     if cfg.get("branding"):
         branding(client, cfg.get("brandingDir", "/branding"))
     return client
+
+
+# Items without a rating are hidden from a restricted user too (Jellyfin's UnratedItem values): nothing slips through unrated.
+JF_UNRATED = ["Movie", "Trailer", "Series", "Music", "Book", "LiveTvChannel", "LiveTvProgram", "ChannelContent", "Other"]
+
+
+def jellyfin_restrict(client: Client, restricted: dict[str, dict[str, Any]]) -> None:
+    """Parental controls of the named users: nothing above the age rating, no unrated items, no Live TV, no deleting. Only these policy
+    fields are written; a user that is no administrator and does not exist yet is skipped (a later run applies it)."""
+    people = {p["Name"].lower(): p for p in client.get("/Users")} if restricted else {}
+    for name, rule in restricted.items():
+        person = people.get(name.lower())
+        if person is None:
+            log(f"jellyfin: parental controls: user {name!r} does not exist yet (create it in Jellyfin, the next run applies them)")
+            continue
+        policy = person["Policy"]
+        if policy.get("IsAdministrator"):
+            raise ApiError(f"jellyfin: {name!r} is an administrator: parental controls would not hold, refusing to apply them")
+        wanted = {
+            "MaxParentalRating": rule["maxParentalRating"], "BlockUnratedItems": JF_UNRATED,
+            "EnableLiveTvAccess": False, "EnableLiveTvManagement": False, "EnableContentDeletion": False, "EnableContentDownloading": False,
+        }  # fmt: skip
+        drift = {k: v for k, v in wanted.items() if not same(policy.get(k), v)}
+        if drift:
+            client.call("POST", f"/Users/{person['Id']}/Policy", {**policy, **drift})
+            log(f"jellyfin: parental controls set for {person['Name']} ({sorted(drift)})")
 
 
 def restart_jellyfin(client: Client) -> None:
@@ -647,6 +674,13 @@ def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str])
         elif any(not same(existing.get(k), v) for k, v in desired.items()):
             client.call("PUT", f"/settings/{app}/{existing['id']}", {**existing, **desired})
             log(f"seerr: {app} updated")
+    main = cfg.get("main")  # settings of Seerr itself that we pin (e.g. `defaultPermissions`: new users may only request); the rest is kept
+    if main:
+        have = client.get("/settings/main")
+        drift = {k: v for k, v in main.items() if not same(have.get(k), v)}
+        if drift:
+            client.call("POST", "/settings/main", drift)
+            log(f"seerr: settings {sorted(drift)} set")
     if not initialized:
         client.call("POST", "/settings/initialize")
         log("seerr: setup wizard completed")
@@ -917,7 +951,7 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     steps += [(n, lambda n=n: servarr(n, cfg[n], keys[n])) for n in ("sonarr", "radarr")]
     steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
     admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
-    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys)), ("cleanuparr", lambda: cleanuparr(cfg["cleanuparr"], keys))]
+    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys)), ("seerr-adi", lambda: seerr(cfg["seerrAdi"], admin, keys)), ("cleanuparr", lambda: cleanuparr(cfg["cleanuparr"], keys))]
     results: dict[str, Client] = {}
     steps.append(("maintainerr", lambda: maintainerr(cfg["maintainerr"], keys, results.get("jellyfin"), results.get("seerr"))))
     steps.append(("jellyfin-notify", lambda: jellyfin_notify(cfg, keys, results.get("jellyfin"))))

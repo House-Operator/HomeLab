@@ -108,7 +108,7 @@ def test_chart_roles_and_secrets_agree_with_the_script() -> None:
     databases = [d for d in docs if d["kind"] == "Database"]
     assert {d["spec"]["owner"] for d in databases} == set(script.DB_ROLES)
     assert all(d["spec"]["databaseReclaimPolicy"] == "retain" for d in databases)
-    assert {"sonarr-main", "sonarr-log", "radarr-main", "radarr-log", "prowlarr-main", "prowlarr-log", "seerr", "bazarr", "cleanuparr"} == {
+    assert {"sonarr-main", "sonarr-log", "radarr-main", "radarr-log", "prowlarr-main", "prowlarr-log", "seerr", "seerr-adi", "bazarr", "cleanuparr"} == {
         d["spec"]["name"] for d in databases
     }
     sealed_names = {d["metadata"]["name"] for d in docs if d["kind"] == "SealedSecret"}

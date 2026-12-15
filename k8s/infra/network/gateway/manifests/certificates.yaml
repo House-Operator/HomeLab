@@ -81,6 +81,7 @@ spec:
     - prowlarr.lan
     - qbittorrent.lan
     - radarr.lan
+    - seerr-adi.lan
     - seerr.lan
     - sonarr.lan
     - vault.lan

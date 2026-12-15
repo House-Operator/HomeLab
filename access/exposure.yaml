@@ -196,6 +196,16 @@ entries:
     note: |
       Seerr - LAN only, users sign in with their Jellyfin account (no OIDC upstream yet, so no authentik proxy either).
 
+  seerr-adi:
+    namespace: media-stack
+    service: seerr-adi
+    port: 5055
+    scope: lan
+    lan: seerr-adi.lan
+    route_file: k8s/apps/media/media-stack/templates/httproute-seerr-adi.yaml
+    note: |
+      Seerr for the child - LAN only, Jellyfin accounts. Request-only for everyone but the admin (see `seerrAdi` in the media-stack values).
+
   bazarr:
     namespace: media-stack
     tool: bazarr
