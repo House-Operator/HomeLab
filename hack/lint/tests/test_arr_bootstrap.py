@@ -413,7 +413,7 @@ def world():
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]), "seerrAdi": {**seerr_cfg(url["seerr-adi"]), "main": {"defaultPermissions": 32}, "adultFilter": {"pages": 25, "schedule": "0 30 1 * * *", "keywords": ["erotic movie", "nudity", "gore", "no such keyword"]}},
         "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
         "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
-        "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
+        "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz", "subf2m"], "subf2mUserAgent": "Mozilla/5.0 test", "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
     keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
     yield fakes, cfg, keys
@@ -496,7 +496,7 @@ def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(wo
     # every NEW series and movie gets the profile, i.e. subtitles in both languages without touching anything
     assert general["serie_default_enabled"] is True and general["serie_default_profile"] == 1
     assert general["movie_default_enabled"] is True and general["movie_default_profile"] == 1
-    assert general["enabled_providers"] == ["podnapisi", "subssabbz"] and general["minimum_score"] == 80
+    assert general["enabled_providers"] == ["podnapisi", "subssabbz", "subf2m"] and general["minimum_score"] == 80
     assert bazarr.settings["sonarr"] == {"ip": "sonarr", "port": 8989, "apikey": "s" * 32, "base_url": "", "ssl": False}
     assert bazarr.settings["radarr"]["apikey"] == "r" * 32
     assert "opensubtitlescom" not in bazarr.settings and "opensubtitles.com not enabled" in capsys.readouterr().out
@@ -520,7 +520,8 @@ def test_opensubtitles_is_enabled_only_when_its_credentials_exist(world, monkeyp
     monkeypatch.setenv("OPENSUBTITLES_PASSWORD", "pw")
     assert arr.run(cfg, keys) == 0
     bazarr = fakes["bazarr"]
-    assert bazarr.settings["general"]["enabled_providers"] == ["podnapisi", "subssabbz", "opensubtitlescom"]
+    assert bazarr.settings["general"]["enabled_providers"] == ["podnapisi", "subssabbz", "subf2m", "opensubtitlescom"]
+    assert bazarr.settings["subf2m"]["user_agent"] == "Mozilla/5.0 test", "subf2m is throttled without a User-Agent"
     assert bazarr.settings["opensubtitlescom"]["username"] == "alice"
     bazarr.calls.clear()
     assert arr.run(cfg, keys) == 0 and writes(bazarr) == []
