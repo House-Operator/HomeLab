@@ -264,16 +264,18 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     if result != "ok":
         log(f"prowlarr: FlareSolverr proxy {result}")
     for app in cfg["applications"]:
-        fields = {"prowlarrUrl": cfg["selfUrl"], "baseUrl": app["url"], "apiKey": keys[app["name"].lower()]}
+        # syncRejectBlocklistedTorrentHashesWhileGrabbing: pushed to every indexer of the app, so a torrent hash that Cleanuparr/Sonarr/Radarr
+        # blocklisted is never grabbed again (Cleanuparr's prerequisite for "never have them pop back up in your queue")
+        fields = {"prowlarrUrl": cfg["selfUrl"], "baseUrl": app["url"], "apiKey": keys[app["name"].lower()], "syncRejectBlocklistedTorrentHashesWhileGrabbing": True}
         result = ensure_object(client, "/applications", app["name"], app["name"], fields, {"syncLevel": "fullSync", "enable": True})
         if result != "ok":
             log(f"prowlarr: application {app['name']} {result}")
     profile = client.get("/appprofile")[0]["id"]
-    for definition in cfg.get("disable", []):  # a stock definition replaced by one of ours: switched off, not deleted
+    for definition in cfg.get("disable", []):  # switched off, not deleted (a stock definition replaced by one of ours, or an indexer whose grabs keep dying)
         for item in client.get("/indexer"):
             if item["definitionName"] == definition and item["enable"]:
                 client.call("PUT", f"/indexer/{item['id']}", {**item, "enable": False}, query="?forceSave=true")
-                log(f"prowlarr: indexer {definition} disabled (replaced)")
+                log(f"prowlarr: indexer {definition} disabled")
     existing = {i["definitionName"]: i for i in client.get("/indexer")}  # one read for the whole loop (70+ indexers)
     schemas: list[dict[str, Any]] = []  # the definition catalogue is several MB: fetched at most once, and only when something is new
     batch, attempted, deferred = cfg.get("newIndexersPerRun", 15), 0, 0  # every new indexer costs Prowlarr seconds (it also syncs it to Sonarr/Radarr): a Job deadline must survive 70 of them
@@ -294,7 +296,8 @@ def prowlarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
                 item["tags"] = [*item.get("tags", []), fs_tag]
                 changes.append("now goes through FlareSolverr")
             seeders_field = next((f for f in item.get("fields", []) if f["name"] == SEEDERS_FIELD), None)
-            if seeders is not None and seeders_field is not None and seeders_field.get("value") is None:  # filled in only while unset: a value the owner chose in the UI stays
+            have = seeders_field.get("value") if seeders_field is not None else None
+            if seeders is not None and seeders_field is not None and (have is None or have < seeders):  # raised, never lowered: a higher value chosen in the UI stays
                 if attempted < batch:  # a write is synced to Sonarr and Radarr: the same per-run budget as a new indexer
                     attempted += 1
                     seeders_field["value"] = seeders

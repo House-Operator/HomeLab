@@ -700,7 +700,7 @@ def test_prowlarr_gets_our_p2pbg_definition_as_a_custom_definition_and_the_boots
     indexers = {i["definition"]: i for i in cfg["indexers"]}
     assert "p2pbg-homelab" in indexers and "p2pbg" not in indexers
     assert indexers["p2pbg-homelab"]["priority"] < min(i.get("priority", 25) for n, i in indexers.items() if n != "p2pbg-homelab")
-    assert cfg["disable"] == ["p2pbg"]
+    assert cfg["disable"][0] == "p2pbg"  # the dead-end indexers follow
 
 
 def test_the_p2pbg_definition_titles_results_so_sonarr_can_parse_them_and_never_nests_if() -> None:
@@ -875,7 +875,7 @@ def test_open_indexers_are_unique_need_no_account_and_foreign_ones_rank_behind_t
             assert all(re.fullmatch(r"[A-Z0-9_]+", var) for var in entry["credentials"].values()), entry
     open_entries = [e for e in entries if "credentials" not in e]
     through_flaresolverr = {e["definition"] for e in open_entries if e.get("flaresolverr")}
-    assert {"eztv", "1337x", "uindex", "xxxclub"} <= through_flaresolverr and len(through_flaresolverr) == 16, "the Cloudflare-challenged sites only: FlareSolverr is one Chrome, not a default"
+    assert {"eztv", "uindex", "xxxclub"} <= through_flaresolverr and "1337x" not in through_flaresolverr and len(through_flaresolverr) == 13, "the Cloudflare-challenged sites only: FlareSolverr is one Chrome, not a default"
     foreign = [e for e in open_entries if e.get("priority") == 40]
     assert {"rutor", "torrent9", "mikan", "torrentsome"} <= {e["definition"] for e in foreign}, "non-English trackers sit behind the English and Bulgarian ones (priority is compared before seeders)"
     assert {e["definition"]: e["priority"] for e in open_entries if e.get("priority", 25) < 25} == {"zamundalife": 15}, "only the Bulgarian tracker is ahead of the default 25"

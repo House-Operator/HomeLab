@@ -178,8 +178,8 @@ def prowlarr_fake(masked: bool = False) -> Fake:
     fake.schemas["/api/v1/indexerproxy"] = [schema("FlareSolverr", ["host", "requestTimeout"])]
     fake.lists["/api/v1/applications"] = []
     fake.schemas["/api/v1/applications"] = [
-        schema("Sonarr", ["prowlarrUrl", "baseUrl", "apiKey"]),
-        schema("Radarr", ["prowlarrUrl", "baseUrl", "apiKey"]),
+        schema("Sonarr", ["prowlarrUrl", "baseUrl", "apiKey", "syncRejectBlocklistedTorrentHashesWhileGrabbing"]),
+        schema("Radarr", ["prowlarrUrl", "baseUrl", "apiKey", "syncRejectBlocklistedTorrentHashesWhileGrabbing"]),
     ]
     fake.lists["/api/v1/indexer"] = []
     fake.schemas["/api/v1/indexer"] = [
@@ -439,6 +439,8 @@ def test_first_run_wires_everything_and_the_second_run_writes_nothing(world, cap
     (proxy,) = prowlarr.lists["/api/v1/indexerproxy"]
     assert proxy["tags"] == [1]
     assert {a["name"] for a in prowlarr.lists["/api/v1/applications"]} == {"Sonarr", "Radarr"}
+    for app in prowlarr.lists["/api/v1/applications"]:  # Cleanuparr's prerequisite: blocklisted torrent hashes are never grabbed again
+        assert {f["name"]: f["value"] for f in app["fields"]}["syncRejectBlocklistedTorrentHashesWhileGrabbing"] is True
     by_def = {i["definitionName"]: i for i in prowlarr.lists["/api/v1/indexer"]}
     assert by_def["eztv"]["tags"] == [1] and by_def["yts"]["tags"] == [] and by_def["yts"]["appProfileId"] == 1
     assert "created" in capsys.readouterr().out
@@ -595,6 +597,12 @@ def test_existing_indexers_get_the_minimum_only_while_they_have_none_and_the_own
     assert "indexer eztv minimum seeders 3" in capsys.readouterr().out
     prowlarr.calls.clear()
     assert arr.run(cfg, keys) == 0 and writes(prowlarr) == []
+    cfg["prowlarr"]["minimumSeeders"] = 5  # raised later: an indexer below it follows, the owner's higher value still stays
+    assert arr.run(cfg, keys) == 0
+    assert (seeders(prowlarr, "eztv"), seeders(prowlarr, "yts")) == (5, 10)
+    cfg["prowlarr"]["minimumSeeders"] = 2  # never lowered
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and (seeders(prowlarr, "eztv"), writes(prowlarr)) == (5, [])
 
 
 def test_the_minimum_seeders_changes_share_the_per_run_budget_so_the_job_deadline_holds(world, capsys) -> None:  # noqa: ANN001
@@ -660,6 +668,17 @@ def test_a_private_indexer_with_credentials_is_created_and_updated_when_the_pass
     assert arr.run(cfg, keys) == 0
     updated = next(i for i in prowlarr.lists["/api/v1/indexer"] if i["definitionName"] == "p2pbg")
     assert {f["name"]: f["value"] for f in updated["fields"]}["password"] == "pw2"
+
+
+def test_an_application_that_does_not_reject_blocklisted_hashes_is_repaired(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    assert arr.run(cfg, keys) == 0
+    sonarr_app = next(a for a in prowlarr.lists["/api/v1/applications"] if a["name"] == "Sonarr")
+    next(f for f in sonarr_app["fields"] if f["name"] == "syncRejectBlocklistedTorrentHashesWhileGrabbing")["value"] = False  # switched off in the UI
+    assert arr.run(cfg, keys) == 0
+    repaired = next(a for a in prowlarr.lists["/api/v1/applications"] if a["name"] == "Sonarr")  # a PUT replaces the stored object
+    assert next(f for f in repaired["fields"] if f["name"] == "syncRejectBlocklistedTorrentHashesWhileGrabbing")["value"] is True
 
 
 def test_masked_secrets_are_not_compared_so_a_converged_run_stays_silent() -> None:

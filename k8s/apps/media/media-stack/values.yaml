@@ -265,10 +265,8 @@ bootstrap:
   indexers:
     - {definition: eztv, flaresolverr: true}
     - {definition: yts, flaresolverr: false}
-    - {definition: limetorrents, flaresolverr: false}
     - {definition: thepiratebay, flaresolverr: false}
     - {definition: nyaasi, flaresolverr: false}
-    - {definition: 1337x, flaresolverr: true}
     # Private Bulgarian tracker (https://www.p2pbg.com, pay-to-download: check your account/credits and its ratio rules). Needs
     # P2PBG_USERNAME/P2PBG_PASSWORD in the `media-credentials` secret (scripts/media-credentials.py); without them it is skipped.
     # Our own definition (files/prowlarr/p2pbg-homelab.yml): the stock one titles every result with the bare show name, so Sonarr/Radarr
@@ -295,8 +293,6 @@ bootstrap:
     - {definition: animetosho-xyz, flaresolverr: false}
     - {definition: bangumi-moe, flaresolverr: false}
     - {definition: ehentai, flaresolverr: false}
-    - {definition: extratorrent-st, flaresolverr: true}
-    - {definition: kickasstorrents-to, flaresolverr: true}
     - {definition: shanaproject, flaresolverr: false}
     - {definition: showrss, flaresolverr: false}
     - {definition: tokyotosho, flaresolverr: false}
@@ -357,12 +353,17 @@ bootstrap:
   # 70 indexers settle in a handful of runs (10 minutes apart); a converged run creates none.
   newIndexersPerRun: 15
   # Minimum seeders Sonarr/Radarr require of a release, set per indexer in Prowlarr (torrentBaseSettings.appMinimumSeeders; the stock
-  # sync profile says 1, which let dead one-seed torrents through: they sit in "downloading metadata" forever). Only filled in while
-  # an indexer has none, so a value you set in Prowlarr's UI stays. An indexer entry may override it (`minimumSeeders:`): the
-  # Bulgarian trackers report no real seeder count (Zamunda LIFE: a constant 1) or are private, so they keep 1.
-  minimumSeeders: 3
-  # Stock definitions to switch off (kept, just disabled): p2pbg is replaced by p2pbg-homelab above.
-  disableIndexers: [p2pbg]
+  # sync profile says 1, which let dead one-seed torrents through: they sit in "downloading metadata" forever). RAISED to this value
+  # where an indexer has none or less (never lowered: a higher value you set in Prowlarr's UI stays). An indexer entry may override
+  # it (`minimumSeeders:`): the Bulgarian trackers report no real seeder count (Zamunda LIFE: a constant 1) or are private, so they keep 1.
+  minimumSeeders: 5
+  # Stock definitions to switch off (kept, just disabled; enable one again in Prowlarr's UI and it stays on): p2pbg is replaced by
+  # p2pbg-homelab above. The other four are dead ends measured in Sonarr's history on 2026-12-15 (grabs that were imported vs removed by
+  # Cleanuparr): 1337x 1 of 56, LimeTorrents 5 of 31, kickasstorrents.to 0 of 18, ExtraTorrent.st 0 of 4 (The Pirate Bay: 50 of 50, Zamunda
+  # LIFE 48 of 78). Their listings claim seeders that are not there, so every grab sat 30 min in "downloading metadata", was removed and
+  # blocklisted by hash, and the next copy of the same release (other uploader, other hash, same name) from the same indexers came back:
+  # Cleanuparr's "Download keeps coming back after deletion". Sonarr/Radarr only reject the exact hash.
+  disableIndexers: [p2pbg, 1337x, limetorrents, extratorrent-st, kickasstorrents-to]
   # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the
   # `jellyfin-admin` secret (scripts/media-credentials.py --secret jellyfin-admin); without it Jellyfin is set up by hand in
   # the browser and this step (and Seerr's) is skipped. Existing users that have no audio/subtitle preference yet get ours
