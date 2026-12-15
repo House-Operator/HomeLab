@@ -646,8 +646,9 @@ configarr:
     sdResolutions: [360, 480, 540, 576]
     sdBlockScore: -10000 # profile minFormatScore is 0, so this refuses the release
     resolutionScores: {1080: 200, 720: 100} # must stay far below bulgarian.audioScore so a Bulgarian release outranks English HD
+    # Series stop at 1080p WEB/Bluray as well (see radarr below): a 2160p or Remux season pack is 50-150 GB.
     sonarr: [SDTV, WEBRip-480p, WEBDL-480p, DVD, Bluray-480p, Bluray-576p, HDTV-720p, HDTV-1080p, WEBRip-720p, WEBDL-720p, Bluray-720p,
-      WEBRip-1080p, WEBDL-1080p, Bluray-1080p, Bluray-1080p Remux, HDTV-2160p, WEBRip-2160p, WEBDL-2160p, Bluray-2160p, Bluray-2160p Remux]
+      WEBRip-1080p, WEBDL-1080p, Bluray-1080p]
     # Movies stop at 1080p WEB/Bluray: no 2160p and no Remux (TRaSH sets no real size limit for them: a Remux is 38-90 GB, the media
     # volume is 500 GiB, and the first pick for The Wolf of Wall Street was a dead 90 GB 2160p Remux). Add them back here to allow them.
     radarr: [SDTV, DVD, WEBDL-480p, WEBRip-480p, Bluray-480p, Bluray-576p, HDTV-720p, WEBDL-720p, WEBRip-720p, Bluray-720p, HDTV-1080p,
