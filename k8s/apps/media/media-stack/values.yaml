@@ -66,6 +66,15 @@ db:
   storage:
     class: nvme
     size: 10Gi
+  # Measured (7 days): the 11 databases are ~130 MB in total (cache hit 99.9%), 36 of 100 connections at peak, CPU < 0.05 core, disk 7%,
+  # but the primary's memory peaked at 360 MiB of the old 512 MiB limit: every connection is a backend process (~8 MB each) and the
+  # arrs keep 5-13 open. An OOM kill means a failover (Bazarr even exits when the database is not there at start), so the limit has
+  # room now and shared_buffers holds the whole data set. maxConnections stays: 100 is ~2.5x the peak.
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  sharedBuffers: 128MB
+  maxConnections: 100
   # role -> databases it owns (Servarr defaults: <app>-main and <app>-log)
   roles:
     sonarr: [sonarr-main, sonarr-log]
