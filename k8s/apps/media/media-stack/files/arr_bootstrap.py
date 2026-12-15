@@ -538,7 +538,6 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
             continue  # the user chose something: never overwrite it
         client.call("POST", "/Users/Configuration", {**conf, **defaults}, query=f"?userId={person['Id']}")
         log(f"jellyfin: language defaults set for {person['Name']}")
-    jellyfin_restrict(client, cfg.get("restrictedUsers", {}))
     landing = cfg.get("landing", {})  # the web client's "default screen" per library, kept in each user's display preferences
     for person in client.get("/Users") if landing else []:
         query = f"?userId={person['Id']}&client=emby"
@@ -557,32 +556,6 @@ def jellyfin(cfg: dict[str, Any], creds: tuple[str, str], iptv_token: str = "") 
     if cfg.get("branding"):
         branding(client, cfg.get("brandingDir", "/branding"))
     return client
-
-
-# Items without a rating are hidden from a restricted user too (Jellyfin's UnratedItem values): nothing slips through unrated.
-JF_UNRATED = ["Movie", "Trailer", "Series", "Music", "Book", "LiveTvChannel", "LiveTvProgram", "ChannelContent", "Other"]
-
-
-def jellyfin_restrict(client: Client, restricted: dict[str, dict[str, Any]]) -> None:
-    """Parental controls of the named users: nothing above the age rating, no unrated items, no Live TV, no deleting. Only these policy
-    fields are written; a user that is no administrator and does not exist yet is skipped (a later run applies it)."""
-    people = {p["Name"].lower(): p for p in client.get("/Users")} if restricted else {}
-    for name, rule in restricted.items():
-        person = people.get(name.lower())
-        if person is None:
-            log(f"jellyfin: parental controls: user {name!r} does not exist yet (create it in Jellyfin, the next run applies them)")
-            continue
-        policy = person["Policy"]
-        if policy.get("IsAdministrator"):
-            raise ApiError(f"jellyfin: {name!r} is an administrator: parental controls would not hold, refusing to apply them")
-        wanted = {
-            "MaxParentalRating": rule["maxParentalRating"], "BlockUnratedItems": JF_UNRATED,
-            "EnableLiveTvAccess": False, "EnableLiveTvManagement": False, "EnableContentDeletion": False, "EnableContentDownloading": False,
-        }  # fmt: skip
-        drift = {k: v for k, v in wanted.items() if not same(policy.get(k), v)}
-        if drift:
-            client.call("POST", f"/Users/{person['Id']}/Policy", {**policy, **drift})
-            log(f"jellyfin: parental controls set for {person['Name']} ({sorted(drift)})")
 
 
 def restart_jellyfin(client: Client) -> None:
@@ -628,73 +601,6 @@ def jellyfin_notify(cfg: dict[str, Any], keys: dict[str, str], jelly: Client | N
             log(f"{app}: Jellyfin library update {result}")
         last = client
     return last
-
-
-SEERR_TAG_JOB = "process-blocklisted-tags"
-
-
-def seerr_adult_filter(client: Client, cfg: dict[str, Any]) -> None:
-    """Blocklisted tags (TMDB keywords, found by name) + the job that turns them into blocklist entries. The job also runs once whenever the
-    keyword set changes (saving the setting does not start it). The name is percent-encoded (%20, not +): Seerr answers 400 to a +. A name TMDB does not know is skipped with a warning; a failed lookup raises
-    (nothing is written), so a TMDB outage never shrinks the list: removed keywords are un-blocklisted by the next job run."""
-    ids: set[int] = set()
-    for name in cfg["keywords"]:
-        found = client.get(f"/search/keyword?{urllib.parse.urlencode({'query': name, 'page': 1}, quote_via=urllib.parse.quote)}")
-        match = next((k["id"] for k in found.get("results", []) if k["name"].lower() == name.lower()), None)
-        if match is None:
-            log(f"WARN seerr: adult filter: TMDB has no keyword named {name!r}, skipped")
-        else:
-            ids.add(match)
-    if not ids:
-        raise ApiError("seerr: adult filter: none of the keywords was found at TMDB, nothing written")
-    wanted = {"blocklistedTags": ",".join(str(i) for i in sorted(ids)), "blocklistedTagsLimit": cfg["pages"], "hideBlocklisted": True}
-    have = client.get("/settings/main")
-    drift = {k: v for k, v in wanted.items() if not same(have.get(k), v)}
-    if drift:
-        client.call("POST", "/settings/main", drift)
-        log(f"seerr: adult filter set ({len(ids)} keywords)")
-    job = next((j for j in client.get("/settings/jobs") if j["id"] == SEERR_TAG_JOB), None)
-    if job is None:
-        raise ApiError(f"seerr: job {SEERR_TAG_JOB} not found")
-    if job["cronSchedule"] != cfg["schedule"]:
-        client.call("POST", f"/settings/jobs/{SEERR_TAG_JOB}/schedule", {"schedule": cfg["schedule"]})
-        log(f"seerr: {SEERR_TAG_JOB} scheduled {cfg['schedule']}")
-    if "blocklistedTags" in drift and not job["running"]:
-        client.call("POST", f"/settings/jobs/{SEERR_TAG_JOB}/run")
-        log("seerr: blocklisting the titles of the keywords now (the job takes a while)")
-
-
-def seerr_age_gate(client: Client, cfg: dict[str, Any]) -> None:
-    """Age gate for the child's Seerr: every PENDING request whose TMDB age rating (cfg["country"]) is not in cfg["allowed"] is declined, and
-    the title is blocklisted so it disappears from Discover. A title without a rating in that country is declined too (fail closed).
-    Titles inside the limit stay pending for the owner (or are approved when cfg["approveAllowed"]). A title whose details cannot be read is
-    left pending with a warning: it is never approved by mistake. Runs with every arr-bootstrap run (10 min)."""
-    country, allowed = cfg["country"], {a.upper() for a in cfg["allowed"]}
-    pending = client.get("/request?filter=pending&take=100&sort=added")["results"]
-    me = client.get("/auth/me")["id"] if pending else None
-    for request in pending:
-        kind, tmdb = request["type"], request["media"]["tmdbId"]
-        try:
-            if kind == "movie":
-                details = client.get(f"/movie/{tmdb}")
-                dates = [d for r in details.get("releases", {}).get("results", []) if r["iso_3166_1"] == country for d in r["release_dates"]]
-                ratings = {d["certification"].strip().upper() for d in dates if d.get("certification", "").strip()}
-                title = details.get("title", str(tmdb))
-            else:
-                details = client.get(f"/tv/{tmdb}")
-                ratings = {r["rating"].strip().upper() for r in details.get("contentRatings", {}).get("results", []) if r["iso_3166_1"] == country and r.get("rating", "").strip()}
-                title = details.get("name", str(tmdb))
-        except ApiError as err:
-            log(f"WARN seerr: age gate: request {request['id']} ({kind} {tmdb}) not checked, left pending: {err}")
-            continue
-        if ratings and ratings <= allowed:
-            if cfg.get("approveAllowed"):
-                client.call("POST", f"/request/{request['id']}/approve")
-                log(f"seerr: age gate: approved {title!r} ({', '.join(sorted(ratings))})")
-            continue
-        client.call("POST", f"/request/{request['id']}/decline")
-        client.call("POST", "/blocklist", {"tmdbId": tmdb, "mediaType": kind, "title": title, "user": me})
-        log(f"seerr: age gate: declined and blocklisted {title!r} (rated {', '.join(sorted(ratings)) or 'nothing'} in {country}, allowed {sorted(allowed)})")
 
 
 def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str]) -> Client | None:
@@ -743,17 +649,6 @@ def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str])
         elif any(not same(existing.get(k), v) for k, v in desired.items()):
             client.call("PUT", f"/settings/{app}/{existing['id']}", {**existing, **desired})
             log(f"seerr: {app} updated")
-    main = cfg.get("main")  # settings of Seerr itself that we pin (e.g. `defaultPermissions`: new users may only request); the rest is kept
-    if main:
-        have = client.get("/settings/main")
-        drift = {k: v for k, v in main.items() if not same(have.get(k), v)}
-        if drift:
-            client.call("POST", "/settings/main", drift)
-            log(f"seerr: settings {sorted(drift)} set")
-    if "adultFilter" in cfg:
-        seerr_adult_filter(client, cfg["adultFilter"])
-    if "ageGate" in cfg and initialized:
-        seerr_age_gate(client, cfg["ageGate"])
     if not initialized:
         client.call("POST", "/settings/initialize")
         log("seerr: setup wizard completed")
@@ -1024,7 +919,7 @@ def run(cfg: dict[str, Any], keys: dict[str, str]) -> int:
     steps += [(n, lambda n=n: servarr(n, cfg[n], keys[n])) for n in ("sonarr", "radarr")]
     steps += [("prowlarr", lambda: prowlarr(cfg["prowlarr"], keys)), ("bazarr", lambda: bazarr(cfg["bazarr"], keys))]
     admin = (os.environ.get("JELLYFIN_ADMIN_USERNAME", ""), os.environ.get("JELLYFIN_ADMIN_PASSWORD", ""))
-    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys)), ("seerr-adi", lambda: seerr(cfg["seerrAdi"], admin, keys)), ("cleanuparr", lambda: cleanuparr(cfg["cleanuparr"], keys))]
+    steps += [("jellyfin", lambda: jellyfin(cfg["jellyfin"], admin, os.environ.get("IPTV_TOKEN", ""))), ("seerr", lambda: seerr(cfg["seerr"], admin, keys)), ("cleanuparr", lambda: cleanuparr(cfg["cleanuparr"], keys))]
     results: dict[str, Client] = {}
     steps.append(("maintainerr", lambda: maintainerr(cfg["maintainerr"], keys, results.get("jellyfin"), results.get("seerr"))))
     steps.append(("jellyfin-notify", lambda: jellyfin_notify(cfg, keys, results.get("jellyfin"))))

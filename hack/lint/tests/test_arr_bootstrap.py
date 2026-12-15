@@ -399,9 +399,7 @@ def world():
     fakes = {"qb": qb_fake(), "sonarr": servarr_fake("tvCategory"), "radarr": servarr_fake("movieCategory"), "prowlarr": prowlarr_fake(), "bazarr": bazarr_fake()}
     servers = {name: serve(fake) for name, fake in fakes.items()}
     fakes["jellyfin"], fakes["seerr"], fakes["cleanuparr"], fakes["maintainerr"] = JellyfinFake(), SeerrFake({"radarr": ["Any", "HD Bluray + WEB"], "sonarr": ["WEB-1080p"]}), CleanuparrFake(), MaintainerrFake()
-    fakes["seerr-adi"] = SeerrFake({"radarr": ["Any", "HD Bluray + WEB"], "sonarr": ["WEB-1080p"]})
-    fakes["jellyfin"].add_user("adi")
-    servers.update({name: serve_script(fakes[name]) for name in ("jellyfin", "seerr", "seerr-adi")})
+    servers.update({name: serve_script(fakes[name]) for name in ("jellyfin", "seerr")})
     servers["cleanuparr"] = serve_script(fakes["cleanuparr"])
     servers["maintainerr"] = serve_script(fakes["maintainerr"])
     url = {name: f"http://127.0.0.1:{s.server_address[1]}" for name, s in servers.items()}
@@ -410,7 +408,7 @@ def world():
         "sonarr": {"url": url["sonarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
-        "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]), "seerrAdi": {**seerr_cfg(url["seerr-adi"]), "main": {"defaultPermissions": 32}, "ageGate": {"country": "US", "allowed": ["G", "PG", "TV-Y", "TV-PG"], "approveAllowed": False}, "adultFilter": {"pages": 25, "schedule": "0 30 1 * * *", "keywords": ["erotic movie", "nudity", "gore", "no such keyword"]}},
+        "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
         "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
         "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz", "subf2m"], "subf2mUserAgent": "Mozilla/5.0 test", "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
@@ -716,7 +714,7 @@ def serve_script(handler):  # noqa: ANN001, ANN201
             parsed = urlparse(self.path)
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             body = (json.loads(raw) if "json" in self.headers.get("Content-Type", "") else raw) if raw else None  # raw bytes: an image upload
-            status, payload, extra = handler(self.command, parsed.path, {**{k: v[0] for k, v in parse_qs(parsed.query).items()}, "_raw": parsed.query}, body, self.headers)
+            status, payload, extra = handler(self.command, parsed.path, {k: v[0] for k, v in parse_qs(parsed.query).items()}, body, self.headers)
             out = json.dumps(payload).encode() if payload is not None else b""
             self.send_response(status)
             self.send_header("Content-Length", str(len(out)))
@@ -747,18 +745,7 @@ class JellyfinFake:
         self.branding: dict[str, Any] = {"LoginDisclaimer": "", "CustomCss": "", "SplashscreenEnabled": False}
         self.tuners: list[dict[str, Any]] = []
         self.guides: list[dict[str, Any]] = []
-        self.others: list[dict[str, Any]] = []  # users made in the Jellyfin UI (not the admin): parental controls apply to them
         self.calls: list[tuple[str, str]] = []
-
-    def add_user(self, name: str, *, admin: bool = False) -> dict[str, Any]:
-        user = {"Id": f"u{len(self.others) + 2}", "Name": name, "Configuration": {"SubtitleMode": "Default"},
-                "Policy": {"IsAdministrator": admin, "MaxParentalRating": None, "BlockUnratedItems": [], "EnableLiveTvAccess": True, "EnableLiveTvManagement": False,
-                           "EnableContentDeletion": True, "EnableContentDownloading": True, "AuthenticationProviderId": "default"}}  # fmt: skip
-        self.others.append(user)
-        return user
-
-    def everyone(self) -> list[dict[str, Any]]:
-        return [self.user, *self.others] if self.user else []
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
         self.calls.append((method, path))
@@ -828,20 +815,16 @@ class JellyfinFake:
             items[:] = [i for i in items if i["Id"] != saved["Id"]] + [saved]
             return 200, saved, {}
         if path == "/DisplayPreferences/usersettings":
-            assert self.user and query["userId"] in {u["Id"] for u in self.everyone()} and query["client"] == "emby"
+            assert self.user and query["userId"] == self.user["Id"] and query["client"] == "emby"
             if method == "POST":
                 self.display = body
                 return 204, None, {}
             return 200, self.display, {}
         if path == "/Users" and method == "GET":
-            return 200, self.everyone(), {}
+            return 200, [self.user], {}
         if path == "/Users/Configuration" and method == "POST":
-            (person,) = [u for u in self.everyone() if u["Id"] == query["userId"]]
-            person["Configuration"] = body
-            return 204, None, {}
-        if path.startswith("/Users/") and path.endswith("/Policy") and method == "POST":
-            (person,) = [u for u in self.everyone() if u["Id"] == path.split("/")[2]]
-            person["Policy"] = body
+            assert self.user and query["userId"] == self.user["Id"]
+            self.user["Configuration"] = body
             return 204, None, {}
         return 404, {"error": f"no route {method} {path}"}, {}
 
@@ -854,14 +837,6 @@ class SeerrFake:
         self.libraries: list[dict[str, Any]] = []
         self.arr: dict[str, list[dict[str, Any]]] = {"radarr": [], "sonarr": []}
         self.logins: list[dict[str, Any]] = []
-        self.main: dict[str, Any] = {"apiKey": "seerr-key-123", "defaultPermissions": 32, "blocklistedTags": "", "blocklistedTagsLimit": 50, "hideBlocklisted": False}
-        self.keywords = {"erotic movie": 1, "nudity": 2, "gore": 3}  # what TMDB knows (any other name has no exact match)
-        self.job: dict[str, Any] = {"id": "process-blocklisted-tags", "cronSchedule": "0 30 1 */7 * *", "running": False}
-        self.job_runs = 0
-        # age gate: pending requests, and what TMDB says about each title
-        self.requests: list[dict[str, Any]] = []
-        self.certs: dict[tuple[str, int], tuple[str, list[str]]] = {}  # (type, tmdbId) -> (title, ratings in the US)
-        self.blocklist: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
@@ -904,42 +879,7 @@ class SeerrFake:
                 self.arr[app][int(path.rsplit("/", 1)[1])] = body
                 return 200, body, {}
         if path == "/settings/main":
-            if method == "POST":
-                self.main.update(body)
-            return 200, self.main, {}
-        if path == "/auth/me":
-            return 200, {"id": 1}, {}
-        if path == "/request" and method == "GET":
-            return 200, {"results": [r for r in self.requests if r["status"] == 1]}, {}
-        if path.startswith("/request/") and method == "POST":
-            request_id, action = path.split("/")[2:4]
-            (one,) = [r for r in self.requests if r["id"] == int(request_id)]
-            one["status"] = {"approve": 2, "decline": 3}[action]
-            return 200, one, {}
-        if path == "/blocklist":
-            self.blocklist.append(body)
-            return 201, {}, {}
-        if path.startswith(("/movie/", "/tv/")):
-            kind, tmdb = path.strip("/").split("/")
-            if (kind, int(tmdb)) not in self.certs:
-                return 404, {"message": "not found"}, {}
-            title, ratings = self.certs[(kind, int(tmdb))]
-            if kind == "movie":
-                return 200, {"title": title, "releases": {"results": [{"iso_3166_1": "US", "release_dates": [{"certification": r} for r in ratings]}, {"iso_3166_1": "DE", "release_dates": [{"certification": "0"}]}]}}, {}
-            return 200, {"name": title, "contentRatings": {"results": [{"iso_3166_1": "US", "rating": r} for r in ratings] + [{"iso_3166_1": "DE", "rating": "0"}]}}, {}
-        if path == "/search/keyword":
-            if "+" in query["_raw"]:  # what the real Seerr answers: its validator wants %20
-                return 400, {"message": "Parameter 'query' must be url encoded. Its value may not contain reserved characters."}, {}
-            word = query["query"].lower()
-            return 200, {"results": [{"id": i, "name": n.title()} for n, i in self.keywords.items() if word in n] + [{"id": 99, "name": word + " party"}]}, {}
-        if path == "/settings/jobs":
-            return 200, [self.job, {"id": "jellyfin-full-scan", "cronSchedule": "0 0 3 * * *", "running": False}], {}
-        if path == "/settings/jobs/process-blocklisted-tags/schedule":
-            self.job["cronSchedule"] = body["schedule"]
-            return 200, self.job, {}
-        if path == "/settings/jobs/process-blocklisted-tags/run":
-            self.job_runs += 1
-            return 200, self.job, {}
+            return 200, {"apiKey": "seerr-key-123"}, {}
         if path == "/settings/initialize":
             self.initialized = True
             return 200, {"initialized": True}, {}
@@ -961,7 +901,6 @@ def jellyfin_cfg(url: str) -> dict[str, Any]:
          "metadata": {"language": "en", "country": "BG"}, "libraries": LIBRARIES,
         "server": {"LibraryMonitorDelay": 5, "LibraryUpdateDuration": 5, "EnableMetrics": True},
         "landing": {"landing-livetv": "channels"},
-        "restrictedUsers": {"adi": {"maxParentalRating": 10}},
         "encoding": {"HardwareAccelerationType": "nvenc", "EnableTonemapping": True, "HardwareDecodingCodecs": ["hevc", "h264"]},
         "userDefaults": {"AudioLanguagePreference": "bul", "SubtitleLanguagePreference": "bul", "SubtitleMode": "Smart"},
         "liveTv": {
@@ -1289,86 +1228,6 @@ def test_malware_blocker_and_blacklist_sync_are_on_and_never_touch_private_torre
     fake.blocker["ignorePrivate"] = False
     fake.sync["enabled"] = False
     assert arr.run(cfg, keys) == 0 and fake.blocker["enabled"] and fake.blocker["ignorePrivate"] and fake.sync["enabled"]
-
-
-def test_the_child_can_only_watch_up_to_pg_and_never_live_tv_and_the_second_seerr_is_request_only(world, monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
-    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
-    fakes, cfg, keys = world
-    jelly, adi_seerr = fakes["jellyfin"], fakes["seerr-adi"]
-    adi = jelly.others[0]
-    adi["Policy"]["EnableLiveTvAccess"] = True
-    assert arr.run(cfg, keys) == 0
-    policy = adi["Policy"]
-    assert policy["MaxParentalRating"] == 10 and policy["BlockUnratedItems"] == arr.JF_UNRATED and "Movie" in policy["BlockUnratedItems"] and "Series" in policy["BlockUnratedItems"]
-    assert (policy["EnableLiveTvAccess"], policy["EnableContentDeletion"], policy["EnableContentDownloading"]) == (False, False, False)
-    assert policy["AuthenticationProviderId"] == "default" and policy["IsAdministrator"] is False, "the rest of the policy is kept"
-    assert adi_seerr.initialized and adi_seerr.main["defaultPermissions"] == 32, "everyone but the admin may only request"
-    assert [e["name"] for e in adi_seerr.arr["radarr"]] == ["Radarr"] and [e["name"] for e in adi_seerr.arr["sonarr"]] == ["Sonarr"]
-    first = {n: len(writes(f)) for n, f in fakes.items() if hasattr(f, "calls") and n != "jellyfin"}
-    jelly.calls.clear()
-    assert arr.run(cfg, keys) == 0
-    assert [c for c in jelly.calls if c[0] != "GET" and c[1] != "/Users/AuthenticateByName"] == [], "a converged run writes nothing"
-    adi_seerr.main["defaultPermissions"] = 2  # someone made new users administrators
-    assert arr.run(cfg, keys) == 0 and adi_seerr.main["defaultPermissions"] == 32
-    assert first
-
-
-def test_the_childs_seerr_blocklists_adult_keywords_found_by_name_and_runs_the_job_once(world, monkeypatch, capsys) -> None:  # noqa: ANN001
-    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
-    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
-    fakes, cfg, keys = world
-    child, main = fakes["seerr-adi"], fakes["seerr"]
-    assert arr.run(cfg, keys) == 0
-    assert child.main["blocklistedTags"] == "1,2,3", "exact name matches only: 'no such keyword' and look-alikes are not blocklisted"
-    assert (child.main["blocklistedTagsLimit"], child.main["hideBlocklisted"]) == (25, True)
-    assert child.job["cronSchedule"] == "0 30 1 * * *" and child.job_runs == 1
-    assert "TMDB has no keyword named 'no such keyword'" in capsys.readouterr().out
-    assert main.main["blocklistedTags"] == "" and main.job_runs == 0, "the other Seerr is not affected"
-    assert arr.run(cfg, keys) == 0 and child.job_runs == 1, "a converged run does not start the job again"
-    cfg["seerrAdi"]["adultFilter"]["keywords"].append("sex")  # a new keyword: saved and blocklisted by a new job run
-    child.keywords["sex"] = 4
-    assert arr.run(cfg, keys) == 0 and child.main["blocklistedTags"] == "1,2,3,4" and child.job_runs == 2
-    child.keywords.clear()
-    assert arr.run(cfg, keys) == 1 and child.main["blocklistedTags"] == "1,2,3,4", "nothing found = error, the list is never emptied"
-
-
-def test_the_childs_seerr_declines_and_blocklists_everything_above_pg_and_leaves_the_rest_for_the_owner(world, monkeypatch, capsys) -> None:  # noqa: ANN001
-    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
-    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
-    fakes, cfg, keys = world
-    child, main = fakes["seerr-adi"], fakes["seerr"]
-    assert arr.run(cfg, keys) == 0  # first run: the wizard is completed, nothing is pending yet
-    child.certs = {
-        ("movie", 10): ("Cars", ["G", "PG"]), ("movie", 11): ("Deadpool", ["R"]), ("movie", 12): ("Unrated", []), ("movie", 13): ("Mixed", ["PG", "PG-13"]),
-        ("tv", 20): ("Bluey", ["TV-Y"]), ("tv", 21): ("Dark", ["TV-MA"]),
-    }  # fmt: skip
-    child.requests = [{"id": i, "status": 1, "type": k, "media": {"tmdbId": t}} for i, (k, t) in enumerate(child.certs, 1)]
-    child.requests.append({"id": 99, "status": 1, "type": "movie", "media": {"tmdbId": 404}})  # TMDB cannot be read for this one
-    assert arr.run(cfg, keys) == 0
-    status = {r["id"]: r["status"] for r in child.requests}
-    assert status == {1: 1, 2: 3, 3: 3, 4: 3, 5: 1, 6: 3, 99: 1}, "PG/G/TV-Y stay pending for the owner; R, unrated, any rating above PG, TV-MA are declined; unreadable stays pending"
-    assert [(b["title"], b["mediaType"], b["user"]) for b in child.blocklist] == [("Deadpool", "movie", 1), ("Unrated", "movie", 1), ("Mixed", "movie", 1), ("Dark", "tv", 1)]
-    out = capsys.readouterr().out
-    assert "declined and blocklisted 'Deadpool' (rated R in US" in out and "declined and blocklisted 'Unrated' (rated nothing" in out and "request 99" in out
-    assert not any(r["id"] == 99 and r["status"] != 1 for r in child.requests)
-    assert arr.run(cfg, keys) == 0 and len(child.blocklist) == 4, "declined requests are not looked at again"
-    assert main.requests == [], "the other Seerr is not touched"
-    cfg["seerrAdi"]["ageGate"]["approveAllowed"] = True
-    assert arr.run(cfg, keys) == 0 and {r["id"]: r["status"] for r in child.requests}[1] == 2 and {r["id"]: r["status"] for r in child.requests}[5] == 2
-
-
-def test_parental_controls_wait_for_a_user_that_does_not_exist_and_never_touch_an_administrator(world, capsys, monkeypatch) -> None:  # noqa: ANN001
-    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
-    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
-    fakes, cfg, keys = world
-    cfg["jellyfin"]["restrictedUsers"] = {"nobody": {"maxParentalRating": 10}}
-    assert arr.run(cfg, keys) == 0
-    assert "user 'nobody' does not exist yet" in capsys.readouterr().out
-    cfg["jellyfin"]["restrictedUsers"] = {"boss": {"maxParentalRating": 10}}
-    boss = fakes["jellyfin"].add_user("boss", admin=True)
-    assert arr.run(cfg, keys) == 1, "an administrator cannot be restricted: error, nothing written"
-    assert boss["Policy"]["MaxParentalRating"] is None
 
 
 def test_the_seeker_searches_what_is_still_missing_by_itself(world) -> None:  # noqa: ANN001
