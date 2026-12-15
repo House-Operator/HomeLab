@@ -5,7 +5,7 @@
       SONARR_API_KEY RADARR_API_KEY PROWLARR_API_KEY BAZARR_API_KEY SABNZBD_API_KEY
       (each app reads its own key from `<APP>__AUTH__APIKEY`; Prowlarr, Seerr, Bazarr and Configarr read the others')
   k8s/apps/media/media-stack/templates/arr-db-<role>.sealedsecret.yaml     media-stack/arr-db-<role>
-      kubernetes.io/basic-auth (username, password) for the CloudNativePG managed role of sonarr, radarr, prowlarr, seerr, bazarr, cleanuparr;
+      kubernetes.io/basic-auth (username, password) for the CloudNativePG managed role of sonarr, radarr, prowlarr, seerr, seerr-adi, bazarr, cleanuparr;
       the same Secret is the role's passwordSecret AND what the app reads (`<APP>__POSTGRES__PASSWORD`)
 
 Values live in memory and in kubeseal's stdin only (strict scope: the sealed file is bound to its name + namespace).
@@ -38,7 +38,7 @@ NAMESPACE = "media-stack"
 API_KEYS_OUT = UNIT / "arr-api-keys.sealedsecret.yaml"
 API_KEY_NAMES = ("SONARR_API_KEY", "RADARR_API_KEY", "PROWLARR_API_KEY", "BAZARR_API_KEY", "SABNZBD_API_KEY")
 # CNPG managed roles (the databases they own are declared in templates/arr-db.yaml; the arrs do NOT create their own).
-DB_ROLES = ("sonarr", "radarr", "prowlarr", "seerr", "bazarr", "cleanuparr")
+DB_ROLES = ("sonarr", "radarr", "prowlarr", "seerr", "seerr-adi", "bazarr", "cleanuparr")
 
 Sealer = Callable[[dict[str, object]], str]
 
