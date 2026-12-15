@@ -612,6 +612,40 @@ seerrAdi:
   resources:
     requests: {cpu: 25m, memory: 256Mi}
     limits: {memory: 768Mi}
+  # Global adult-content filter of THIS Seerr only (the other one is untouched). Seerr's "blocklisted tags" (TMDB keywords): a daily job
+  # (`schedule`, Seerr's 6-field cron) walks the top `pages` pages of every sort order of Discover for each keyword and blocklists every movie
+  # and series it finds; blocklisted titles cannot be requested and are hidden for users without the blocklist permissions (and from the
+  # Discover sliders). arr-bootstrap looks the keyword IDs up by NAME (an exact, case-insensitive match; a name TMDB does not know is logged and
+  # skipped), writes them, hides blocklisted titles, sets the schedule and runs the job once whenever the keyword set changes. TMDB's own
+  # `adult` flag is already excluded from every Seerr search and Discover. This is best effort: a title that carries none of the keywords, or
+  # that is not on the first pages of its keyword, is not hidden; the real age limit is Jellyfin's rating cap and your approval of each request.
+  adultFilter:
+    pages: 25
+    schedule: "0 30 1 * * *"
+    keywords:
+      - erotic movie
+      - erotica
+      - softcore
+      - sexploitation
+      - nudity
+      - female nudity
+      - male nudity
+      - sex
+      - sex scene
+      - explicit sex
+      - pornography
+      - hardcore
+      - sexual violence
+      - rape
+      - prostitution
+      - stripper
+      - strip club
+      - orgy
+      - incest
+      - gore
+      - splatter
+      - slasher
+      - torture
 
 # Cleanuparr: removes torrents that stay stuck (no metadata, stalled), blocklists the release and searches for another. Settings in the
 # shared Postgres (`arr-db`, role cleanuparr); the config volume only holds keys and logs. Configured by arr-bootstrap (`bootstrap.cleanuparr`).
