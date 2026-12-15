@@ -630,6 +630,14 @@ seerrAdi:
   # `adult` flag is already excluded from every Seerr search and Discover. This is best effort: a title that carries none of the keywords, or
   # that is not on the first pages of its keyword, is not hidden; the real age limit is Jellyfin's rating cap and your approval of each request.
   # Names are TMDB's own spelling (checked against the live keyword search on 2026-12-15; a mistyped one is logged and skipped).
+  # Age gate = the real limit (the keyword filter above only hides things): each pending request is checked against its TMDB age rating
+  # in `country`; a title that is not rated one of `allowed` (or not rated at all) is declined and blocklisted at once (every 10 min, with the
+  # arr-bootstrap run). Allowed = up to 10 years: G, PG and the TV-Y/Y7/G/PG ratings (the same cut as Jellyfin's rating cap 10 for adi).
+  # What passes stays pending for you to approve, unless `approveAllowed` is true.
+  ageGate:
+    country: US
+    allowed: [G, PG, TV-Y, TV-Y7, TV-Y7-FV, TV-G, TV-PG]
+    approveAllowed: false
   adultFilter:
     pages: 25
     schedule: "0 30 1 * * *"
