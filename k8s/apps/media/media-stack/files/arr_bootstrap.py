@@ -776,7 +776,29 @@ def cleanuparr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     result = cleanuparr_seeding_rule(client, qbit["id"], seed_rule)
     if result != "ok":
         log(f"cleanuparr: seeding rule {result}")
+    if cleanuparr_seeker(client, cfg["seeker"]):
+        log("cleanuparr: seeker set (missing items are searched by itself)")
     return client
+
+
+def cleanuparr_seeker(client: Client, seeker: dict[str, Any]) -> bool:
+    """The Seeker: proactive search of what is still missing, so a replacement search that Cleanuparr skipped (a release that came back
+    after its removal) needs no manual search. GET, overlay, PUT only on a difference. True when written."""
+    current = client.get("/configuration/seeker")
+    top = {"searchEnabled": True, "searchInterval": seeker["intervalMinutes"], "proactiveSearchEnabled": seeker["proactive"], "postReleaseGraceHours": seeker["postReleaseGraceHours"]}
+    per_instance = {
+        "enabled": seeker["proactive"], "monitoredOnly": True, "activeDownloadLimit": seeker["activeDownloadLimit"], "minCycleTimeDays": seeker["minCycleDays"],
+        "ignoreStruckDownloads": seeker["ignoreStruckDownloads"], "restUnitsEnabled": seeker["restUnits"], "restMaxDays": seeker["restMaxDays"],
+    }  # fmt: skip
+    changed = False
+    for target, wanted in [(current, top), *((i, per_instance) for i in current["instances"])]:
+        for key, value in wanted.items():
+            if target.get(key) != value:
+                target[key] = value
+                changed = True
+    if changed:
+        client.call("PUT", "/configuration/seeker", current)
+    return changed
 
 
 # Maintainerr: rule groups are created ONCE (found again by name; the owner tunes them in the UI afterwards, the job never reverts them).

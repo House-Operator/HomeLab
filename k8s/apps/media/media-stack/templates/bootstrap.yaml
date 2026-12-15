@@ -41,7 +41,8 @@
       "radarr" (dict "name" "Radarr" "url" $url.radarr "version" $b.cleanuparr.radarrVersion)
       "downloadClient" (dict "name" "qBittorrent" "host" (printf "http://qbittorrent:%v" .Values.qbittorrent.port))
       "queueCleaner" $b.cleanuparr.queueCleaner
-      "downloadCleaner" $b.cleanuparr.downloadCleaner) }}
+      "downloadCleaner" $b.cleanuparr.downloadCleaner
+      "seeker" $b.cleanuparr.seeker) }}
 {{- /* Maintainerr: the apps it talks to (by in-cluster URL; the keys come from the cluster itself) and the thresholds of the clean-up rules (`bootstrap.maintainerr`) */ -}}
 {{- $_ := set $cfg "maintainerr" (dict
       "url" (printf "http://maintainerr:%v" .Values.maintainerr.port)

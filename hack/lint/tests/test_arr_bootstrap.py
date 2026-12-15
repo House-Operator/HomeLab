@@ -218,6 +218,15 @@ class CleanuparrFake:
         self.stall: list[dict[str, Any]] = []
         self.download_cleaner: dict[str, Any] = {"enabled": False, "cronExpression": "0 0 * * * ?", "useAdvancedScheduling": False, "ignoredDownloads": [], "clients": []}
         self.seeding: list[dict[str, Any]] = []
+        self.seeker: dict[str, Any] = {"searchEnabled": True, "searchInterval": 30, "proactiveSearchEnabled": False, "postReleaseGraceHours": 6, "useRoundRobin": True}
+        self.seeker_instances: dict[str, dict[str, Any]] = {}  # per arr instance id, as the real defaults: disabled until switched on
+
+    def seeker_view(self) -> dict[str, Any]:
+        for app, config in self.apps.items():
+            for i in config["instances"]:
+                self.seeker_instances.setdefault(i["id"], {"arrInstanceId": i["id"], "instanceName": app.title(), "enabled": False, "monitoredOnly": True, "activeDownloadLimit": 3,
+                                                           "minCycleTimeDays": 7, "ignoreStruckDownloads": False, "restUnitsEnabled": False, "restMaxDays": 30})  # fmt: skip
+        return {**self.seeker, "instances": list(self.seeker_instances.values())}
 
     def bypass(self) -> bool:
         return bool(self.general["auth"]["disableAuthForLocalAddresses"] and self.general["auth"]["trustedNetworks"])
@@ -280,6 +289,13 @@ class CleanuparrFake:
             if method == "PUT":
                 self.download_cleaner = {**self.download_cleaner, **body}
             return 200, self.download_cleaner
+        if path == "/api/configuration/seeker":
+            if method == "PUT":
+                if body["proactiveSearchEnabled"] and not any(i["enabled"] for i in body["instances"]):
+                    return 400, {"title": "proactive search needs an enabled instance"}
+                self.seeker_instances = {i["arrInstanceId"]: i for i in body["instances"]}
+                self.seeker = {k: v for k, v in body.items() if k != "instances"}
+            return 200, self.seeker_view()
         if path.startswith("/api/seeding-rules/") and method == "GET":
             if not any(path.endswith(c["id"]) for c in self.clients):
                 return 404, {"title": "client not found"}
@@ -377,7 +393,7 @@ def world():
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
-        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}},
+        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
         "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
@@ -1176,6 +1192,22 @@ def test_finished_torrents_are_only_stopped_after_ratio_one_or_a_day(world) -> N
     assert fake.cleaner["failedImport"] == {"maxStrikes": 6, "ignorePrivate": True, "deletePrivate": False, "patternMode": "Exclude", "patterns": []}
     first = len(writes(fake))
     assert arr.run(cfg, keys) == 0 and len(writes(fake)) == first, "a converged run writes nothing"
+
+
+def test_the_seeker_searches_what_is_still_missing_by_itself(world) -> None:  # noqa: ANN001
+    """A replacement search Cleanuparr skipped (the release came back after its removal) must not wait for a manual search."""
+    fakes, cfg, keys = world
+    fake = fakes["cleanuparr"]
+    arr.run(cfg, keys)
+    assert fake.seeker["proactiveSearchEnabled"] is True and fake.seeker["searchEnabled"] is True and fake.seeker["searchInterval"] == 30
+    assert sorted(i["instanceName"] for i in fake.seeker_instances.values()) == ["Radarr", "Sonarr"]
+    for i in fake.seeker_instances.values():
+        assert (i["enabled"], i["monitoredOnly"], i["activeDownloadLimit"], i["minCycleTimeDays"], i["ignoreStruckDownloads"], i["restUnitsEnabled"], i["restMaxDays"]) == (True, True, 0, 3, True, True, 14)
+    first = len(writes(fake))
+    assert arr.run(cfg, keys) == 0 and len(writes(fake)) == first, "a converged run writes nothing"
+    fake.seeker_instances[next(iter(fake.seeker_instances))]["enabled"] = False  # switched off by hand
+    fake.seeker["proactiveSearchEnabled"] = False
+    assert arr.run(cfg, keys) == 0 and fake.seeker["proactiveSearchEnabled"] is True and all(i["enabled"] for i in fake.seeker_instances.values())
 
 
 def test_download_cleaner_drift_is_repaired_and_the_owners_other_rules_and_ignored_downloads_are_kept(world) -> None:  # noqa: ANN001
