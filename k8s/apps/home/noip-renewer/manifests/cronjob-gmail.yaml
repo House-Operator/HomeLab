@@ -53,11 +53,13 @@ spec:
                 capabilities:
                   drop: ["ALL"]
               resources:
+                # Headless Firefox: ~1 GiB with a page loaded, and the memory-backed /dev/shm below counts against the same limit
+                # (768Mi was OOMKilled within seconds of starting the browser).
                 requests:
                   cpu: 100m
-                  memory: 256Mi
-                limits:
                   memory: 768Mi
+                limits:
+                  memory: 2Gi
               volumeMounts:
                 - name: dshm
                   mountPath: /dev/shm
@@ -67,6 +69,6 @@ spec:
             - name: dshm
               emptyDir:
                 medium: Memory
-                sizeLimit: 256Mi
+                sizeLimit: 512Mi
             - name: tmp
               emptyDir: {}
