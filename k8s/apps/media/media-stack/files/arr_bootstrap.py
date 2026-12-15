@@ -370,6 +370,8 @@ def bazarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
         "sonarr": {"ip": cfg["sonarr"]["host"], "port": cfg["sonarr"]["port"], "apikey": keys["sonarr"], "base_url": "", "ssl": False},
         "radarr": {"ip": cfg["radarr"]["host"], "port": cfg["radarr"]["port"], "apikey": keys["radarr"], "base_url": "", "ssl": False},
     }
+    if "subf2m" in providers:  # subf2m refuses to work (ConfigurationError, throttled for 12 h) without a browser User-Agent
+        sections["subf2m"] = {"user_agent": cfg["subf2mUserAgent"]}
     user, password = os.environ.get("OPENSUBTITLES_USERNAME", ""), os.environ.get("OPENSUBTITLES_PASSWORD", "")
     if user and password:
         providers.append("opensubtitlescom")

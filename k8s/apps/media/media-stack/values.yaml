@@ -251,6 +251,7 @@ bootstrap:
     # downloads a day, then it is throttled for 6 h), subf2m and tvsubtitles (TV) and yifysubtitles (movies) need no account and cover the
     # rest of the day; embeddedsubtitles takes a track that is inside the video.
     providers: [subssabbz, subsunacs, yavkanet, vladoonmooo, embeddedsubtitles, subf2m, tvsubtitles, yifysubtitles]
+    subf2mUserAgent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 # subf2m needs one, else it is throttled with "User-agent config missing"
     general:
       minimum_score: 80 # series; Bulgarian providers rarely match release names exactly, the default 90 would skip many
       minimum_score_movie: 65
