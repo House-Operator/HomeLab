@@ -66,7 +66,17 @@ data:
           min_area: 200
         objects:
           genai:
-            enabled: false
+            enabled: true
+            prompt: >-
+              This is a fixed camera in an indoor landing of an apartment building: brown doors, an elevator door, a
+              tiled floor, wide-angle lens, often dark when nobody is there. The images are frames of one event with a
+              detected {label}. The image may be a wide view of the scene or a close-up crop around the person; the
+              person is the main subject either way. Describe only what you can see, in at most two short sentences: how
+              many people, adult or child, clothing, anything they carry, and what they are doing (for example walking,
+              opening a door, carrying shopping, waiting for the elevator), with the direction they move. Mention a door
+              or the elevator only if the person uses it. Do not guess intent, identity or what happens next. Ignore the
+              timestamp and the green box. Only if you truly cannot see any person, reply with one short sentence saying
+              so.
           track:
             - person
         record:
@@ -94,6 +104,17 @@ data:
         objects:
           genai:
             enabled: true
+            prompt: >-
+              This is a fixed outdoor camera ("Camera 15") facing the courtyard in front of an apartment building
+              entrance: a paved path, snow or grass, a tree on the left, a glass canopy at the left edge, residential
+              blocks in the background. At night it is grayscale infrared. The images are frames of one event with a
+              detected {label}. The image may be a wide view of the scene or a close-up crop around the person; the
+              person is the main subject either way. Describe only what you can see, in at most two short sentences: how
+              many people, clothing, anything they carry (a delivery bag, shopping, a child, a bicycle), and what they
+              are doing, with the direction they move (toward the building, away from it, along the path). Say "delivery
+              courier" only if a delivery bag or delivery branding is clearly visible. Do not guess intent, identity or
+              what happens next. Ignore the timestamp, the text "Camera 15" and the green box. Only if you truly cannot
+              see any person, reply with one short sentence saying so.
           track:
             - person
         record:
@@ -256,6 +277,19 @@ data:
         objects:
           genai:
             enabled: true
+            prompt: >-
+              This is a fixed outdoor camera ("Camera 12") facing a children's playground in a residential courtyard: a
+              wooden play structure with a slide on the left, snow or ground in the middle, a very bright light at the
+              right edge, apartment blocks in the background. At night it is grayscale infrared. The images are frames
+              of one event with a detected {label}. The image may be a wide view of the scene or a close-up crop around
+              the person; the person is the main subject either way. The image may be a wide view of the scene or a
+              close-up crop around the person; the person is the main subject either way. Many detections here are
+              false: a shadow or the empty play structure is mistaken for a person. Look carefully. If a person or child
+              is visible, describe in at most two short sentences: adult or child, clothing, what they are doing (for
+              example climbing the slide, walking across, standing near the play structure), and where in the
+              playground. Do not guess intent, identity or what happens next. Ignore the timestamp, the text "Camera 12"
+              and the green box. Only if the frame shows just the empty play structure, ground or shadows, answer
+              exactly: No person visible, probably a false detection.
           track:
             - person
         record:
@@ -314,6 +348,18 @@ data:
               threshold: 0.82
           genai:
             enabled: true
+            prompt: >-
+              This is a fixed indoor wide-angle (fisheye) camera in the entrance hallway of a home: the front door in
+              the centre, a white shoe cabinet and a dark chest on the right with a toy car and a cardboard box, a
+              stepladder at the far right, another door on the left. The picture is grayscale in low light. The images
+              are frames of one event with a detected {label}. Describe only what you can see, in at most two short
+              sentences: how many people, adult or child, clothing, anything they carry (a delivery bag, parcel,
+              shopping), and what they are doing (for example entering through the front door, leaving, taking off
+              shoes, handing something over, standing at the door), with the direction they move. Say "delivery courier"
+              only if a delivery bag or branded clothing is clearly visible, and read any visible logo text. Do not
+              guess intent, identity or what happens next. Motion blur is normal: do not describe it as a hurry or an
+              emergency. Ignore the timestamp and the green box. Only if you truly cannot see any person, reply with one
+              short sentence saying so.
           mask:
             object_mask_1:
               friendly_name: Object Mask 1
@@ -432,14 +478,33 @@ data:
         record: preset-record-generic-audio-aac
       apple_compatibility: true
 
+    # Two providers, one per role (a role has exactly one provider): the local model writes the event/review descriptions, Gemini keeps
+    # the chat (a bigger model, tool calls). llama.cpp runs in the `llamacpp` namespace on the shared RTX 4000 (about 2 GB of VRAM while
+    # it works, unloaded after 5 minutes idle: --sleep-idle-seconds); `embeddings` has no provider (semantic search is off).
     genai:
       default:
         api_key: "{FRIGATE_GEMINI_API_KEY}"
         model: gemini-2.5-flash-lite
         provider: gemini
         roles:
-          - descriptions
           - chat
+      local:
+        provider: llamacpp
+        base_url: http://llamacpp.llamacpp.svc.cluster.local:8080
+        model: qwen3-vl-2b # = --alias on the server
+        provider_options:
+          # What Frigate PLANS with (how many frames it sends); the server really has 12288, so there is room left for the prompt.
+          context_size: 10240
+          # Merged into every /v1/chat/completions request. Frigate sends no token limit, and a 2B model can fall into a repetition loop
+          # that only ends when the context is full (seen: >10,000 tokens). A description needs 100-300 tokens.
+          max_tokens: 512
+          # Sampling recommended for Qwen3-VL-Instruct; the presence penalty is what breaks repetition loops.
+          temperature: 0.7
+          top_p: 0.8
+          top_k: 20
+          presence_penalty: 1.5
+        roles:
+          - descriptions
 
     go2rtc:
       rtsp:
