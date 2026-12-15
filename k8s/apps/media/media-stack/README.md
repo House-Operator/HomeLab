@@ -42,6 +42,11 @@ This chart is the foundation every media app is added to. Today it holds the fou
   that one is skipped on purpose ("Replacement search was not triggered", to avoid a grab/remove loop). Proactive search searches the
   monitored items that are still missing, each at most every 3 days, and lets items whose searches keep finding nothing rest, so nothing
   waits for a manual search.
+- **Malware Blocker** (every 5 minutes) and **Blacklist Sync** (hourly), both with the official `blacklist_permissive` list
+  (`bootstrap.cleanuparr.malwareBlocker|blacklistSync`): a torrent whose files are all executables/scripts/archives/disk images/.nfo/.txt
+  is removed, blocklisted in the arr and searched again (fake "episodes" that are only a `.exe`); blocked files next to real ones are not
+  downloaded. Sync writes the list into qBittorrent's *Excluded file names* (switched on by `excluded_file_names_enabled`), so they are never
+  fetched at all. Video, audio and subtitles are never on the list; private-tracker torrents are never touched.
 - **Download Cleaner** (hourly) STOPS finished torrents (they stay in qBittorrent with their files) once they reached ratio 1.0 or
   seeded 24 hours (rule for the `tv` and `movies` categories, `bootstrap.cleanuparr.downloadCleaner`; `action: Delete` would remove
   them instead). `torrents/` and `media/` hold the same data through hardlinks, so space comes back only when the torrent is deleted

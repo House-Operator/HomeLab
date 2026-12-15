@@ -219,6 +219,10 @@ class CleanuparrFake:
         self.download_cleaner: dict[str, Any] = {"enabled": False, "cronExpression": "0 0 * * * ?", "useAdvancedScheduling": False, "ignoredDownloads": [], "clients": []}
         self.seeding: list[dict[str, Any]] = []
         self.seeker: dict[str, Any] = {"searchEnabled": True, "searchInterval": 30, "proactiveSearchEnabled": False, "postReleaseGraceHours": 6, "useRoundRobin": True}
+        off = {"enabled": False, "blocklistType": "Blacklist", "blocklistPath": None}
+        self.blocker: dict[str, Any] = {"enabled": False, "cronExpression": "0/5 * * * * ?", "useAdvancedScheduling": False, "ignorePrivate": False, "deletePrivate": False, "processNoContentId": False,
+                                        "deleteIfAnyFileBlocked": False, "sonarr": dict(off), "radarr": dict(off), "lidarr": dict(off), "ignoredDownloads": []}  # fmt: skip
+        self.sync: dict[str, Any] = {"enabled": False, "cronExpression": "0 0 * * * ?", "blacklistPath": None}
         self.seeker_instances: dict[str, dict[str, Any]] = {}  # per arr instance id, as the real defaults: disabled until switched on
 
     def seeker_view(self) -> dict[str, Any]:
@@ -289,6 +293,18 @@ class CleanuparrFake:
             if method == "PUT":
                 self.download_cleaner = {**self.download_cleaner, **body}
             return 200, self.download_cleaner
+        if path == "/api/configuration/malware_blocker":
+            if method == "PUT":
+                if body["enabled"] and not (body["sonarr"]["enabled"] or body["radarr"]["enabled"]):
+                    return 400, {"title": "At least one blocklist must be configured when Malware Blocker is enabled"}
+                self.blocker = body
+            return 200, self.blocker
+        if path == "/api/configuration/blacklist_sync":
+            if method == "PUT":
+                if body["enabled"] and not body["blacklistPath"]:
+                    return 400, {"title": "Blacklist sync is enabled but the path is not configured"}
+                self.sync = body
+            return 200, self.sync
         if path == "/api/configuration/seeker":
             if method == "PUT":
                 if body["proactiveSearchEnabled"] and not any(i["enabled"] for i in body["instances"]):
@@ -393,7 +409,7 @@ def world():
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
-        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
+        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
         "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz"], "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
@@ -1192,6 +1208,25 @@ def test_finished_torrents_are_only_stopped_after_ratio_one_or_a_day(world) -> N
     assert fake.cleaner["failedImport"] == {"maxStrikes": 6, "ignorePrivate": True, "deletePrivate": False, "patternMode": "Exclude", "patterns": []}
     first = len(writes(fake))
     assert arr.run(cfg, keys) == 0 and len(writes(fake)) == first, "a converged run writes nothing"
+
+
+def test_malware_blocker_and_blacklist_sync_are_on_and_never_touch_private_torrents(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fake = fakes["cleanuparr"]
+    arr.run(cfg, keys)
+    blocker = fake.blocker
+    assert blocker["enabled"] is True and blocker["cronExpression"] == "0 0/5 * * * ?"
+    for app in ("sonarr", "radarr"):
+        assert blocker[app] == {"enabled": True, "blocklistType": "Blacklist", "blocklistPath": "https://lists.example/blacklist_permissive"}
+    assert blocker["lidarr"]["enabled"] is False, "only the apps of this stack get a blocklist"
+    assert (blocker["ignorePrivate"], blocker["deletePrivate"], blocker["processNoContentId"], blocker["deleteIfAnyFileBlocked"]) == (True, False, False, False)
+    assert fake.sync == {"enabled": True, "cronExpression": "0 0 * * * ?", "blacklistPath": "https://lists.example/blacklist_permissive"}
+    first = len(writes(fake))
+    assert arr.run(cfg, keys) == 0 and len(writes(fake)) == first, "a converged run writes nothing"
+    fake.blocker["enabled"] = False
+    fake.blocker["ignorePrivate"] = False
+    fake.sync["enabled"] = False
+    assert arr.run(cfg, keys) == 0 and fake.blocker["enabled"] and fake.blocker["ignorePrivate"] and fake.sync["enabled"]
 
 
 def test_the_seeker_searches_what_is_still_missing_by_itself(world) -> None:  # noqa: ANN001
