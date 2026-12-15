@@ -664,6 +664,39 @@ def seerr_adult_filter(client: Client, cfg: dict[str, Any]) -> None:
         log("seerr: blocklisting the titles of the keywords now (the job takes a while)")
 
 
+def seerr_age_gate(client: Client, cfg: dict[str, Any]) -> None:
+    """Age gate for the child's Seerr: every PENDING request whose TMDB age rating (cfg["country"]) is not in cfg["allowed"] is declined, and
+    the title is blocklisted so it disappears from Discover. A title without a rating in that country is declined too (fail closed).
+    Titles inside the limit stay pending for the owner (or are approved when cfg["approveAllowed"]). A title whose details cannot be read is
+    left pending with a warning: it is never approved by mistake. Runs with every arr-bootstrap run (10 min)."""
+    country, allowed = cfg["country"], {a.upper() for a in cfg["allowed"]}
+    pending = client.get("/request?filter=pending&take=100&sort=added")["results"]
+    me = client.get("/auth/me")["id"] if pending else None
+    for request in pending:
+        kind, tmdb = request["type"], request["media"]["tmdbId"]
+        try:
+            if kind == "movie":
+                details = client.get(f"/movie/{tmdb}")
+                dates = [d for r in details.get("releases", {}).get("results", []) if r["iso_3166_1"] == country for d in r["release_dates"]]
+                ratings = {d["certification"].strip().upper() for d in dates if d.get("certification", "").strip()}
+                title = details.get("title", str(tmdb))
+            else:
+                details = client.get(f"/tv/{tmdb}")
+                ratings = {r["rating"].strip().upper() for r in details.get("contentRatings", {}).get("results", []) if r["iso_3166_1"] == country and r.get("rating", "").strip()}
+                title = details.get("name", str(tmdb))
+        except ApiError as err:
+            log(f"WARN seerr: age gate: request {request['id']} ({kind} {tmdb}) not checked, left pending: {err}")
+            continue
+        if ratings and ratings <= allowed:
+            if cfg.get("approveAllowed"):
+                client.call("POST", f"/request/{request['id']}/approve")
+                log(f"seerr: age gate: approved {title!r} ({', '.join(sorted(ratings))})")
+            continue
+        client.call("POST", f"/request/{request['id']}/decline")
+        client.call("POST", "/blocklist", {"tmdbId": tmdb, "mediaType": kind, "title": title, "user": me})
+        log(f"seerr: age gate: declined and blocklisted {title!r} (rated {', '.join(sorted(ratings)) or 'nothing'} in {country}, allowed {sorted(allowed)})")
+
+
 def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str]) -> Client | None:
     """Sign in with the Jellyfin admin (the very first sign-in IS the setup), libraries, Sonarr/Radarr, finish the wizard."""
     user, password = creds
@@ -719,6 +752,8 @@ def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str])
             log(f"seerr: settings {sorted(drift)} set")
     if "adultFilter" in cfg:
         seerr_adult_filter(client, cfg["adultFilter"])
+    if "ageGate" in cfg and initialized:
+        seerr_age_gate(client, cfg["ageGate"])
     if not initialized:
         client.call("POST", "/settings/initialize")
         log("seerr: setup wizard completed")

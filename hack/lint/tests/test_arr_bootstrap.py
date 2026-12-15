@@ -410,7 +410,7 @@ def world():
         "sonarr": {"url": url["sonarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
-        "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]), "seerrAdi": {**seerr_cfg(url["seerr-adi"]), "main": {"defaultPermissions": 32}, "adultFilter": {"pages": 25, "schedule": "0 30 1 * * *", "keywords": ["erotic movie", "nudity", "gore", "no such keyword"]}},
+        "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]), "seerrAdi": {**seerr_cfg(url["seerr-adi"]), "main": {"defaultPermissions": 32}, "ageGate": {"country": "US", "allowed": ["G", "PG", "TV-Y", "TV-PG"], "approveAllowed": False}, "adultFilter": {"pages": 25, "schedule": "0 30 1 * * *", "keywords": ["erotic movie", "nudity", "gore", "no such keyword"]}},
         "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
         "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
         "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz", "subf2m"], "subf2mUserAgent": "Mozilla/5.0 test", "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
@@ -858,6 +858,10 @@ class SeerrFake:
         self.keywords = {"erotic movie": 1, "nudity": 2, "gore": 3}  # what TMDB knows (any other name has no exact match)
         self.job: dict[str, Any] = {"id": "process-blocklisted-tags", "cronSchedule": "0 30 1 */7 * *", "running": False}
         self.job_runs = 0
+        # age gate: pending requests, and what TMDB says about each title
+        self.requests: list[dict[str, Any]] = []
+        self.certs: dict[tuple[str, int], tuple[str, list[str]]] = {}  # (type, tmdbId) -> (title, ratings in the US)
+        self.blocklist: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
 
     def __call__(self, method: str, path: str, query: dict[str, str], body: Any, headers: Any) -> tuple[int, Any, dict[str, str]]:
@@ -903,6 +907,26 @@ class SeerrFake:
             if method == "POST":
                 self.main.update(body)
             return 200, self.main, {}
+        if path == "/auth/me":
+            return 200, {"id": 1}, {}
+        if path == "/request" and method == "GET":
+            return 200, {"results": [r for r in self.requests if r["status"] == 1]}, {}
+        if path.startswith("/request/") and method == "POST":
+            request_id, action = path.split("/")[2:4]
+            (one,) = [r for r in self.requests if r["id"] == int(request_id)]
+            one["status"] = {"approve": 2, "decline": 3}[action]
+            return 200, one, {}
+        if path == "/blocklist":
+            self.blocklist.append(body)
+            return 201, {}, {}
+        if path.startswith(("/movie/", "/tv/")):
+            kind, tmdb = path.strip("/").split("/")
+            if (kind, int(tmdb)) not in self.certs:
+                return 404, {"message": "not found"}, {}
+            title, ratings = self.certs[(kind, int(tmdb))]
+            if kind == "movie":
+                return 200, {"title": title, "releases": {"results": [{"iso_3166_1": "US", "release_dates": [{"certification": r} for r in ratings]}, {"iso_3166_1": "DE", "release_dates": [{"certification": "0"}]}]}}, {}
+            return 200, {"name": title, "contentRatings": {"results": [{"iso_3166_1": "US", "rating": r} for r in ratings] + [{"iso_3166_1": "DE", "rating": "0"}]}}, {}
         if path == "/search/keyword":
             if "+" in query["_raw"]:  # what the real Seerr answers: its validator wants %20
                 return 400, {"message": "Parameter 'query' must be url encoded. Its value may not contain reserved characters."}, {}
@@ -1307,6 +1331,31 @@ def test_the_childs_seerr_blocklists_adult_keywords_found_by_name_and_runs_the_j
     assert arr.run(cfg, keys) == 0 and child.main["blocklistedTags"] == "1,2,3,4" and child.job_runs == 2
     child.keywords.clear()
     assert arr.run(cfg, keys) == 1 and child.main["blocklistedTags"] == "1,2,3,4", "nothing found = error, the list is never emptied"
+
+
+def test_the_childs_seerr_declines_and_blocklists_everything_above_pg_and_leaves_the_rest_for_the_owner(world, monkeypatch, capsys) -> None:  # noqa: ANN001
+    monkeypatch.setenv("JELLYFIN_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("JELLYFIN_ADMIN_PASSWORD", "pw")
+    fakes, cfg, keys = world
+    child, main = fakes["seerr-adi"], fakes["seerr"]
+    assert arr.run(cfg, keys) == 0  # first run: the wizard is completed, nothing is pending yet
+    child.certs = {
+        ("movie", 10): ("Cars", ["G", "PG"]), ("movie", 11): ("Deadpool", ["R"]), ("movie", 12): ("Unrated", []), ("movie", 13): ("Mixed", ["PG", "PG-13"]),
+        ("tv", 20): ("Bluey", ["TV-Y"]), ("tv", 21): ("Dark", ["TV-MA"]),
+    }  # fmt: skip
+    child.requests = [{"id": i, "status": 1, "type": k, "media": {"tmdbId": t}} for i, (k, t) in enumerate(child.certs, 1)]
+    child.requests.append({"id": 99, "status": 1, "type": "movie", "media": {"tmdbId": 404}})  # TMDB cannot be read for this one
+    assert arr.run(cfg, keys) == 0
+    status = {r["id"]: r["status"] for r in child.requests}
+    assert status == {1: 1, 2: 3, 3: 3, 4: 3, 5: 1, 6: 3, 99: 1}, "PG/G/TV-Y stay pending for the owner; R, unrated, any rating above PG, TV-MA are declined; unreadable stays pending"
+    assert [(b["title"], b["mediaType"], b["user"]) for b in child.blocklist] == [("Deadpool", "movie", 1), ("Unrated", "movie", 1), ("Mixed", "movie", 1), ("Dark", "tv", 1)]
+    out = capsys.readouterr().out
+    assert "declined and blocklisted 'Deadpool' (rated R in US" in out and "declined and blocklisted 'Unrated' (rated nothing" in out and "request 99" in out
+    assert not any(r["id"] == 99 and r["status"] != 1 for r in child.requests)
+    assert arr.run(cfg, keys) == 0 and len(child.blocklist) == 4, "declined requests are not looked at again"
+    assert main.requests == [], "the other Seerr is not touched"
+    cfg["seerrAdi"]["ageGate"]["approveAllowed"] = True
+    assert arr.run(cfg, keys) == 0 and {r["id"]: r["status"] for r in child.requests}[1] == 2 and {r["id"]: r["status"] for r in child.requests}[5] == 2
 
 
 def test_parental_controls_wait_for_a_user_that_does_not_exist_and_never_touch_an_administrator(world, capsys, monkeypatch) -> None:  # noqa: ANN001
