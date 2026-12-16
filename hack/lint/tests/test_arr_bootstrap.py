@@ -94,6 +94,12 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
                     item.setdefault("id", len(items) + 1)
                     items.append(item)
                     return 201, item
+                if path.startswith(base + "/") and self.command == "DELETE":
+                    gone = int(path.rsplit("/", 1)[1])
+                    if base.endswith("/qualityprofile") and any(i.get("qualityProfileId") == gone for k, v in fake.lists.items() for i in v if k.endswith(("/movie", "/series"))):
+                        return 400, {"message": "Quality profile is in use"}
+                    items[:] = [i for i in items if i["id"] != gone]
+                    return 200, None
                 if path.startswith(base + "/") and self.command == "PUT":
                     item = self.body()
                     items[:] = [item if i["id"] == item["id"] else i for i in items]
@@ -142,7 +148,7 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
         def handle_any(self) -> None:
             self.reply(*self.route())
 
-        do_GET = do_POST = do_PUT = handle_any  # noqa: N815
+        do_GET = do_POST = do_PUT = do_DELETE = handle_any  # noqa: N815
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -405,8 +411,8 @@ def world():
     url = {name: f"http://127.0.0.1:{s.server_address[1]}" for name, s in servers.items()}
     cfg = {
         "qbittorrent": {"url": url["qb"], "preferences": {"save_path": "/data/torrents", "auto_tmm_enabled": True}, "categories": {"tv": "/data/torrents/tv", "movies": "/data/torrents/movies"}},
-        "sonarr": {"url": url["sonarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
-        "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
+        "sonarr": {"url": url["sonarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"], "removeStock": True}, "rootFolders": ["/data/media/tv"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "tvCategory", "category": "tv", "removeCompleted": False}},
+        "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"], "removeStock": True}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
         "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 1, "sonarrSearchMode": "Season", "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
@@ -482,6 +488,25 @@ def test_profile_adoption_waits_for_configarr_to_create_the_profile(world, capsy
     assert arr.run(cfg, keys) == 0
     assert [i["qualityProfileId"] for i in fakes["radarr"].lists["/api/v3/movie"]] == [4, 5, 7, 8]
     assert "profile HD Managed does not exist yet" in capsys.readouterr().out
+
+
+def test_stock_profiles_are_removed_once_empty_so_a_request_cannot_pick_one(world, capsys) -> None:  # noqa: ANN001
+    """Seerr sent profile 1 ("Any") for I, Robot; Radarr searched with it at once (no language scoring) and grabbed an upscaled 2160p disc image."""
+    fakes, cfg, keys = world
+    assert arr.run(cfg, keys) == 0
+    for app in ("sonarr", "radarr"):
+        assert sorted(p["name"] for p in fakes[app].lists["/api/v3/qualityprofile"]) == ["HD Managed", "Mine"], "stock profiles gone, the owner's own stays"
+    assert "stock profile Any removed" in capsys.readouterr().out
+    fakes["radarr"].calls.clear()
+    assert arr.run(cfg, keys) == 0 and ("DELETE", "/api/v3/qualityprofile/1") not in fakes["radarr"].calls, "nothing to do when converged"
+
+
+def test_a_stock_profile_that_is_still_in_use_stays(world, capsys) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    fakes["radarr"].lists["/api/v3/series"] = [{"id": 50, "qualityProfileId": 1}]  # something adoption does not move still uses "Any": the app refuses
+    assert arr.run(cfg, keys) == 0
+    assert "Any" in [p["name"] for p in fakes["radarr"].lists["/api/v3/qualityprofile"]]
+    assert "radarr: stock profile Any stays" in capsys.readouterr().out
 
 
 def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(world, capsys) -> None:  # noqa: ANN001
