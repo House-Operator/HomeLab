@@ -1048,6 +1048,6 @@ def test_season_packs_job_is_wired_to_sonarr_only_and_starts_as_a_dry_run() -> N
     assert "season-packs" not in values()["arr"]["radarr"]["allowFrom"] and "season-packs" not in values()["arr"]["prowlarr"]["allowFrom"]
     cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "season-packs")
     cfg = json.loads(cm["data"]["season-packs.json"])
-    assert cfg["dryRun"] is True, "the first real grab is switched on by the owner after reading the logged pick"
+    assert cfg["dryRun"] is False and cfg["maxSeasonSearches"] >= 1, "switched on after the dry run picked the Bulgarian Boston Legal pack"
     assert cfg["multiSeasonScore"] == values()["configarr"]["multiSeason"]["blockScore"] and cfg["url"] == "http://sonarr:8989"
     assert "def run(" in cm["data"]["season_packs.py"]
