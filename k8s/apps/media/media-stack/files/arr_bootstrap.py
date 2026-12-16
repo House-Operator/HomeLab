@@ -224,15 +224,20 @@ def servarr(name: str, cfg: dict[str, Any], key: str) -> Client:
     if result != "ok":
         log(f"{name}: download client {dc['name']} {result}")
     if cfg.get("profile", {}).get("adoptFrom"):
-        adopt_profile(client, name, cfg["profile"]["name"], cfg["profile"]["adoptFrom"])
+        adopt_profile(client, name, cfg["profile"]["name"], cfg["profile"]["adoptFrom"], cfg["profile"].get("removeStock", False))
     return client
 
 
-def adopt_profile(client: Client, name: str, wanted: str, stock: list[str]) -> None:
+def adopt_profile(client: Client, name: str, wanted: str, stock: list[str], remove: bool = False) -> None:
     """Move every series/movie that sits on a stock profile to the managed HD profile (Configarr: language + release scoring).
 
     Only the stock names in `stock` are touched, so a profile you made yourself keeps its items. Skipped until Configarr has created
     the profile (it runs every 6 h; the next 10-minute run picks it up). One bulk call, nothing when converged.
+
+    `remove`: the emptied stock profiles are DELETED. Seerr's request dialog lists every profile of the app and can send an explicit one
+    ("Request has an override quality profile ID: 1" = "Any"): Radarr searches the moment a movie is added, with THAT profile (no language
+    scoring, BR-DISK/2160p allowed), and grabbed an upscaled 2160p disc image for I, Robot; the move to the managed profile came 4 minutes
+    later, too late. Without the stock profiles there is nothing else to pick. One that is still in use is refused by the app and kept.
     """
     ids = {p["name"]: p["id"] for p in client.get("/qualityprofile")}
     if wanted not in ids:
@@ -244,6 +249,13 @@ def adopt_profile(client: Client, name: str, wanted: str, stock: list[str]) -> N
     if moving:
         client.call("PUT", f"/{kind}/editor", {field: moving, "qualityProfileId": ids[wanted]})
         log(f"{name}: {len(moving)} {kind} moved to the {wanted} profile")
+    for stock_name in stock if remove else []:
+        if stock_name in ids and stock_name != wanted:
+            try:
+                client.call("DELETE", f"/qualityprofile/{ids[stock_name]}")
+                log(f"{name}: stock profile {stock_name} removed (only the {wanted} profile is left to pick)")
+            except ApiError as error:
+                log(f"{name}: stock profile {stock_name} stays: {error}")
 
 
 SEEDERS_FIELD = "torrentBaseSettings.appMinimumSeeders"  # per indexer: what Sonarr/Radarr require (unset = the Prowlarr sync profile's 1); usenet has none

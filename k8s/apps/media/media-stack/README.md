@@ -161,6 +161,11 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   or the profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`; "BG subs" does not
   count). A release whose name does not say it has Bulgarian audio cannot be detected (it lands in the English tier, or, once imported, Sonarr/Radarr
   read the real audio tracks and re-score the file).
+- **One profile only**: Sonarr and Radarr ship stock profiles (Any, SD, HD-720p, HD-1080p, Ultra-HD, ...) without our language scoring. arr-bootstrap
+  moves every series/movie that sits on one to the Configarr profile and then DELETES the emptied stock profiles (`bootstrap.qualityProfile.removeStock`),
+  so nothing else can be picked. Reason: Seerr's request dialog sent the stock profile "Any" for some requests, and Radarr searches the moment a movie
+  is added, with the profile it is added with: for I, Robot that was an upscaled 2160p disc image (the move to the managed profile came minutes later).
+  A profile of your own is never touched; one that an app still uses is kept.
 - **Multi-season packs** (`season-packs` CronJob, `files/season_packs.py`, `seasonPacks` in `values.yaml`): Sonarr itself refuses a release that holds
   several seasons ("Multi-season releases are not supported"), however good the profile score. Every 30 minutes this job looks at series with missing
   aired episodes in 2+ seasons, reads Sonarr's own release list and takes the best pack that covers 2+ of those seasons: language tier first (Bulgarian

@@ -217,6 +217,10 @@ bootstrap:
   # profile carries the language scoring. A profile of your own (any other name) is never touched. [] = leave everything alone.
   qualityProfile:
     adoptFrom: [Any, SD, HD-720p, HD-1080p, "HD - 720p/1080p", Ultra-HD]
+    # true = the emptied stock profiles are DELETED, so nothing else can be picked. Seerr's request dialog sent profile "Any" (id 1) for
+    # I, Robot and two other requests, Radarr searches at once with the profile the movie is added with (no language scoring, BR-DISK/2160p
+    # allowed) and grabbed an upscaled 2160p disc image; the move to the managed profile came minutes later. One an app still uses is kept.
+    removeStock: true
   image:
     repository: docker.io/library/python
     # renovate: depName=docker.io/library/python
