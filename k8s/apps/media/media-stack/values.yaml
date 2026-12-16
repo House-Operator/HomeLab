@@ -244,6 +244,9 @@ bootstrap:
   # OPENSUBTITLES_USERNAME/PASSWORD are in `media-credentials` (scripts/media-credentials.py).
   bazarr:
     languages: [en, bg]
+    # Audio-aware subtitles (language tiers, `configarr.bulgarian`): a language listed here is NOT fetched when the audio already has it, so
+    # Bulgarian-audio and dual releases get no Bulgarian subtitles; English-only and original-audio releases get English AND Bulgarian (whatever is found).
+    audioExclude: [bg]
     profileId: 1
     profileName: English + Bulgarian
     # No `podnapisi`: Bazarr 1.6 does not load it (it is missing from the live provider list). English: opensubtitles.com (free account: ~20
@@ -432,15 +435,15 @@ bootstrap:
   # profiles (names come from `configarr` below) and finishes the setup wizard. Users sign in to Seerr with their Jellyfin account.
   seerr: {}
   # Cleanuparr: removes what stays stuck in qBittorrent, blocklists the release in Sonarr/Radarr and searches for another. A pass runs every
-  # `cronExpression` (every 5 minutes); a torrent is removed after that many consecutive strikes: 6 = about half an hour. Only public
+  # `cronExpression` (every 2 minutes); a torrent is removed after that many consecutive strikes: 6 = about 12 minutes. Only public
   # torrents; private trackers' torrents are never touched. Everything else (more rules, notifications, the slow-download rule) is yours to add in its UI.
   # `sonarrVersion` / `radarrVersion` are the major versions Cleanuparr knows how to talk to.
   cleanuparr:
     sonarrVersion: 4
     radarrVersion: 6
     queueCleaner:
-      cronExpression: "0 0/5 * * * ?"
-      downloadingMetadataMaxStrikes: 6 # a magnet that finds no metadata for ~30 minutes is dead
+      cronExpression: "0 0/2 * * * ?"  # every 2 minutes: 6 strikes = about 12 minutes until a dead torrent is removed, blocklisted and replaced
+      downloadingMetadataMaxStrikes: 6 # a magnet that finds no metadata for ~12 minutes is dead
       stalledMaxStrikes: 6             # downloading, but no progress and no peers
       erroredMaxStrikes: 3
       failedImportMaxStrikes: 6       # the arr could not import it (blocked/failed): removed with its files, blocklisted, replacement searched
@@ -479,10 +482,11 @@ bootstrap:
       blocklistUrl: https://cleanuparr.pages.dev/static/blacklist_permissive
     seeker:
       proactive: true
-      intervalMinutes: 3         # ONE search per run, replacements of removed downloads first: 30 min = 48 a day, fewer than the removals, so the queue never drained
+      intervalMinutes: 2         # ONE search per run (the minimum Cleanuparr offers), replacements of removed downloads first: 720 a day, so a dead download is replaced within minutes and the queue drains
       postReleaseGraceHours: 6   # not before an episode/movie has been out this long
       activeDownloadLimit: 0     # 0 = never held back by a busy queue (qBittorrent's own active-download limit paces the downloads)
-      minCycleDays: 3            # a missing item is searched again after this many days
+      minCycleDays: 1            # a missing item is searched again after this many days (a profile change shows its effect within a day)
+      sonarrSearchMode: Season   # Sonarr: search the whole season (Season) instead of one episode per run (Auto does that for any season that is not completely missing): only a season search finds a season pack, and it finds the single episodes too
       ignoreStruckDownloads: true
       restUnits: true            # an episode/movie whose searches keep finding nothing rests, twice as long each time (max restMaxDays)
       restMaxDays: 14
