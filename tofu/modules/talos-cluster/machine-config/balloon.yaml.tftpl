@@ -1,0 +1,6 @@
+# Memory ballooning (nodes with ram_floating > 0): Proxmox adds a virtio-balloon device and reclaims guest memory when the host runs short.
+# The driver is a module in the Talos kernel (/lib/modules/<ver>/kernel/drivers/virtio/virtio_balloon.ko) and is not loaded by default.
+machine:
+  kernel:
+    modules:
+      - name: virtio_balloon

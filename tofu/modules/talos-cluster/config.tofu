@@ -80,6 +80,10 @@ data "talos_machine_configuration" "this" {
     each.value.gpu ? [
       templatefile("${path.module}/machine-config/nvidia.yaml.tftpl", {})
     ] : [],
+    # The balloon driver ships with the Talos kernel as a module but nothing loads it.
+    each.value.ram_floating > 0 ? [
+      templatefile("${path.module}/machine-config/balloon.yaml.tftpl", {})
+    ] : [],
     # Extra node labels from the node map (merged with the topology/GPU labels above).
     length(each.value.node_labels) > 0 ? [
       yamlencode({
@@ -119,6 +123,10 @@ resource "talos_machine_configuration_apply" "this" {
   machine_configuration_input = data.talos_machine_configuration.this[each.key].machine_configuration
   node                        = each.value.ip
   endpoint                    = each.value.ip
+
+  # A change that needs a reboot (a kernel module, e.g. virtio_balloon) is staged for the node's next reboot instead of rebooting every
+  # node in the same apply; everything else is applied live as before.
+  apply_mode = "staged_if_needing_reboot"
 
   lifecycle {
     # Re-apply config if the backing VM is recreated.
