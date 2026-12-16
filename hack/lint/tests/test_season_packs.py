@@ -14,7 +14,7 @@ assert spec and spec.loader
 sp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sp)
 
-CFG = {"dryRun": False, "seriesPerRun": 2, "rotationSeconds": 1800, "maxPackGiB": 100, "minFreeGiB": 50, "minSeeders": 3, "minFormatScore": 0,
+CFG = {"dryRun": False, "seriesPerRun": 2, "maxSeasonSearches": 3, "rotationSeconds": 1800, "maxPackGiB": 100, "minFreeGiB": 50, "minSeeders": 3, "minFormatScore": 0,
        "multiSeasonFormat": "Multi-season pack", "multiSeasonScore": -10000}  # fmt: skip
 GB = 2**30
 SERIES = {"id": 6, "title": "Boston Legal", "tvdbId": 76133, "monitored": True}
@@ -33,7 +33,7 @@ BG_PACK = release("Boston Legal S1-S5 BG Audio s1e1 Bulgarian", ("Bulgarian audi
 
 class FakeSonarr:
     def __init__(self, releases: list[dict[str, Any]], queue: list[dict[str, Any]] | None = None, free: float = 172, manual: list[dict[str, Any]] | None = None) -> None:
-        self.releases, self.queue, self.free, self.manual, self.posts = releases, queue or [], free, manual or [], []
+        self.releases, self.queue, self.free, self.manual, self.posts, self.searched = releases, queue or [], free, manual or [], [], []
 
     def get(self, path: str) -> Any:
         if path.startswith("/queue"):
@@ -48,6 +48,8 @@ class FakeSonarr:
                 {"id": 98, "seasonNumber": 0, "monitored": True, "hasFile": False, "airDateUtc": "2005-01-01T00:00:00Z"},  # special
             ]
         if path.startswith("/release"):
+            assert "seasonNumber=" in path, "a search without a season returns unrelated releases (live)"
+            self.searched.append(path)
             return self.releases
         if path.startswith("/manualimport"):
             return self.manual
@@ -61,6 +63,7 @@ def test_season_range_reads_the_ranges_sonarr_refuses() -> None:
     assert sp.season_range("Boston Legal S1-S5 BG Audio s1e1 Bulgarian") == {1, 2, 3, 4, 5}
     assert sp.season_range("Boston Legal - Seasons 1-5 COMPLETE - HD") == {1, 2, 3, 4, 5}
     assert sp.season_range("Show.S01-S03.1080p") == {1, 2, 3} and sp.season_range("Show S01 to 3") == {1, 2, 3}
+    assert sp.season_range("[SubsPlease] Tensei Shitara Ken Deshita S2 - 12 (1080p)") == set(), "season 2 episode 12, not seasons 2-12"
     assert sp.season_range("Boston Legal S02 COMPLETE German") == set() and sp.season_range("Elementary S03E04") == set()
 
 
@@ -144,3 +147,11 @@ def test_a_finished_pack_that_sonarr_left_unimported_is_imported_by_episode() ->
     sonarr = FakeSonarr([], queue=[{**item, "title": "Boston Legal S02 1080p"}], manual=files)
     sp.import_downloaded(sonarr, CFG)
     assert sonarr.posts == [], "single-season downloads are Sonarr's own to import"
+
+
+def test_the_seasons_searched_are_spread_over_the_missing_ones_and_results_are_merged() -> None:
+    assert sp.spread([1, 2, 3], 3) == [1, 2, 3] and sp.spread([1, 2, 3, 4, 5], 3) == [1, 3, 5] and sp.spread([1, 2, 3, 4, 5, 6, 7], 3) == [1, 4, 7]
+    sonarr = FakeSonarr([BG_PACK])
+    sp.run(sonarr, CFG)
+    assert [p.split("seasonNumber=")[1] for p in sonarr.searched] == ["1", "3", "5"]
+    assert len(sonarr.posts) == 1, "the same pack found by three searches is grabbed once"

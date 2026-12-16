@@ -4,7 +4,7 @@
 Sonarr itself refuses a release that holds several seasons ("Multi-season releases are not supported"), so a series whose only good source is
 "Series S01-S03" (or the Bulgarian "S1-S5" pack) is never grabbed. This job does what Sonarr's interactive search does with "override and grab":
 
-  1. for a series with missing, aired, monitored episodes in 2+ seasons it reads Sonarr's own release list (`GET /release?seriesId=`),
+  1. for a series with missing, aired, monitored episodes in 2+ seasons it reads Sonarr's own release list (`GET /release?seriesId=&seasonNumber=`, a few seasons spread over the missing ones),
   2. keeps the releases that cover 2+ of those seasons and that Sonarr rejected ONLY for being a pack / not the requested episode / unknown
      quality (every other rule still holds: blocklist, seeders, size, foreign audio and all negative custom-format scores),
   3. picks the best by language tier (Bulgarian only > dual > English > original), then by seasons covered, then by seeders,
@@ -28,7 +28,7 @@ import urllib.request
 from datetime import UTC, datetime
 from typing import Any
 
-SEASON_RANGE = re.compile(r"(?i)\bS(?:eason)?s?[ ._]?(\d{1,2})[ ._]?(?:-|–|to|&|\+|thru)[ ._]?(?:S(?:eason)?s?[ ._]?)?(\d{1,2})\b")
+SEASON_RANGE = re.compile(r"(?i)\bS(?:eason)?s?[ ._]?(\d{1,2})(?P<sep>[ ._]?(?:-|–|to|&|\+|thru)[ ._]?)(?P<pre>S(?:eason)?s?[ ._]?)?(\d{1,2})\b")
 # Rejections that only say "this is a pack / not what was asked for"; anything else (blocklist, seeders, size, foreign audio ...) stays a no.
 PACK_REJECTIONS = (
     "Multi-season releases are not supported",
@@ -69,7 +69,9 @@ def season_range(title: str) -> set[int]:
     found = SEASON_RANGE.search(title)
     if not found:
         return set()
-    first, last = int(found.group(1)), int(found.group(2))
+    if not found["pre"] and "-" in found["sep"] and " " in found["sep"]:  # "S2 - 12" is season 2, episode 12 (anime naming), not seasons 2-12
+        return set()
+    first, last = int(found.group(1)), int(found.group(4))
     return set(range(first, last + 1)) if 0 < first < last <= 60 else set()
 
 
@@ -151,6 +153,13 @@ def import_downloaded(sonarr: Sonarr, cfg: dict[str, Any]) -> None:
         log(f"season-packs: importing {len(files)} files of '{item['title']}'")
 
 
+def spread(seasons: list[int], limit: int) -> list[int]:
+    """At most `limit` of the seasons, evenly spread from the first to the last (each one is a full indexer search)."""
+    if len(seasons) <= limit:
+        return seasons
+    return [seasons[round(i * (len(seasons) - 1) / (limit - 1))] for i in range(limit)] if limit > 1 else seasons[:1]
+
+
 def run(sonarr: Sonarr, cfg: dict[str, Any], now: float | None = None) -> int:
     import_downloaded(sonarr, cfg)
     free = min(r["freeSpace"] for r in sonarr.get("/rootfolder"))
@@ -167,7 +176,11 @@ def run(sonarr: Sonarr, cfg: dict[str, Any], now: float | None = None) -> int:
     todo.sort(key=lambda t: t[0]["id"])
     start = int((now if now is not None else time.time()) // cfg["rotationSeconds"]) % len(todo)  # a different series each run
     for series, missing in (todo[(start + i) % len(todo)] for i in range(min(cfg["seriesPerRun"], len(todo)))):
-        candidates = [(j[0], j[1], r) for r in sonarr.get(f"/release?seriesId={series['id']}") if (j := judge(r, series, missing, cfg))]
+        found = {}
+        for season in spread(sorted(missing), cfg["maxSeasonSearches"]):  # a search WITHOUT a season returns unrelated releases; with one, the packs of the series show up
+            for r in sonarr.get(f"/release?seriesId={series['id']}&seasonNumber={season}"):
+                found.setdefault((r["guid"], r["indexerId"]), r)
+        candidates = [(j[0], j[1], r) for r in found.values() if (j := judge(r, series, missing, cfg))]
         fits = [c for c in candidates if free - c[2]["size"] >= cfg["minFreeGiB"] * 2**30]
         if not fits:
             log(f"season-packs: {series['title']}: no multi-season pack ({len(candidates)} candidates, {'none fits the free space' if candidates else 'none acceptable'})")
