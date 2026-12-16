@@ -16,6 +16,9 @@ variable "talos_nodes" {
     # Balloon minimum (MiB): Proxmox may take guest memory back down to this when the host passes 80% (pvestatd auto-ballooning). The guest
     # drops its file cache first, so the host stops holding RAM the guest is not using. 0 = ballooning off (the VM keeps all `ram`).
     # Not allowed with `gpu`: PCIe passthrough pins every page of the guest.
+    # Size it from the pod REQUESTS the node must hold (kubectl describe node: "Allocated resources") plus ~1.5 GiB for the system, not from
+    # what the processes use: the guest's MemTotal shrinks to the floor when the host is over 80%, the kubelet's allocatable follows, and
+    # pods that no longer fit stay Pending (2026-12-17: floors of 8 and 6 GiB under 9.4 and 4.3 GiB of requests stopped a restart).
     ram_floating = optional(number, 0)
     disk         = number # GiB
   }))
