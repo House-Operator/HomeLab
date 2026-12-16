@@ -64,7 +64,7 @@ talos_nodes = {
     mac_address  = "bc:24:11:04:17:00"
     vm_id        = 4140
     cpu          = 8
-    ram          = 24576 # 16 GiB ran out (Frigate 6 + llama.cpp 4 + 14 media pods): the node thrashed and went NotReady
+    ram          = 20480 # passthrough pins ALL of it (no ballooning). Real peak ~14-16 GiB: Frigate 6-8, llama.cpp 4, Jellyfin + 4 arr/download apps ~2, system ~1.5; 24 GiB held ~8 GiB of processes. 16 GiB ran out (2026-12-16)
     disk         = 200
   }
 }
