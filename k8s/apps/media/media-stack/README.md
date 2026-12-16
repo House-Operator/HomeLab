@@ -40,7 +40,7 @@ This chart is the foundation every media app is added to. Today it holds the fou
 - **Seeker** (every 3 minutes, ONE search per run, replacements first; `bootstrap.cleanuparr.seeker`): after a removal Cleanuparr searches a replacement itself, except for a
   release that came back after it was removed (the same torrent re-grabbed from another indexer under a slightly different title):
   that one is skipped on purpose ("Replacement search was not triggered", to avoid a grab/remove loop). Proactive search searches the
-  monitored items that are still missing, each at most every 3 days, and lets items whose searches keep finding nothing rest, so nothing
+  monitored items that are still missing, each at most once a day (Sonarr: a whole season per search, so season packs are found as well as single episodes), and lets items whose searches keep finding nothing rest, so nothing
   waits for a manual search.
 - **Malware Blocker** (every 5 minutes) and **Blacklist Sync** (hourly), both with the official `blacklist_permissive` list
   (`bootstrap.cleanuparr.malwareBlocker|blacklistSync`): a torrent whose files are all executables/scripts/archives/disk images/.nfo/.txt

@@ -482,7 +482,8 @@ bootstrap:
       intervalMinutes: 3         # ONE search per run, replacements of removed downloads first: 30 min = 48 a day, fewer than the removals, so the queue never drained
       postReleaseGraceHours: 6   # not before an episode/movie has been out this long
       activeDownloadLimit: 0     # 0 = never held back by a busy queue (qBittorrent's own active-download limit paces the downloads)
-      minCycleDays: 3            # a missing item is searched again after this many days
+      minCycleDays: 1            # a missing item is searched again after this many days (a profile change shows its effect within a day)
+      sonarrSearchMode: Season   # Sonarr: search the whole season (Season) instead of one episode per run (Auto does that for any season that is not completely missing): only a season search finds a season pack, and it finds the single episodes too
       ignoreStruckDownloads: true
       restUnits: true            # an episode/movie whose searches keep finding nothing rests, twice as long each time (max restMaxDays)
       restMaxDays: 14

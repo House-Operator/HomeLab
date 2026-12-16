@@ -808,7 +808,9 @@ def cleanuparr_seeker(client: Client, seeker: dict[str, Any]) -> bool:
         "ignoreStruckDownloads": seeker["ignoreStruckDownloads"], "restUnitsEnabled": seeker["restUnits"], "restMaxDays": seeker["restMaxDays"],
     }  # fmt: skip
     changed = False
-    for target, wanted in [(current, top), *((i, per_instance) for i in current["instances"])]:
+    # a season search finds season packs and single episodes; the one-episode-per-run search of a partly present season never finds a pack
+    sonarr_only = {"sonarrSearchMode": seeker["sonarrSearchMode"]}
+    for target, wanted in [(current, top), *((i, {**per_instance, **(sonarr_only if i.get("instanceType") == "Sonarr" else {})}) for i in current["instances"])]:
         for key, value in wanted.items():
             if target.get(key) != value:
                 target[key] = value
