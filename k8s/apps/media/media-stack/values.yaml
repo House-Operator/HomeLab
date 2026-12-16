@@ -455,7 +455,10 @@ bootstrap:
         url: http://bulsatcom.bulsatcom.svc.cluster.local:8080/epg.xml
   # Seerr: signs in with the Jellyfin admin (first run = setup), enables the libraries, connects Sonarr/Radarr with the Configarr
   # profiles (names come from `configarr` below) and finishes the setup wizard. Users sign in to Seerr with their Jellyfin account.
-  seerr: {}
+  # `jellyfinExternalUrl` is where the browser reaches Jellyfin: the "Play on Jellyfin" button on a title links to it (without it the link is
+  # the in-cluster http://jellyfin:8096 and the button seems to do nothing). Needs the scheme.
+  seerr:
+    jellyfinExternalUrl: https://jellyfin.lan
   # Cleanuparr: removes what stays stuck in qBittorrent, blocklists the release in Sonarr/Radarr and searches for another. A pass runs every
   # `cronExpression` (every 2 minutes); a torrent is removed after that many consecutive strikes: 6 = about 12 minutes. Only public
   # torrents; private trackers' torrents are never touched. Everything else (more rules, notifications, the slow-download rule) is yours to add in its UI.
