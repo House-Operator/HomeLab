@@ -121,32 +121,42 @@ def test_dry_run_free_space_and_a_pack_already_queued_grab_nothing() -> None:
     sonarr = FakeSonarr([BG_PACK], free=60)  # 60 - 23 < the 50 GB floor
     sp.run(sonarr, CFG)
     assert sonarr.posts == []
-    sonarr = FakeSonarr([BG_PACK], queue=[{"seriesId": 6, "title": "Boston Legal S01-S03 1080p", "status": "downloading"}])
+    # the queue title is the TORRENT name ("Boston Legal"), live: the P2PBG pack was in the queue under that name and a second pack (DAVENET,
+    # 34.6 GB) was grabbed 26 minutes later. The episodes it holds are what counts.
+    queue = [{"seriesId": 6, "title": "Boston Legal", "status": "downloading", "episodeId": i} for ids in MISSING.values() for i in ids]
+    sonarr = FakeSonarr([BG_PACK], queue=queue)
     sp.run(sonarr, CFG)
-    assert sonarr.posts == []
+    assert sonarr.posts == [] and sonarr.searched == [], "nothing missing that is not downloading already: no search either"
+    sonarr = FakeSonarr([BG_PACK], queue=queue[:3])  # a pack that holds only some of the episodes: the rest is still wanted
+    sp.run(sonarr, CFG)
+    assert sorted(sonarr.posts[0][2]["episodeIds"]) == [22, 31, 41, 51], "11, 12 and 21 are downloading already"
 
 
 def test_a_finished_pack_that_sonarr_left_unimported_is_imported_by_episode() -> None:
-    item = {"title": "Boston Legal S1-S5 BG Audio", "status": "completed", "trackedDownloadState": "importBlocked", "downloadId": "ABC", "seriesId": 6}
+    def record(season: int, episode: int, **extra: Any) -> dict[str, Any]:
+        return {"title": "Boston Legal", "status": "completed", "trackedDownloadState": "importBlocked", "downloadId": "ABC", "seriesId": 6, "episodeId": season * 10 + episode,
+                "episode": {"seasonNumber": season}, **extra}  # fmt: skip
+
+    item = [record(1, 1), record(2, 1), record(3, 1)]  # the same download, three seasons: a pack (the queue title is the torrent name, no season range)
     files = [
         {"path": "/data/torrents/tv/S1/e01.mkv", "episodes": [{"id": 11}], "quality": {"q": 1}, "languages": [{"id": 28}], "rejections": []},
         {"path": "/data/torrents/tv/S2/e01.mkv", "episodes": [{"id": 21}], "quality": {"q": 1}, "languages": [{"id": 28}], "rejections": [{"reason": "Episode wasn't requested"}]},
         {"path": "/data/torrents/tv/S1/sample.mkv", "episodes": [{"id": 12}], "quality": {}, "languages": [], "rejections": [{"reason": "Sample"}]},
         {"path": "/data/torrents/tv/S1/already.mkv", "episodes": [{"id": 13}], "episodeFileId": 5, "quality": {}, "languages": [], "rejections": []},
         {"path": "/data/torrents/tv/extras.mkv", "episodes": [], "quality": {}, "languages": [], "rejections": []},
-    ]
-    sonarr = FakeSonarr([], queue=[item], manual=files)
+    ]  # fmt: skip
+    sonarr = FakeSonarr([], queue=item, manual=files)
     sp.import_downloaded(sonarr, CFG)
     ((method, path, body),) = sonarr.posts
     assert (method, path, body["name"]) == ("POST", "/command", "ManualImport")
     assert [f["path"] for f in body["files"]] == ["/data/torrents/tv/S1/e01.mkv", "/data/torrents/tv/S2/e01.mkv"]
     assert body["files"][0]["downloadId"] == "ABC" and body["files"][1]["episodeIds"] == [21]
-    sonarr = FakeSonarr([], queue=[{**item, "trackedDownloadState": "downloading", "status": "downloading"}], manual=files)
+    sonarr = FakeSonarr([], queue=[{**r, "trackedDownloadState": "downloading", "status": "downloading"} for r in item], manual=files)
     sp.import_downloaded(sonarr, CFG)
-    assert sonarr.posts == []
-    sonarr = FakeSonarr([], queue=[{**item, "title": "Boston Legal S02 1080p"}], manual=files)
+    assert sonarr.posts == [], "still downloading"
+    sonarr = FakeSonarr([], queue=[record(2, 1), record(2, 2)], manual=files)
     sp.import_downloaded(sonarr, CFG)
-    assert sonarr.posts == [], "single-season downloads are Sonarr's own to import"
+    assert sonarr.posts == [], "one season is Sonarr's own to import"
 
 
 def test_the_seasons_searched_are_spread_over_the_missing_ones_and_results_are_merged() -> None:
