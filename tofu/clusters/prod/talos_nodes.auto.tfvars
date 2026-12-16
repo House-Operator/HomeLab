@@ -59,7 +59,7 @@ talos_nodes = {
     mac_address  = "bc:24:11:04:17:00"
     vm_id        = 4140
     cpu          = 8
-    ram          = 24576                          # 16 GiB ran out (Frigate 6 + llama.cpp 4 + 14 media pods): the node thrashed and went NotReady
+    ram          = 24576 # 16 GiB ran out (Frigate 6 + llama.cpp 4 + 14 media pods): the node thrashed and went NotReady
     disk         = 200
   }
 }
