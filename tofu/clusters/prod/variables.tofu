@@ -14,7 +14,9 @@ variable "talos_nodes" {
     vm_id       = number
     cpu         = number
     ram         = number
-    disk        = number
+    # Balloon minimum in MiB (0 = off); see the module's variable of the same name.
+    ram_floating = optional(number, 0)
+    disk         = number
   }))
 }
 

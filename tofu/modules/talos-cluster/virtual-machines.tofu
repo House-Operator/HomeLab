@@ -21,8 +21,14 @@ resource "proxmox_virtual_environment_vm" "this" {
     type  = "host" # required for GPU passthrough; no live migration on a single host
   }
 
+  # Memory changes (and the balloon device itself) only take effect at the next full stop/start of the VM. Never let an apply do that to
+  # several nodes at once: it stays pending in Proxmox until `qm reboot <vmid>`, one node at a time (README: "Rolling out a memory change").
+  reboot_after_update = false
+
   memory {
     dedicated = each.value.ram
+    # Balloon minimum: with it set Proxmox adds a virtio-balloon device and may reclaim guest memory down to this size (see variables).
+    floating = each.value.ram_floating
   }
 
   network_device {

@@ -9,6 +9,8 @@
 #   usb_mappings optional list of Proxmox USB resource-mapping names to pass through
 #                (create each on the host first: docs/host-prep.md §5b)
 #   node_labels  optional map of extra Kubernetes node labels (e.g. coral.ai/edgetpu=usb)
+#   ram_floating optional balloon minimum in MiB (0/omitted = off): Proxmox takes memory back from the guest down to this when the host
+#                is over 80% used; not for gpu nodes (passthrough pins all RAM)
 #   ip           static node IP on VLAN 4 (below the DHCP pool .100)
 #   mac_address  stable MAC (QEMU OUI bc:24:11); keep unique
 #   vm_id        Proxmox VMID (4100-range: 4 = VLAN, keeps IDs > 100)
@@ -25,6 +27,7 @@ talos_nodes = {
     vm_id        = 4110
     cpu          = 4
     ram          = 8192
+    ram_floating = 4096 # balloon floor: it uses ~2.6 GiB
     disk         = 40
   }
   "prod-work-00" = {
@@ -36,6 +39,7 @@ talos_nodes = {
     vm_id        = 4120
     cpu          = 6
     ram          = 12288
+    ram_floating = 8192 # balloon floor: it uses ~6 GiB
     disk         = 100
   }
   "prod-work-01" = {
@@ -47,6 +51,7 @@ talos_nodes = {
     vm_id        = 4130
     cpu          = 6
     ram          = 12288
+    ram_floating = 6144 # balloon floor: it uses ~3 GiB, plus the apps moved off the GPU node
     disk         = 100
   }
   "prod-work-gpu-00" = {

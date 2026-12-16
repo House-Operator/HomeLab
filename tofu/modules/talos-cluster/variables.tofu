@@ -13,8 +13,16 @@ variable "talos_nodes" {
     vm_id       = number
     cpu         = number
     ram         = number # MiB
-    disk        = number # GiB
+    # Balloon minimum (MiB): Proxmox may take guest memory back down to this when the host passes 80% (pvestatd auto-ballooning). The guest
+    # drops its file cache first, so the host stops holding RAM the guest is not using. 0 = ballooning off (the VM keeps all `ram`).
+    # Not allowed with `gpu`: PCIe passthrough pins every page of the guest.
+    ram_floating = optional(number, 0)
+    disk         = number # GiB
   }))
+  validation {
+    condition     = alltrue([for n in values(var.talos_nodes) : n.ram_floating == 0 || (!n.gpu && n.ram_floating <= n.ram)])
+    error_message = "ram_floating must be 0 (off) or at most `ram`, and cannot be used on a node with a GPU (passthrough pins all of its memory)."
+  }
 }
 
 variable "cluster" {
