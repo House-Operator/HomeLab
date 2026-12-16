@@ -389,17 +389,20 @@ def bazarr(cfg: dict[str, Any], keys: dict[str, str]) -> Client:
     enabled = [lang["code2"] for lang in client.get("/system/languages") if lang["enabled"]]
     if sorted(enabled) != sorted(wanted_languages):
         pairs += [("languages-enabled", code) for code in wanted_languages]
+    exclude = set(cfg.get("audioExclude", []))  # languages not fetched when the audio already has that language (no Bulgarian subs on Bulgarian audio)
     profile = {
         "profileId": cfg["profileId"], "name": cfg["profileName"], "cutoff": None, "mustContain": [], "mustNotContain": [],
         "originalFormat": False, "tag": None,
-        "items": [{"id": i + 1, "language": code, **BAZARR_ITEM_FLAGS} for i, code in enumerate(wanted_languages)],
+        "items": [{"id": i + 1, "language": code, **BAZARR_ITEM_FLAGS, "audio_exclude": str(code in exclude).title()} for i, code in enumerate(wanted_languages)],
     }  # fmt: skip
     have = client.get("/system/languages/profiles")
     # Every flag must be present: Bazarr only fills missing ones in at startup, and its indexer then dies with KeyError on the next
     # one it needs (`audio_only_include` since 1.6), so no subtitle is ever searched. A profile written before this was complete is rewritten.
     same = len(have) == 1 and have[0]["profileId"] == cfg["profileId"] and have[0]["name"] == cfg["profileName"] and [
         i["language"] for i in have[0]["items"]
-    ] == wanted_languages and all(set(BAZARR_ITEM_FLAGS) <= set(i) for i in have[0]["items"])
+    ] == wanted_languages and all(set(BAZARR_ITEM_FLAGS) <= set(i) for i in have[0]["items"]) and [
+        i["audio_exclude"] for i in have[0]["items"]
+    ] == [i["audio_exclude"] for i in profile["items"]]
     if not same:
         pairs.append(("languages-profiles", json.dumps([profile])))
     if pairs:
