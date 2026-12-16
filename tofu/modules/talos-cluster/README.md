@@ -39,9 +39,14 @@ the guest down to that size once the host is over 80% used; the guest gives up i
 the **pod requests** the node must hold plus ~1.5 GiB (`kubectl describe node`, "Allocated resources"), not above what the processes use: the
 guest shrinks to the floor and Kubernetes schedules by requests, so a floor below them leaves pods Pending.
 
-The balloon device, a new `ram` and the `virtio_balloon` kernel module only take effect at the next full stop/start of the VM, so an apply
-**does not reboot anything**: the VM resource has `reboot_after_update = false` and the Talos config is applied with
-`staged_if_needing_reboot`. The change waits in Proxmox ("pending") until you do it, one node at a time:
+The balloon device and a new `ram` only take effect at the next full stop/start of the VM, so an apply **does not reboot the VM**: the VM
+resource has `reboot_after_update = false`. The change waits in Proxmox ("pending") until you do it, one node at a time. The `virtio_balloon`
+module is loaded on every non-GPU node regardless of its floor, so a floor can be switched on or off without touching the Talos config.
+
+Talos config changes: `apply_mode` is `auto`, i.e. Talos reboots a node itself when a change needs it, and an apply does that on all affected
+nodes at once and **without a drain**. Talos 1.14 removed the reboot detection `staged_if_needing_reboot` needed (it just resolves to `auto`).
+So before an apply that changes a kernel module, install image or similar, set `apply_mode = "staged"` first and reboot node by node:
+`kubectl drain ...; talosctl -n <ip> reboot; kubectl uncordon ...`. Check the plan: a changed `machine_configuration_hash` is a config change.
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data   # skip for the control plane

@@ -80,8 +80,10 @@ data "talos_machine_configuration" "this" {
     each.value.gpu ? [
       templatefile("${path.module}/machine-config/nvidia.yaml.tftpl", {})
     ] : [],
-    # The balloon driver ships with the Talos kernel as a module but nothing loads it.
-    each.value.ram_floating > 0 ? [
+    # The balloon driver ships with the Talos kernel as a module but nothing loads it. Loaded on every non-GPU node whether or not it has a
+    # floor right now: taking it away again (a floor set to 0) changes the machine config and a kernel-module change makes Talos reboot the
+    # node, so switching a floor on or off must never touch the Talos config. An idle module costs nothing.
+    !each.value.gpu ? [
       templatefile("${path.module}/machine-config/balloon.yaml.tftpl", {})
     ] : [],
     # Extra node labels from the node map (merged with the topology/GPU labels above).
@@ -124,9 +126,11 @@ resource "talos_machine_configuration_apply" "this" {
   node                        = each.value.ip
   endpoint                    = each.value.ip
 
-  # A change that needs a reboot (a kernel module, e.g. virtio_balloon) is staged for the node's next reboot instead of rebooting every
-  # node in the same apply; everything else is applied live as before.
-  apply_mode = "staged_if_needing_reboot"
+  # "auto": Talos applies live where it can and reboots the node itself where it cannot (a kernel module, install image, ...). Talos 1.14
+  # removed the reboot detection that "staged_if_needing_reboot" relied on, so that mode just resolves to "auto" (and warns on every plan).
+  # A reboot is NOT drained: before changing something that needs one, temporarily set "staged" so the config waits for a manual, drained
+  # `talosctl reboot` per node (see README).
+  apply_mode = "auto"
 
   lifecycle {
     # Re-apply config if the backing VM is recreated.
