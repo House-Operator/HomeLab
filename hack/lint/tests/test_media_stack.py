@@ -451,7 +451,9 @@ def test_every_quality_sits_in_one_group_so_the_language_score_decides_not_the_q
         (not_bg,) = [s for s in sd["specifications"] if s["implementation"] == "LanguageSpecification"]
         assert not_bg["negate"] and not_bg["required"]
         score = next(c["assign_scores_to"][0]["score"] for c in config[app]["main"]["custom_formats"] if c["trash_ids"] == [sd["trash_id"]])
-        assert score == aq["sdBlockScore"] < profile["min_format_score"] - bg["audioScore"] - bg["dualAudioScore"] - bg["dualTagScore"]
+        # SD is the LAST RESORT, not refused (old series have nothing else): allowed by the profile minimum, never ahead of any HD release
+        assert score == aq["sdScore"] >= profile["min_format_score"]
+        assert aq["sdScore"] < min(aq["resolutionScores"].values())
 
 
 def test_the_bootstrap_adopts_items_from_stock_profiles_into_the_configarr_profile() -> None:
@@ -951,3 +953,72 @@ def test_maintainerr_may_call_jellyfin_the_arrs_and_seerr_and_is_reached_through
     assert len(policy) == 2 and "namespaceSelector" in policy[0]["from"][0] and policy[1]["from"][0]["podSelector"]["matchExpressions"][0]["values"] == ["arr-bootstrap"]
     assert "maintainerr" in v["qbittorrent"]["allowFrom"], "it removes the torrent through qBittorrent's API (pod network, no password)"
     assert bootstrap_config()["maintainerr"]["downloadClient"]["url"] == f"http://qbittorrent:{v['qbittorrent']['port']}"
+
+
+SONARR_X265, RADARR_X265 = "47435ece6b99a0b477caf360e79ba0bb", "dc98083864ea246d05a42df0d05f81cc"  # TRaSH trash_ids of "x265 (HD)"
+
+
+def test_x265_hd_is_allowed_in_both_profiles_not_refused_at_minus_10000() -> None:
+    """TRaSH refuses 720p/1080p HEVC; old series (Boston Legal, Elementary) are then left with no acceptable release at all."""
+    config, _ = configarr()
+    x265 = values()["configarr"]["x265"]
+    assert x265["trashIds"] == {"sonarr": SONARR_X265, "radarr": RADARR_X265}
+    for app, trash_id in (("sonarr", SONARR_X265), ("radarr", RADARR_X265)):
+        (assigned,) = [c for c in config[app]["main"]["custom_formats"] if c["trash_ids"] == [trash_id]]
+        (target,) = assigned["assign_scores_to"]
+        assert target["name"] == values()["configarr"][app]["profile"]
+        assert target["score"] == x265["score"] >= config[app]["main"]["quality_profiles"][0]["min_format_score"]
+
+
+def test_the_size_floors_are_lowered_for_both_apps_and_only_for_qualities_in_the_profile() -> None:
+    """TRaSH's minimum MB/min assume x264; an x265 re-encode is half the size and was refused as "smaller than minimum allowed"."""
+    config, _ = configarr()
+    trash_min = {  # TRaSH sonarr/radarr quality-size json, MB per minute
+        "sonarr": {"HDTV-720p": 10, "WEBRip-720p": 10, "WEBDL-720p": 10, "Bluray-720p": 17.1, "HDTV-1080p": 15, "WEBRip-1080p": 15, "WEBDL-1080p": 15, "Bluray-1080p": 50.4},
+        "radarr": {"HDTV-720p": 17.1, "WEBRip-720p": 12.5, "WEBDL-720p": 12.5, "Bluray-720p": 25.7, "HDTV-1080p": 33.8, "WEBRip-1080p": 12.5, "WEBDL-1080p": 12.5, "Bluray-1080p": 50.8},
+    }
+    for app, kind in (("sonarr", "series"), ("radarr", "movie")):
+        qd = config[app]["main"]["quality_definition"]
+        assert qd["type"] == kind
+        allowed = set(config[app]["main"]["quality_profiles"][0]["qualities"][0]["qualities"])
+        sizes = {q["quality"]: q["min"] for q in qd["qualities"]}
+        assert set(sizes) == set(trash_min[app]) and set(sizes) <= allowed
+        assert all(0 < sizes[q] <= trash_min[app][q] * 0.5 for q in sizes), "at least halved: an x265 re-encode is about half the size"
+        assert all(set(q) == {"quality", "min"} for q in qd["qualities"]), "max/preferred stay TRaSH's"
+
+
+def test_a_multi_season_torrent_labelled_like_one_season_is_blocked_in_sonarr_only() -> None:
+    """Sonarr refuses titles it parses as several seasons, but "Boston Legal - S01 to 5 (Complete)" (126 GB) was the one release it accepted for S01."""
+    import re
+
+    config, _ = configarr()
+    ms = values()["configarr"]["multiSeason"]
+    (fmt,) = [d for d in config["customFormatDefinitions"] if d["trash_id"] == "homelab-multi-season-sonarr"]
+    assert not [d for d in config["customFormatDefinitions"] if d["trash_id"] == "homelab-multi-season-radarr"]
+    assert all(s["implementation"] == "ReleaseTitleSpecification" and not s["required"] for s in fmt["specifications"]), "ORed"
+    (assigned,) = [c for c in config["sonarr"]["main"]["custom_formats"] if c["trash_ids"] == ["homelab-multi-season-sonarr"]]
+    assert assigned["assign_scores_to"][0]["score"] == ms["blockScore"] < config["sonarr"]["main"]["quality_profiles"][0]["min_format_score"]
+    matcher = [re.compile(x) for x in ms["regexes"]]
+    blocked = lambda title: any(m.search(title) for m in matcher)  # noqa: E731
+    for title in (
+        "Boston Legal - S01 to 5 (Complete) - Mp4 x264 AC3 1080p",
+        "Boston Legal S1-S5 BG Audio s1e1 Bulgarian",
+        "Boston Legal S01 2 3 4 5 -threesixtyp",
+        "Boston Legal - Seasons 1-5 COMPLETE - HD - DAVENET (s01, s02, s03)",
+        "Elementary S01-4 S01-S04 1080p WEB-DL x264-MIXED",
+        "Show Season 1 - Season 3 1080p",
+        "Show.Complete.Series.1080p.WEB-DL",
+    ):
+        assert blocked(title), title
+    for title in (
+        "Boston.Legal.S02.1080p.WEBRip.x265-KONTRAST",
+        "Boston Legal (2004) S02 S02 (1080p AMZN WEB-DL x265 HEVC 10bit AAC 5 1 Vyndros)",
+        "Elementary.S03E03.HDTV.XviD-AFG",
+        "Show.S01E01-E05.720p.WEB-DL",
+        "Show.S01E01-S01E03.720p",
+        "Show.S03.-.1080p.WEB-DL.DD5.1",
+        "Show S01 COMPLETE German WS DVDRip XviD INSPiRED",
+        "Show.S02.2160p.WEB-DL.DDP5.1.Atmos.H.265",
+        "Show S04 720p x265-ZMNT",
+    ):
+        assert not blocked(title), title

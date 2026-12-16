@@ -4,6 +4,8 @@
 {{- $bg := $c.bulgarian }}
 {{- $aq := $c.anyQuality }}
 {{- $fa := $c.foreignAudio }}
+{{- $x265 := $c.x265 }}
+{{- $ms := $c.multiSeason }}
 {{- $ns := .Release.Namespace }}
 ---
 apiVersion: v1
@@ -42,7 +44,7 @@ data:
           - {name: "Dual Audio in the name", implementation: ReleaseTitleSpecification, negate: false, required: true, fields: {value: {{ $bg.dualTagRegex | toJson }}}}
       - trash_id: homelab-sd-only-bg-{{ $app }}
         trash_scores: {default: 0}
-        trash_description: "Standard definition (below 720p) WITHOUT Bulgarian audio: blocked, SD is only accepted for Bulgarian releases"
+        trash_description: "Standard definition (below 720p) WITHOUT Bulgarian audio: scored sdScore, the last resort behind every HD release"
         name: "SD without Bulgarian audio"
         includeCustomFormatWhenRenaming: false
         specifications:
@@ -61,6 +63,17 @@ data:
           {{- if $fa.allowOriginalLanguage }}
           - {name: "Not the original language", implementation: LanguageSpecification, negate: true, required: true, fields: {value: -2}}
           {{- end }}
+      {{- if eq $app "sonarr" }}
+      - trash_id: homelab-multi-season-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "Several seasons in one torrent, labelled like one season (Sonarr only supports single seasons): blocked"
+        name: "Multi-season pack"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          {{- range $i, $rx := $ms.regexes }}
+          - {name: "Multi-season {{ add $i 1 }}", implementation: ReleaseTitleSpecification, negate: false, required: false, fields: {value: {{ $rx | toJson }}}}
+          {{- end }}
+      {{- end }}
       {{- range $res, $score := $aq.resolutionScores }}
       - trash_id: homelab-res-{{ $res }}-{{ $app }}
         trash_scores: {default: 0}
@@ -89,9 +102,16 @@ data:
           - trash_ids: [homelab-dual-tag-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualTagScore }}}]
           - trash_ids: [homelab-sd-only-bg-{{ $app }}]
-            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $aq.sdBlockScore }}}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $aq.sdScore }}}]
           - trash_ids: [homelab-foreign-audio-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $fa.blockScore }}}]
+          # TRaSH's x265 (HD) -10000 re-scored for our profile (config-level custom_formats win over the template's)
+          - trash_ids: [{{ index $x265.trashIds $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $x265.score }}}]
+          {{- if eq $app "sonarr" }}
+          - trash_ids: [homelab-multi-season-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $ms.blockScore }}}]
+          {{- end }}
           {{- range $res, $score := $aq.resolutionScores }}
           - trash_ids: [homelab-res-{{ $res }}-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $score }}}]
@@ -109,6 +129,13 @@ data:
             qualities:
               - name: {{ $aq.group | toJson }}
                 qualities: {{ index $aq $app | toJson }}
+        # TRaSH's size definition (included above) with lower MINIMUMS for the qualities x265 re-encodes use; max/preferred stay TRaSH's
+        quality_definition:
+          type: {{ if eq $app "sonarr" }}series{{ else }}movie{{ end }}
+          qualities:
+            {{- range $q, $min := index $c.minSizes $app }}
+            - {quality: {{ $q | toJson }}, min: {{ $min }}}
+            {{- end }}
         media_naming: {{ $a.naming | toJson }}
     {{- end }}
 ---

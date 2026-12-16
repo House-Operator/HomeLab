@@ -156,6 +156,14 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   TRaSH's best English tier of ~2100 with bonuses), so the best Bulgarian/dual release wins over a better group's English-only one, but never over TRaSH's negative "unwanted" formats or below the
   profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`, "BG subs" does not count) —
   verified with release-push tests on the pinned images. A release whose name does not say it has Bulgarian audio cannot be detected.
+- **What gets downloaded automatically (profile rules, `values.yaml` -> `configarr`)**, the same for Sonarr and Radarr: any English or Bulgarian release is acceptable
+  unless TRaSH marks it unusable (LQ groups, BR-DISK, upscales, ...: -10000). Deliberately NOT refused any more, because old series were left with nothing
+  to download (Boston Legal: every 70-127-seed season pack is x265; Elementary: RARBG/ZMNT x265 packs): **x265 (HD)** scores 0 (was -10000, so x264 and
+  tiered groups still win on their own score), **SD without Bulgarian audio** scores 0 (a last resort behind every HD release, replaced by an upgrade as soon
+  as HD appears), and the **minimum size per minute** is lowered to ~40 % of TRaSH's (x265 is half the size; `minSizes`). A **Multi-season pack** format
+  (Sonarr only) blocks multi-season torrents that Sonarr misreads as one season (126 GB "S01 to 5 (Complete)"). Still outside what a profile can do: Sonarr
+  does not support multi-season packs, and it will not grab a season pack over episodes you already have with a higher score (a season that holds
+  Bulgarian-audio episodes keeps them: grab such a pack by hand in Interactive Search, Sonarr imports only what is missing).
 - Jellyfin (next PR) is set to prefer Bulgarian/English audio and subtitles per user.
 - Run Configarr once right after the first sync: `kubectl -n media-stack create job --from=cronjob/configarr configarr-now`. It creates the profiles
   `WEB-1080p` (Sonarr) and `HD Bluray + WEB` (Radarr); pick them for new series/movies (Seerr will default to them).
