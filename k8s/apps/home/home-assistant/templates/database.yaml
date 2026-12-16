@@ -16,6 +16,8 @@ spec:
     storageClass: {{ $db.storageClassName }}
   resources:
     {{- toYaml $db.resources | nindent 4 }}
+  affinity:
+    podAntiAffinityType: {{ $db.antiAffinity }}
   postgresql:
     parameters:
       {{- toYaml $db.parameters | nindent 6 }}
