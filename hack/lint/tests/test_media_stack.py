@@ -989,8 +989,6 @@ def test_the_size_floors_are_lowered_for_both_apps_and_only_for_qualities_in_the
 
 def test_a_multi_season_torrent_labelled_like_one_season_is_blocked_in_sonarr_only() -> None:
     """Sonarr refuses titles it parses as several seasons, but "Boston Legal - S01 to 5 (Complete)" (126 GB) was the one release it accepted for S01."""
-    import re
-
     config, _ = configarr()
     ms = values()["configarr"]["multiSeason"]
     (fmt,) = [d for d in config["customFormatDefinitions"] if d["trash_id"] == "homelab-multi-season-sonarr"]
