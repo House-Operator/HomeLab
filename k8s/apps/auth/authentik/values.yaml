@@ -47,15 +47,6 @@ global:
     fsGroup: 1000
     seccompProfile:
       type: RuntimeDefault
-  # Spread server and worker replicas over the workers (only two); a soft constraint so one worker down still schedules.
-  topologySpreadConstraints:
-    - maxSkew: 1
-      topologyKey: kubernetes.io/hostname
-      whenUnsatisfiable: ScheduleAnyway
-      labelSelector:
-        matchLabels:
-          app.kubernetes.io/name: authentik
-
 authentik:
   existingSecret:
     secretName: authentik-secrets
@@ -77,6 +68,20 @@ blueprints:
 
 server:
   replicas: 2
+  # One replica per worker. HARD (DoNotSchedule): the old soft rule + preferred anti-affinity lost against resource scoring on every rollout
+  # (both new pods landed on prod-work-00 while prod-work-01 was nearly empty). `matchLabelKeys: pod-template-hash` counts only pods of the
+  # NEW revision, so the still-running old pods do not distort the skew during a rolling update; `nodeTaintsPolicy: Honor` leaves the tainted
+  # control plane / GPU node and a cordoned or NotReady worker out of the domains, so with one worker down both replicas schedule on the other.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      nodeTaintsPolicy: Honor
+      matchLabelKeys: [pod-template-hash]
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: authentik
+          app.kubernetes.io/component: server
   pdb:
     enabled: true
     maxUnavailable: 1
@@ -99,6 +104,20 @@ server:
 
 worker:
   replicas: 2
+  # One replica per worker. HARD (DoNotSchedule): the old soft rule + preferred anti-affinity lost against resource scoring on every rollout
+  # (both new pods landed on prod-work-00 while prod-work-01 was nearly empty). `matchLabelKeys: pod-template-hash` counts only pods of the
+  # NEW revision, so the still-running old pods do not distort the skew during a rolling update; `nodeTaintsPolicy: Honor` leaves the tainted
+  # control plane / GPU node and a cordoned or NotReady worker out of the domains, so with one worker down both replicas schedule on the other.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      nodeTaintsPolicy: Honor
+      matchLabelKeys: [pod-template-hash]
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: authentik
+          app.kubernetes.io/component: worker
   pdb:
     enabled: true
     maxUnavailable: 1
