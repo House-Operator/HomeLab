@@ -194,11 +194,11 @@ qbittorrent:
 # "Series S01-S03" is never grabbed by itself. This CronJob (files/season_packs.py, tested) reads Sonarr's own release list for series with missing
 # episodes in 2+ seasons, takes the best multi-season pack (language tier, then seasons covered, then seeders; every other Sonarr rule still holds:
 # blocklist, seeders, foreign audio, negative scores) and grabs it through Sonarr for exactly the missing episodes; a finished pack that Sonarr leaves
-# unimported is imported file by file. Seasons the pack does not cover stay with Sonarr's own searches. `dryRun: true` only logs; set it to false
-# after the first logged pick looks right (docs: README, "Multi-season packs").
+# unimported is imported file by file. Seasons the pack does not cover stay with Sonarr's own searches. `dryRun: true` only logs (the first run after the
+# job was added was a dry run; it is off now). Set it back to true to look without grabbing (docs: README, "Multi-season packs").
 seasonPacks:
   schedule: "*/30 * * * *"
-  dryRun: true
+  dryRun: false          # the dry run picked 'Boston Legal S1-S5 BG Audio' (Bulgarian only, 23 GB, seasons 1-5, 100 episodes): switched on
   seriesPerRun: 2        # series examined per run; a different pair every run
   maxSeasonSearches: 3   # indexer searches per series (one per season, spread over the missing seasons; a pack shows up in any of them)
   rotationSeconds: 1800  # = the schedule: which series are next

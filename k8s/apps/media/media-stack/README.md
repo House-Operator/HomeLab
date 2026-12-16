@@ -169,8 +169,8 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   that would leave less than `minFreeGiB` free is skipped. It grabs through Sonarr (override grab, exactly the missing episodes), so the download is
   tracked, in the `tv` category and cleaned by Cleanuparr (a dead pack is removed and blocklisted, the next candidate follows on the next run); a
   finished pack Sonarr leaves unimported is imported file by file. Seasons a pack does not cover (a pack S01-S03 leaves S04-S07) stay with Sonarr's
-  own searches: single episodes, season packs, other multi-season packs. **It starts as a dry run** (`seasonPacks.dryRun: true`: the log says what it
-  would grab); set it to false after the first logged pick looks right. The mis-parsed bundles ("S01 to 5" read as season 1) are still blocked for Sonarr
+  own searches: single episodes, season packs, other multi-season packs. **It started as a dry run and is live now** (`seasonPacks.dryRun: false`; true = the log only says what it
+  would grab). The mis-parsed bundles ("S01 to 5" read as season 1) are still blocked for Sonarr
   by the `Multi-season pack` format; this job judges them itself and sees that they hold several seasons.
 - **What gets downloaded automatically (profile rules, `values.yaml` -> `configarr`)**, the same for Sonarr and Radarr: any English or Bulgarian release is acceptable
   unless TRaSH marks it unusable (LQ groups, BR-DISK, upscales, ...: -10000). Deliberately NOT refused any more, because old series were left with nothing
