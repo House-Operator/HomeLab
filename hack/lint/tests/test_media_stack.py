@@ -391,6 +391,11 @@ def test_configarr_language_order_dual_audio_then_bulgarian_only_then_english_on
     dual = bg["audioScore"] + bg["dualAudioScore"]  # a dual release has a Bulgarian track too: the formats stack
     assert english_only < bulgarian_only < dual, "dual audio > Bulgarian only > English only"
     assert bg["dualTagScore"] > 0
+    # a dual release beats the best ENGLISH release: TRaSH's top Bluray tier 1800 + ~100 group bonuses + 200 (1080p). A dual release is
+    # recognised by EITHER format (p2pbg titles say "DUALAUDiO ... Bulgarian": Bulgarian + the tag, English not parsed), so each alone must clear it.
+    best_english = 1800 + 100 + max(values()["configarr"]["anyQuality"]["resolutionScores"].values())
+    assert bg["audioScore"] + bg["dualTagScore"] > best_english, "BG + Dual Audio tag must outrank the best English release"
+    assert bg["audioScore"] + bg["dualAudioScore"] > best_english, "BG + EN+BG must outrank the best English release"
     # the language bonus may outrank release-group tiers (TRaSH: 1700-1800, wanted on purpose) but never TRaSH's "unwanted" formats (-10000)
     assert bg["audioScore"] + bg["dualAudioScore"] + bg["dualTagScore"] < 10000
     for app in ("sonarr", "radarr"):

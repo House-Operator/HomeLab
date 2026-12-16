@@ -152,8 +152,8 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   release name exactly. Raise it if wrong subtitles show up.
 - **Dual audio "when possible"**: nothing can be forced, a release either carries a Bulgarian track or it does not. Configarr adds our custom
   formats to the profiles (`values.yaml` -> `configarr.bulgarian`): **BG Audio** (+500, Sonarr/Radarr parsed Bulgarian from the release name),
-  **Dual Audio EN+BG** (+1500, English AND Bulgarian parsed), **Dual Audio tag + BG** (+1000, "Dual Audio" in the name). They stack (a dual release = 2000+), so
-  the best Bulgarian/dual release wins over a better group's English-only one, but never over TRaSH's negative "unwanted" formats or below the
+  **Dual Audio EN+BG** (+2000, English AND Bulgarian parsed), **Dual Audio tag + BG** (+2000, "Dual Audio" in the name). They stack (a dual release = 2500+, above
+  TRaSH's best English tier of ~2100 with bonuses), so the best Bulgarian/dual release wins over a better group's English-only one, but never over TRaSH's negative "unwanted" formats or below the
   profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`, "BG subs" does not count) —
   verified with release-push tests on the pinned images. A release whose name does not say it has Bulgarian audio cannot be detected.
 - Jellyfin (next PR) is set to prefer Bulgarian/English audio and subtitles per user.
