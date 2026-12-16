@@ -68,24 +68,34 @@ VMs reference `hostpci0: mapping=gpu-rtx4000`, usable by the `tofu@pve` token vi
 
 ## 5b. Proxmox USB resource mapping for the Google Coral
 The Coral USB Accelerator is `1a6e:089a` until its firmware is loaded, then re-enumerates as
-`18d1:9302`. A passthrough by vendor:product therefore breaks on first use, so the mapping pins the
-physical **port** (sysfs name `<bus>-<port>`, e.g. `2-1`). Leave the Coral in its port; if it
-moves (or another device takes its port) the mapping must be re-pointed, otherwise the VM fails to
-start with `USB Mapping invalid … 'id' does not match`.
+`18d1:9302` (Frigate loads it), and goes back to `1a6e:089a` whenever it is reset or replugged. A
+Proxmox mapping pins ONE id (and one entry per node is all it allows), so whatever id it holds is
+wrong half the time, and then the VM does not start:
+`USB Mapping invalid (hardware probably changed): 'id' does not match for 'coral-usb'`. This is
+what stopped `prod-work-gpu-00` (Frigate, Jellyfin, llama.cpp) during a cluster upgrade.
+
+So nothing pins it by hand: a udev rule + a oneshot service on the Proxmox host
+(`hack/host/coral-usb-mapping/`) re-point the mapping at the Coral **as it is now** (id and port) on
+every (re-)enumeration and at boot. The mapping therefore always matches the device when a VM
+starts. `homelab-bootstrap run` installs and verifies it (phase `proxmox`); by hand, as root on the
+host, from a checkout of this repo:
 ```sh
-# find the Coral's port: the line with 1a6e:089a (or 18d1:9302 once its firmware is loaded)
-for d in /sys/bus/usb/devices/[0-9]*-[0-9]*; do
-  printf '%s %s:%s\n' "${d##*/}" "$(cat $d/idVendor)" "$(cat $d/idProduct)"
-done
-pvesh create /cluster/mapping/usb --id coral-usb --map "node=hp,id=1a6e:089a,path=<port>"   # first time
-pvesh set    /cluster/mapping/usb/coral-usb --map "node=hp,id=1a6e:089a,path=<port>"        # it moved
+d=hack/host/coral-usb-mapping
+install -D -m 755 $d/coral-usb-mapping.sh        /usr/local/sbin/coral-usb-mapping
+install -D -m 644 $d/coral-usb-mapping.service   /etc/systemd/system/coral-usb-mapping.service
+install -D -m 644 $d/99-coral-usb-mapping.rules  /etc/udev/rules.d/99-coral-usb-mapping.rules
+udevadm control --reload && systemctl daemon-reload
+systemctl enable --now coral-usb-mapping.service   # also creates the mapping if it does not exist
+pvesh get /cluster/mapping/usb/coral-usb --output-format json   # id= must be what lsusb shows now
+journalctl -t coral-usb-mapping -n 5                              # every re-point is logged
 ```
 Referenced from `usb_mappings` in `tofu/clusters/prod/talos_nodes.auto.tfvars`; usable by the
 `tofu@pve` token via `Mapping.Use`. Create it **before** merging the PR that references it, or the
-apply fails. `homelab-bootstrap run` does both for you (input `proxmox.usb`): it detects the port
-from sysfs, creates the mapping, and on a later run re-points it when the Coral sits in another
-port. If the Coral is unplugged and another device holds the mapped port it only warns. If PVE
-re-matches by id after the firmware load, set the mapping to path only.
+apply fails (the service creates it, so installing the self-heal is enough). If the Coral is
+unplugged the mapping is left as it is, and the next event after it is plugged back fixes it.
+The port is read from sysfs (`<bus>-<port>`, e.g. `2-1`), so moving the stick to another port is
+also followed. The mapping check is a Proxmox-side VM start check: it is only ever correct *at the
+time of the start*, which is exactly when this keeps it right.
 
 ## 6. VLAN-4 addressing
 No DHCP changes needed: cluster node IPs (`.10–.22`) and LB VIPs (`.60–.90`) are below the

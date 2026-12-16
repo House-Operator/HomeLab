@@ -1,0 +1,14 @@
+[Unit]
+Description=Point the Proxmox USB mapping coral-usb at the Google Coral as it is now (its USB id changes with its firmware)
+Documentation=https://github.com/House-Operator/HomeLab/blob/main/docs/host-prep.md
+After=pve-cluster.service
+Wants=pve-cluster.service
+# udev starts this on every re-enumeration; a flapping device must not trip systemd's start limit
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/coral-usb-mapping coral-usb 1a6e:089a 18d1:9302
+
+[Install]
+WantedBy=multi-user.target
