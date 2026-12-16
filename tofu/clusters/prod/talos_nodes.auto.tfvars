@@ -39,7 +39,7 @@ talos_nodes = {
     vm_id        = 4120
     cpu          = 6
     ram          = 12288
-    ram_floating = 8192 # balloon floor: it uses ~6 GiB
+    ram_floating = 0 # NO ballooning: the scheduler counts pod REQUESTS (9.4 GiB here), not use (6 GiB). With a floor of 8 GiB the guest shrank to 7.4 GiB allocatable on a restart and pods stopped scheduling (2026-12-17)
     disk         = 100
   }
   "prod-work-01" = {
@@ -51,7 +51,7 @@ talos_nodes = {
     vm_id        = 4130
     cpu          = 6
     ram          = 12288
-    ram_floating = 6144 # balloon floor: it uses ~3 GiB, plus the apps moved off the GPU node
+    ram_floating = 0 # NO ballooning, see prod-work-00: a floor must stay above the pod requests + system (4.3 GiB now, more as pods move here)
     disk         = 100
   }
   "prod-work-gpu-00" = {

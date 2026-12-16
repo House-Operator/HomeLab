@@ -36,7 +36,8 @@ proven `vehagn/homelab` pattern. Consumed by `tofu/clusters/<name>/`.
 `ram_floating` (MiB, 0 = off) is the balloon minimum. With it set Proxmox adds a virtio-balloon device and `pvestatd` takes memory back from
 the guest down to that size once the host is over 80% used; the guest gives up its file cache first. Without it a VM drifts toward its whole
 `ram` as file cache and the host can never get it back. Not allowed on a `gpu` node (PCIe passthrough pins every page). Pick a floor above
-what the node's workloads really use (`talosctl memory`, "used"; the cache does not count).
+the **pod requests** the node must hold plus ~1.5 GiB (`kubectl describe node`, "Allocated resources"), not above what the processes use: the
+guest shrinks to the floor and Kubernetes schedules by requests, so a floor below them leaves pods Pending.
 
 The balloon device, a new `ram` and the `virtio_balloon` kernel module only take effect at the next full stop/start of the VM, so an apply
 **does not reboot anything**: the VM resource has `reboot_after_update = false` and the Talos config is applied with
