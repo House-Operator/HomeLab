@@ -53,6 +53,15 @@ def test_authentik_replicas_are_spread_hard_per_component(component: str) -> Non
     assert "topologySpreadConstraints" not in values.get("global", {})
 
 
+@pytest.mark.parametrize("path", [("controller",), ("webhook",)])
+def test_cert_manager_replicas_are_spread_hard(path: tuple[str, ...]) -> None:
+    values = yaml.safe_load((ROOT / "k8s/infra/controllers/cert-manager/values.yaml").read_text())
+    section = values["webhook"] if path == ("webhook",) else values
+    (rule,) = section["topologySpreadConstraints"]
+    assert_hard(rule, f"cert-manager {path[0]}")
+    assert rule["labelSelector"]["matchLabels"]["app.kubernetes.io/component"] == path[0]
+
+
 @pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
 def test_flaresolverr_still_spread() -> None:
     out = subprocess.run(["helm", "template", "x", str(ROOT / "k8s/apps/media/media-stack")], capture_output=True, text=True, check=True).stdout  # noqa: S603, S607

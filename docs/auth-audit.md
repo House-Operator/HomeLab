@@ -8,7 +8,7 @@ and the secrets and break-glass paths around them. Status legend: **Fixed** = ch
 ## What changed, in one picture
 
 ```
-GitHub org teams ──(OAuth source + team mapping)──► authentik  auth.ogizhelev.com  (2 server + 2 worker, CNPG 2 instances)
+GitHub org teams ──(OAuth source + team mapping)──► authentik  auth.ogizhelev.com  (2 server + 2 worker, CNPG 3 instances)
                                                       ├─ OIDC: kubernetes (public client, PKCE) · argocd · vault · grafana
                                                       └─ proxy outpost (embedded): code|esphome|mqtt.hass.lan ─► backends
 Sign-in: GitHub only (the login page redirects straight to GitHub; passkey login was dropped by decision)
@@ -31,7 +31,7 @@ configuration; what it cannot restore is users and sessions (see *Backups*).
 | F4 | High | Vault revoked nothing: removing a team from `access.yaml` left its `github-<team>` identity group (and policy attachment) in Vault forever. | The generated `configure-auth` block now deletes `github-*` identity groups that are no longer listed. |
 | F5 | Medium | kubelogin used a **confidential** Dex client: its secret sat in plaintext in every user's kubeconfig. | Public client with PKCE (`--oidc-pkce-method=S256`); `scripts/setup-oidc-kubeconfig.sh` no longer handles a secret. |
 | F6 | Medium | Client secrets were duplicated by hand (Dex blob + each consumer Secret): rotate one side and SSO breaks. | `scripts/authentik-secrets.py` generates and seals every value once into all places; a test checks the `!Env` keys, the script's keys and the consumers agree. |
-| F7 | Low | oauth2-proxy ran a single replica, so one pod gated all three tools (Dex already had 2 replicas, anti-affinity and a PDB). | authentik: 2 server + 2 worker, PDBs, soft topology spread, DB with 2 instances, ServiceMonitor for metrics; the proxy is part of the server pods. |
+| F7 | Low | oauth2-proxy ran a single replica, so one pod gated all three tools (Dex already had 2 replicas, anti-affinity and a PDB). | authentik: 2 server + 2 worker, PDBs, soft topology spread, DB with 3 instances, ServiceMonitor for metrics; the proxy is part of the server pods. |
 | F8 | Medium | oauth2-proxy front door served all tools from `hass.lan/<path>`; Home Assistant's service worker on that origin captured `/code` (the "/code opens Home Assistant" bug), and path-prefix proxying is fragile. | One host per tool (`code|esphome|mqtt.hass.lan`) — separate origins, the clash disappears. |
 | F9 | Medium | Tool NetworkPolicies trusted the oauth2-proxy namespace; any pod there could bypass the login. | They now admit only pods labelled `app.kubernetes.io/name=authentik` + `component=server` in namespace `authentik`. |
 | F10 | Low | Dead sealed secrets (`dex-client`, `oidc-dex`, `clients`, …) and docs that described Dex flows (`dex-config-edit.sh`) and said the repo was private. | Removed; docs rewritten (`access.md`, `architecture.md`, `ci.md`, `disaster-recovery.md`). |
@@ -56,7 +56,7 @@ configuration; what it cannot restore is users and sessions (see *Backups*).
 
 - authentik server ×2, worker ×2 (both keep running through one node loss, `maxUnavailable: 1` PDBs); sessions and
   outpost state are in PostgreSQL, so any server replica can serve any request. The embedded outpost runs in the server pods.
-- CNPG `authentik-db`: 2 instances, preferred anti-affinity, automatic failover (`authentik-db-rw`).
+- CNPG `authentik-db`: 3 instances, hard topology spread (2 + 1 over the two workers), automatic failover (`authentik-db-rw`).
 - `AUTHENTIK_BOOTSTRAP_*` is read only at the first start against an empty database; changing the Secret later changes nothing.
 - While authentik is down: **no new** SSO logins (Argo UI, Grafana, Vault OIDC, kubectl once the access token (1 h) expires,
   tools behind the proxy). Break-glass below keeps the cluster operable.
