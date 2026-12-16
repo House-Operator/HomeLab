@@ -652,14 +652,15 @@ configarr:
   # ONE quality group per profile ("Any quality"). Sonarr/Radarr rank a release by QUALITY first and by custom-format score only
   # after that, so with separate qualities an English WEB 1080p always beat a Bulgarian-audio HDTV/SDTV upload from p2pbg and the
   # language order above never got a say. Qualities in one group rank equal, so the score (language bonuses) decides; the small
-  # resolution scores below keep HD ahead of SD within the same language. Standard definition (below 720p) is only wanted when the
-  # release has Bulgarian audio (p2pbg is where dual-language releases come from; a profile cannot be tied to one indexer, the
-  # parsed language is the closest handle): the format "SD without Bulgarian audio" scores sdBlockScore, below the profile's
-  # minimum, so it is refused. Left out on purpose: unusable sources (CAM, TELESYNC, TELECINE, WORKPRINT, DVDSCR, REGIONAL, BR-DISK, Raw-HD, Unknown).
+  # resolution scores below keep HD ahead of SD within the same language. Standard definition (below 720p) used to be refused unless the
+  # release had Bulgarian audio; that left old series with no acceptable release at all (Boston Legal, Elementary), so SD is now the
+  # LAST RESORT: it scores sdScore (0) while HD gets the resolution bonuses, so any HD release wins and SD is only taken when nothing
+  # better exists (and Sonarr/Radarr upgrade it as soon as an HD release shows up, upgrades are on up to the score cap). Still refused:
+  # unusable sources (CAM, TELESYNC, TELECINE, WORKPRINT, DVDSCR, REGIONAL, BR-DISK, Raw-HD, Unknown) and TRaSH's -10000 formats (LQ groups, ...).
   anyQuality:
     group: Any quality
     sdResolutions: [360, 480, 540, 576]
-    sdBlockScore: -10000 # profile minFormatScore is 0, so this refuses the release
+    sdScore: 0 # >= the profile's minFormatScore (0): SD is allowed, just never ahead of HD (resolutionScores are positive)
     resolutionScores: {1080: 200, 720: 100} # must stay far below bulgarian.audioScore so a Bulgarian release outranks English HD
     # Series stop at 1080p WEB/Bluray as well (see radarr below): a 2160p or Remux season pack is 50-150 GB.
     sonarr: [SDTV, WEBRip-480p, WEBDL-480p, DVD, Bluray-480p, Bluray-576p, HDTV-720p, HDTV-1080p, WEBRip-720p, WEBDL-720p, Bluray-720p,
@@ -679,6 +680,28 @@ configarr:
   foreignAudio:
     blockScore: -10000 # the profile minFormatScore is 0
     allowOriginalLanguage: true
+  # TRaSH scores "x265 (HD)" -10000: HEVC re-encodes of 720p/1080p are refused. For old series that refuses nearly everything that is
+  # still seeded (Boston Legal: every season pack of 70-127 seeders is x265; Elementary: RARBG/ZMNT x265 packs), so it is allowed: score 0 =
+  # neither preferred nor penalised, x264/tiered groups still outrank it through their own scores. The ids are TRaSH's trash_ids.
+  x265:
+    score: 0 # must stay >= the profile's minFormatScore (0), otherwise x265 is refused again
+    trashIds: {sonarr: 47435ece6b99a0b477caf360e79ba0bb, radarr: dc98083864ea246d05a42df0d05f81cc}
+  # A multi-season torrent labelled like a single season is NOT caught by Sonarr ("Boston Legal - S01 to 5 (Complete) 1080p", 126 GB, was the
+  # only release Sonarr accepted for season 1 and a season search would have downloaded it). Sonarr itself refuses titles it parses as
+  # several seasons ("Multi-season releases are not supported"); this format covers the ones it misreads. Regexes are ORed (.NET syntax).
+  multiSeason:
+    blockScore: -10000 # below the profile minimum
+    regexes:
+      - '(?i)\bSeasons?[ ._]?\d{1,2}[ ._]?(?:-|–|to|&|\+|thru)[ ._]?(?:Seasons?[ ._]?)?\d{1,2}\b'
+      - '(?i)\bS\d{1,2}[ ._]?(?:-|–|to|&|\+|thru)[ ._]?S?\d{1,2}\b'
+      - '(?i)\bS\d{1,2}(?:[ ._]\d{1,2}\b){3,}'
+      - '(?i)\bcomplete[ ._-]?(?:series|collection|seasons|boxset)\b'
+  # Minimum size in MB per minute, per quality. TRaSH's floors (Sonarr 10-15 for 720p/1080p WEB/HDTV, 50.4 Bluray-1080p; Radarr 12.5-50.8)
+  # assume x264; an x265 re-encode is about half the size, so every x265 season pack was refused as "smaller than minimum allowed"
+  # (Elementary ZMNT 720p: 7.6 MB/min against 10). Roughly 40 % of TRaSH's value; maximum and preferred stay TRaSH's.
+  minSizes:
+    sonarr: {HDTV-720p: 4, WEBRip-720p: 4, WEBDL-720p: 4, Bluray-720p: 8, HDTV-1080p: 6, WEBRip-1080p: 6, WEBDL-1080p: 6, Bluray-1080p: 15}
+    radarr: {HDTV-720p: 7, WEBRip-720p: 5, WEBDL-720p: 5, Bluray-720p: 10, HDTV-1080p: 14, WEBRip-1080p: 5, WEBDL-1080p: 5, Bluray-1080p: 15}
   # Custom formats evaluate the parsed LANGUAGES of a release (Sonarr/Radarr read BG/Bulgarian/ENG from the name and skip "BG subs"),
   # not the raw name. NB: within one format, different specification types are ANDed, same type ORed - hence one format per idea.
   bulgarian:
