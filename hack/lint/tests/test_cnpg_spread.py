@@ -21,8 +21,11 @@ def helm(chart: Path, *args: str) -> str:
     return subprocess.run(["helm", "template", "x", str(chart), *args], capture_output=True, text=True, check=True).stdout  # noqa: S603, S607
 
 
+CNPG_API_VERSIONS = {"postgresql.cnpg.io/v1"}
+
+
 def clusters(text: str) -> list[dict]:
-    return [d for d in yaml.safe_load_all(text) if d and d.get("kind") == "Cluster" and str(d.get("apiVersion", "")).startswith("postgresql.cnpg.io")]
+    return [d for d in yaml.safe_load_all(text) if d and d.get("kind") == "Cluster" and d.get("apiVersion") in CNPG_API_VERSIONS]
 
 
 @pytest.mark.skipif(shutil.which("helm") is None, reason="helm is not installed")
@@ -36,10 +39,14 @@ def test_chart_clusters_use_required_anti_affinity() -> None:
 
 
 def test_plain_manifest_clusters_use_required_anti_affinity() -> None:
-    plain = [
-        f for f in (ROOT / "k8s").rglob("*.yaml") if "templates" not in f.parts and re.search(r"^kind: Cluster$", f.read_text(), re.M) and "postgresql.cnpg.io" in f.read_text()
-    ]
-    assert plain, "the authentik cluster manifest was not found"
-    for path in plain:
-        for cluster in clusters(path.read_text()):
+    found = []
+    for path in sorted((ROOT / "k8s").rglob("*.yaml")):
+        if "templates" in path.parts:
+            continue
+        text = path.read_text()
+        if not re.search(r"^kind: Cluster$", text, re.MULTILINE):
+            continue
+        for cluster in clusters(text):
+            found.append(path)
             assert cluster["spec"]["affinity"]["podAntiAffinityType"] == "required", f"{path}: {cluster['metadata']['name']}"
+    assert found, "the authentik cluster manifest was not found"
