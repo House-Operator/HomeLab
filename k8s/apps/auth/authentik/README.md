@@ -10,7 +10,7 @@ Access model and how to add teams/tools: [`docs/access.md`](../../../../docs/acc
 | Path | What |
 |---|---|
 | `application.yaml` | Argo CD Application: upstream chart `authentik` (wave 2) + this directory's `values.yaml` and `manifests/` |
-| `application-db.yaml`, `manifests-db/` | CloudNativePG cluster `authentik-db` (wave 1, 2 instances); the operator generates `authentik-db-app` (no password in Git) |
+| `application-db.yaml`, `manifests-db/` | CloudNativePG cluster `authentik-db` (wave 1, 3 instances: 2 + 1 over the two workers); the operator generates `authentik-db-app` (no password in Git) |
 | `values.yaml` | image (digest-pinned, Renovate), env, hardening, replicas/PDB/spread, blueprint mounts |
 | `manifests/httproute.yaml` | `auth.ogizhelev.com` → `authentik-server` on the shared Gateway |
 | `manifests/blueprint-github` | GitHub source, team→group mapping, org-membership policy (hand-written) |
