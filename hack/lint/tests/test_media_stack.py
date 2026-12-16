@@ -139,6 +139,21 @@ def test_every_pod_uses_one_identity_group_write_umask_and_the_media_node() -> N
     assert v["identity"]["umask"] == "002"  # group-writable files: fs.protected_hardlinks=1 needs write access across users
 
 
+def test_apps_that_never_see_the_files_run_on_the_workers_and_the_rest_stay_with_the_volume() -> None:
+    docs = render()
+    off = set(values()["placement"]["offGpu"])
+    mounting = {n.split("/")[1] for n, _, _ in media_pods(docs) if n.startswith("Deployment/")}
+    assert not off & mounting, f"{off & mounting}: mount the media volume, which lives on one node"
+    for name, spec in pod_specs(docs):
+        app = name.split("/")[1]
+        if name.startswith("Deployment/") and app in off:
+            assert "nodeSelector" not in spec and not any(t.get("key") == "nvidia.com/gpu.present" for t in spec.get("tolerations", [])), name
+        elif name.startswith("Deployment/") and app in mounting:
+            assert spec["nodeSelector"] == values()["placement"]["nodeSelector"], name
+    deployed = {n.split("/")[1] for n, _ in pod_specs(docs) if n.startswith("Deployment/")}
+    assert off <= deployed, f"{off - deployed}: not a deployment of this chart"
+
+
 def test_containers_are_hardened() -> None:
     for name, spec, _ in media_pods(render()):
         for container in spec["containers"]:

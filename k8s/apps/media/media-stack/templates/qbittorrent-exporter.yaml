@@ -40,7 +40,7 @@ spec:
         app: qbittorrent-exporter
         app.kubernetes.io/part-of: media-stack
     spec:
-      {{- include "media-stack.podSpec" . | nindent 6 }}
+      {{- include "media-stack.podSpec" (dict "ctx" . "app" "qbittorrent-exporter") | nindent 6 }}
       containers:
         - name: exporter
           image: {{ $e.image.repository }}:{{ $e.image.tag }}
