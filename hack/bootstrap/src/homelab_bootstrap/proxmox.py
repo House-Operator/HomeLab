@@ -268,6 +268,48 @@ def ensure_usb_mappings(ctx: Context) -> None:
         )  # fmt: skip
 
 
+# Host-side self-heal for the Coral's USB id (docs/host-prep.md 5b): (repo file, host path, mode).
+CORAL_SYNC_DIR = "hack/host/coral-usb-mapping"
+CORAL_SYNC_FILES = (
+    ("coral-usb-mapping.sh", "/usr/local/sbin/coral-usb-mapping", "755"),
+    ("coral-usb-mapping.service", "/etc/systemd/system/coral-usb-mapping.service", "644"),
+    ("99-coral-usb-mapping.rules", "/etc/udev/rules.d/99-coral-usb-mapping.rules", "644"),
+)
+CORAL_SYNC_UNIT = "coral-usb-mapping.service"
+
+
+def ensure_usb_mapping_sync(ctx: Context) -> None:
+    """Install the udev rule + service that keep the ``coral-usb`` mapping on the Coral's id.
+
+    The Coral is 1a6e:089a until its firmware loads and 18d1:9302 after (and back after a
+    reset), a mapping pins one id, and Proxmox refuses to start the VM on a mismatch. So the host
+    re-points the mapping on every (re-)enumeration of the device instead of an operator doing it
+    by hand. The files are compared with what is installed, so a second run changes nothing.
+    """
+    if not any(d.mapping_id == "coral-usb" for d in ctx.inputs.proxmox.usb):
+        log.info("skip: no coral-usb passthrough configured")
+        return
+    changed = False
+    for name, dest, mode in CORAL_SYNC_FILES:
+        wanted = (ctx.repo / CORAL_SYNC_DIR / name).read_text()
+        if ctx.shell.sh("cat", dest, check=False).stdout == wanted:
+            continue
+        ctx.shell.run(
+            f"install -D -m {mode} /dev/stdin {shlex.quote(dest)}", input_text=wanted, mutating=True
+        )
+        changed = True
+    enabled = ctx.shell.sh("systemctl", "is-enabled", CORAL_SYNC_UNIT, check=False).ok
+    if not changed and enabled:
+        log.info("ok: USB mapping self-heal (udev rule + %s)", CORAL_SYNC_UNIT)
+        return
+    log.info("USB mapping self-heal: installing the udev rule and enabling %s", CORAL_SYNC_UNIT)
+    ctx.shell.run(
+        "udevadm control --reload && systemctl daemon-reload "
+        f"&& systemctl enable {CORAL_SYNC_UNIT} && systemctl start {CORAL_SYNC_UNIT}",
+        mutating=True,
+    )
+
+
 def ensure_template(ctx: Context) -> None:
     storage, _, volume = ctx.inputs.runner.template.partition(":")
     name = volume.removeprefix("vztmpl/")

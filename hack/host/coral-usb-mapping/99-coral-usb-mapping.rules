@@ -1,0 +1,4 @@
+# Every time the Coral appears (boot, firmware load, reset, replug) under either of its two ids,
+# re-point the Proxmox USB mapping at it (coral-usb-mapping.service). See docs/host-prep.md.
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a6e", ATTR{idProduct}=="089a", TAG+="systemd", ENV{SYSTEMD_WANTS}+="coral-usb-mapping.service"
+ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="18d1", ATTR{idProduct}=="9302", TAG+="systemd", ENV{SYSTEMD_WANTS}+="coral-usb-mapping.service"

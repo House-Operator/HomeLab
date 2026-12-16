@@ -41,6 +41,7 @@ class Pipeline:
         proxmox.ensure_api_token(self.ctx)
         proxmox.ensure_gpu_mapping(self.ctx)
         proxmox.ensure_usb_mappings(self.ctx)
+        proxmox.ensure_usb_mapping_sync(self.ctx)
         proxmox.ensure_template(self.ctx)
 
     def runner(self) -> None:

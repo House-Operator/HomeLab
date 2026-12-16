@@ -41,6 +41,8 @@ class FakeProxmox:
             "2-3": "1a6e:089a",
         }
         self.templates: set[str] = set()
+        self.host_files: dict[str, str] = {}  # what `cat`/`install` see on the host
+        self.sync_enabled = False  # coral-usb-mapping.service
         self.container: dict[str, str] | None = None
         self.running = False
         self.done: set[str] = set()
@@ -103,6 +105,20 @@ class FakeProxmox:
                     f"/sys/bus/usb/devices/{port}/idProduct:{product}",
                 ]
             return Result(0, "\n".join(lines) + "\n", "")
+        if argv[0] == "cat":
+            if argv[1] in self.host_files:
+                return Result(0, self.host_files[argv[1]], "")
+            return Result(1, "", "No such file")
+        if argv[:2] == ["install", "-D"]:
+            self.host_files[argv[-1]] = stdin or ""
+            return OK
+        if (
+            argv[0] == "udevadm"
+        ):  # `udevadm control --reload && systemctl daemon-reload && ... enable`
+            self.sync_enabled = True
+            return OK
+        if argv[:2] == ["systemctl", "is-enabled"]:
+            return OK if self.sync_enabled else Result(1, "", "disabled")
         if argv[:2] == ["pveam", "list"]:
             return Result(0, "".join(f"{t}  300MB\n" for t in self.templates), "")
         if argv[:2] == ["pveam", "download"]:
@@ -294,6 +310,26 @@ def test_usb_mapping_warns_when_the_port_is_taken_and_the_device_is_gone(
         proxmox.ensure_usb_mappings(make_context(taken))
     assert taken.mutating() == []
     assert "1058:0820 at 2-3" in caplog.text
+
+
+def test_usb_mapping_self_heal_is_installed_once(make_context, pve: FakeProxmox) -> None:
+    first = FakeShell(pve)
+    proxmox.ensure_usb_mapping_sync(make_context(first))
+    assert set(pve.host_files) == {dest for _, dest, _ in proxmox.CORAL_SYNC_FILES}
+    assert pve.sync_enabled
+    second = FakeShell(pve)
+    proxmox.ensure_usb_mapping_sync(make_context(second))
+    assert second.mutating() == []
+
+
+def test_usb_mapping_self_heal_reinstalls_a_changed_file(make_context, pve: FakeProxmox) -> None:
+    proxmox.ensure_usb_mapping_sync(make_context(FakeShell(pve)))
+    rule = "/etc/udev/rules.d/99-coral-usb-mapping.rules"
+    pve.host_files[rule] = "# edited by hand\n"
+    drifted = FakeShell(pve)
+    proxmox.ensure_usb_mapping_sync(make_context(drifted))
+    assert pve.host_files[rule] != "# edited by hand\n"
+    assert len(drifted.mutating()) == 2  # the file, then reload + enable
 
 
 @pytest.mark.parametrize("attached", [[], ["2-3", "2-4"]], ids=["absent", "ambiguous"])
