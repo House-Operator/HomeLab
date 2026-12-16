@@ -106,12 +106,12 @@ def judge(release: dict[str, Any], series: dict[str, Any], missing: dict[int, li
     return (tier, len(wanted), release.get("seeders", 0)), wanted
 
 
-def missing_episodes(sonarr: Sonarr, series_id: int) -> dict[int, list[int]]:
-    """season -> ids of the monitored, aired episodes that have no file."""
+def missing_episodes(sonarr: Sonarr, series_id: int, queued: frozenset[int] | set[int] = frozenset()) -> dict[int, list[int]]:
+    """season -> ids of the monitored, aired episodes that have no file and are not in Sonarr's download queue already."""
     now = datetime.now(UTC).isoformat()
     out: dict[int, list[int]] = {}
     for e in sonarr.get(f"/episode?seriesId={series_id}"):
-        if e["seasonNumber"] > 0 and e.get("monitored") and not e.get("hasFile") and e.get("airDateUtc") and e["airDateUtc"] <= now:
+        if e["seasonNumber"] > 0 and e.get("monitored") and not e.get("hasFile") and e["id"] not in queued and e.get("airDateUtc") and e["airDateUtc"] <= now:
             out.setdefault(e["seasonNumber"], []).append(e["id"])
     return out
 
@@ -131,10 +131,15 @@ def grab(sonarr: Sonarr, series: dict[str, Any], release: dict[str, Any], season
 
 def import_downloaded(sonarr: Sonarr, cfg: dict[str, Any]) -> None:
     """A pack that finished but sits unimported in the queue: import every file by its own episode number."""
-    queue = sonarr.get("/queue?pageSize=1000&includeSeries=true")["records"]
-    for item in queue:
-        if item.get("status") != "completed" or item.get("trackedDownloadState") not in ("importBlocked", "importPending", "importFailed") or len(season_range(item["title"])) < 2:
+    # the queue title is the torrent's own name ("Boston Legal"), not the release title: a pack is a download whose queue records span 2+ seasons
+    downloads: dict[str, list[dict[str, Any]]] = {}
+    for record in sonarr.get("/queue?pageSize=1000&includeEpisode=true")["records"]:
+        if record.get("status") == "completed" and record.get("trackedDownloadState") in ("importBlocked", "importPending", "importFailed"):
+            downloads.setdefault(record["downloadId"], []).append(record)
+    for records in downloads.values():
+        if len({r["episode"]["seasonNumber"] for r in records if r.get("episode")}) < 2:
             continue
+        item = records[0]
         files = []
         for f in sonarr.get(f"/manualimport?downloadId={item['downloadId']}&seriesId={item['seriesId']}&filterExistingFiles=true"):
             episodes = [e["id"] for e in f.get("episodes", [])]
@@ -163,11 +168,11 @@ def spread(seasons: list[int], limit: int) -> list[int]:
 def run(sonarr: Sonarr, cfg: dict[str, Any], now: float | None = None) -> int:
     import_downloaded(sonarr, cfg)
     free = min(r["freeSpace"] for r in sonarr.get("/rootfolder"))
-    queued = {i["seriesId"] for i in sonarr.get("/queue?pageSize=1000")["records"] if len(season_range(i["title"])) >= 2}
+    queued = {r["episodeId"] for r in sonarr.get("/queue?pageSize=1000")["records"] if r.get("episodeId")}  # whatever is downloading: a pack, an episode
     todo = []
     for series in sonarr.get("/series"):
-        if series.get("monitored") and series["id"] not in queued:
-            missing = missing_episodes(sonarr, series["id"])
+        if series.get("monitored"):
+            missing = missing_episodes(sonarr, series["id"], queued)
             if len(missing) >= 2:
                 todo.append((series, missing))
     if not todo:
