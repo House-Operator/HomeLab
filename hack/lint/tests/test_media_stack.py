@@ -154,6 +154,14 @@ def test_apps_that_never_see_the_files_run_on_the_workers_and_the_rest_stay_with
     assert off <= deployed, f"{off - deployed}: not a deployment of this chart"
 
 
+def test_flaresolverr_replicas_are_spread_over_the_workers() -> None:
+    spec = deployments(render())["flaresolverr"]["spec"]["template"]["spec"]
+    (rule,) = spec["topologySpreadConstraints"]
+    assert (rule["topologyKey"], rule["whenUnsatisfiable"], rule["maxSkew"]) == ("kubernetes.io/hostname", "DoNotSchedule", 1)
+    assert rule["nodeTaintsPolicy"] == "Honor"  # else the tainted control plane / GPU node (0 pods) make any second pod on a worker a skew violation
+    assert rule["labelSelector"]["matchLabels"] == {"app": "flaresolverr"}
+
+
 def test_containers_are_hardened() -> None:
     for name, spec, _ in media_pods(render()):
         for container in spec["containers"]:
