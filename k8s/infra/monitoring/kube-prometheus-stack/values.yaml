@@ -171,6 +171,15 @@ kube-state-metrics:
 nodeExporter:
   enabled: true
 prometheus-node-exporter:
+  # The GPU node carries nvidia.com/gpu.present:NoExecute (Talos KubeNodeConfig): without this toleration no node-exporter runs there and the
+  # node's CPU/memory/disk are not scraped (exactly the node that ran out of memory). Setting `tolerations` replaces the chart default
+  # (NoSchedule/Exists), so that one is repeated.
+  tolerations:
+    - effect: NoSchedule
+      operator: Exists
+    - key: nvidia.com/gpu.present
+      operator: Exists
+      effect: NoExecute
   image:
     # renovate: depName=quay.io/prometheus/node-exporter tag=v1.13.1
     digest: "sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7"
