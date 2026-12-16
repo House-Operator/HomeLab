@@ -42,6 +42,17 @@ spec:
         app.kubernetes.io/part-of: media-stack
     spec:
       {{- include "media-stack.podSpec" (dict "ctx" . "app" "flaresolverr") | nindent 6 }}
+      # One replica per worker (both used to land on the same one and held 1.5 GiB of its requests). Hard: FlareSolverr is not critical, so with a
+      # worker down the second replica waits instead of doubling up. `nodeTaintsPolicy: Honor` keeps the tainted control plane and GPU node out
+      # of the skew count (otherwise their empty "domains" would forbid a second pod on any worker).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              app: flaresolverr
       initContainers:
         - name: copy-app
           image: {{ .Values.flaresolverr.image.repository }}:{{ .Values.flaresolverr.image.tag }}

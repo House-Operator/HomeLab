@@ -12,12 +12,31 @@ config:
   enableGatewayAPI: true
 
 replicaCount: 2
+# Controller and webhook replicas on different workers (both ran on one). Soft: with a worker down they must still schedule.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    nodeTaintsPolicy: Honor
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/instance: cert-manager
+        app.kubernetes.io/component: controller
 image:
   # renovate: depName=quay.io/jetstack/cert-manager-controller tag=v1.21.3
   digest: "sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc"
 
 webhook:
   replicaCount: 2
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      nodeTaintsPolicy: Honor
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/instance: cert-manager
+          app.kubernetes.io/component: webhook
   image:
     # renovate: depName=quay.io/jetstack/cert-manager-webhook tag=v1.21.3
     digest: "sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458"
