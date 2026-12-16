@@ -9,6 +9,10 @@ placement:
     - key: nvidia.com/gpu.present
       operator: Exists
       effect: NoExecute
+  # Apps that never mount the media volume run on the workers instead (no selector, no GPU toleration): the GPU node is the only one that
+  # can hold the volume, and it also runs Frigate and llama.cpp. A test fails if one of these mounts it. (Apps that DO mount it: sonarr,
+  # radarr, qbittorrent, bazarr, jellyfin; moving them needs a shared filesystem, not this list.)
+  offGpu: [seerr, maintainerr, cleanuparr, flaresolverr, qbittorrent-exporter, prowlarr]
 
 # One identity for every container that touches /data. fs.protected_hardlinks=1 on the nodes: a hardlink needs the file to
 # be OWNED by the caller or readable AND writable by it, so qBittorrent and Sonarr/Radarr must share uid/gid and the

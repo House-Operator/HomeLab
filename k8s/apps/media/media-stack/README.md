@@ -114,7 +114,9 @@ A new component with metrics: expose a `metrics` port, add it to the `media-stac
   separate mounts make `link(2)` fail with `EXDEV` and Sonarr/Radarr silently copy.
 - Use the helpers in `templates/_helpers.tpl` (`media-stack.podSpec`, `containerSecurity`, `volume`, `volumeMount`): same
   uid/gid/umask (`identity` in values; `fs.protected_hardlinks=1` on the nodes), `fsGroupChangePolicy: OnRootMismatch`, pinned to the
-  node that holds the volume (the GPU node), hardened containers.
+  node that holds the volume (the GPU node), hardened containers. Apps that never mount the volume (Seerr, Prowlarr, Maintainerr, Cleanuparr,
+  FlareSolverr, the qBittorrent exporter) are listed in `placement.offGpu` and run on the workers, which keeps the GPU node's RAM for Jellyfin,
+  Frigate and the five apps that need the volume.
 - Sonarr/Radarr paths must equal qBittorrent's (`/data/torrents/<category>`): no Remote Path Mapping.
 
 ## Owner one-offs

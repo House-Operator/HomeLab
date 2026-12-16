@@ -1,16 +1,23 @@
-{{/* Pod-level settings shared by every pod that mounts the media volume. */}}
+{{/* Pod-level settings shared by every pod. Called with the root context (pinned to the node that holds the media volume) or with
+     (dict "ctx" . "app" "seerr"): an app listed in `placement.offGpu` has no node selector and no GPU toleration, so it runs on a worker
+     (the control plane and the GPU node are tainted). A test pins that no pod in that list mounts the media volume. */}}
 {{- define "media-stack.podSpec" -}}
+{{- $root := . }}
+{{- $free := false }}
+{{- if hasKey . "ctx" }}{{ $root = .ctx }}{{ $free = has .app $root.Values.placement.offGpu }}{{ end }}
+{{- if not $free }}
 nodeSelector:
-  {{- toYaml .Values.placement.nodeSelector | nindent 2 }}
+  {{- toYaml $root.Values.placement.nodeSelector | nindent 2 }}
 tolerations:
-  {{- toYaml .Values.placement.tolerations | nindent 2 }}
+  {{- toYaml $root.Values.placement.tolerations | nindent 2 }}
+{{- end }}
 automountServiceAccountToken: false
 enableServiceLinks: false
 securityContext:
   runAsNonRoot: true
-  runAsUser: {{ .Values.identity.uid }}
-  runAsGroup: {{ .Values.identity.gid }}
-  fsGroup: {{ .Values.identity.gid }}
+  runAsUser: {{ $root.Values.identity.uid }}
+  runAsGroup: {{ $root.Values.identity.gid }}
+  fsGroup: {{ $root.Values.identity.gid }}
   # Never chown the whole multi-TB volume at every mount.
   fsGroupChangePolicy: OnRootMismatch
   seccompProfile:
