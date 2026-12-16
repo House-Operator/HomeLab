@@ -17,15 +17,19 @@ replicas: 2
 podDisruptionBudget:
   enabled: true
   minAvailable: 1
-affinity:
-  podAntiAffinity:
-    preferredDuringSchedulingIgnoredDuringExecution:
-      - weight: 100
-        podAffinityTerm:
-          topologyKey: kubernetes.io/hostname
-          labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: metrics-server
+# One replica per worker, HARD. The soft anti-affinity this replaces lost against resource scoring on every rollout and both replicas
+# ended up on one node (2026-12-16). `matchLabelKeys: pod-template-hash` counts only pods of the NEW revision, so the old pods that are
+# still running during a rolling update do not distort the skew; `nodeTaintsPolicy: Honor` leaves the tainted control plane / GPU node and
+# a cordoned or NotReady worker out of the domains, so with one worker down both replicas schedule on the other.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+    nodeTaintsPolicy: Honor
+    matchLabelKeys: [pod-template-hash]
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: metrics-server
 
 # Default args of the chart (resolution 15s, kubelet read-only data port off) - listed so a chart bump cannot silently change them.
 defaultArgs:
