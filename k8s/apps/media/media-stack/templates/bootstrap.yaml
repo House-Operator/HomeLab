@@ -59,7 +59,7 @@
 {{- /* Seerr talks to Jellyfin (libraries come from `bootstrap.jellyfin`) and to Sonarr/Radarr with the Configarr profiles */ -}}
 {{- $_ := set $cfg "seerr" (dict
       "url" (printf "http://seerr:%v" .Values.seerr.port)
-      "jellyfin" (dict "host" "jellyfin" "port" .Values.jellyfin.port "libraries" $b.jellyfin.libraries)
+      "jellyfin" (dict "host" "jellyfin" "port" .Values.jellyfin.port "libraries" $b.jellyfin.libraries "externalUrl" ($b.seerr.jellyfinExternalUrl | default ""))
       "radarr" (dict "host" "radarr" "port" .Values.arr.radarr.port "profile" .Values.configarr.radarr.profile "rootFolder" (printf "%s/media/movies" .Values.media.mountPath) "extra" (dict "minimumAvailability" "released"))
       "sonarr" (dict "host" "sonarr" "port" .Values.arr.sonarr.port "profile" .Values.configarr.sonarr.profile "rootFolder" (printf "%s/media/tv" .Values.media.mountPath) "extra" (dict "seriesType" "standard" "animeSeriesType" "anime" "enableSeasonFolders" true))) }}
 ---

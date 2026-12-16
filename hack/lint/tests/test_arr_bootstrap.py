@@ -907,6 +907,7 @@ class SeerrFake:
         self.profiles = profiles  # app -> quality profile names that exist in Sonarr/Radarr
         self.server_type = 4  # NOT_CONFIGURED
         self.initialized = False
+        self.jellyfin_settings: dict[str, Any] = {"ip": "jellyfin", "port": 8096, "useSsl": False, "externalHostname": "", "jellyfinForgotPasswordUrl": ""}
         self.libraries: list[dict[str, Any]] = []
         self.arr: dict[str, list[dict[str, Any]]] = {"radarr": [], "sonarr": []}
         self.logins: list[dict[str, Any]] = []
@@ -929,6 +930,10 @@ class SeerrFake:
             return 200, {"id": 1}, {"Set-Cookie": "connect.sid=s%3Aabc; Path=/; HttpOnly"}
         if "connect.sid=s%3Aabc" not in (headers.get("Cookie") or ""):
             return 403, {"message": "cookie 'connect.sid' required"}, {}
+        if path == "/settings/jellyfin":  # POST merges the body into the saved settings (it only tests the server); GET returns them
+            if method == "POST":
+                self.jellyfin_settings.update(body)
+            return 200, self.jellyfin_settings, {}
         if path == "/settings/jellyfin/library" and method == "GET":
             return 200, self.libraries, {}
         if path == "/settings/jellyfin/library/sync":
@@ -986,7 +991,7 @@ def jellyfin_cfg(url: str) -> dict[str, Any]:
 
 def seerr_cfg(url: str) -> dict[str, Any]:
     return {
-        "url": url, "jellyfin": {"host": "jellyfin", "port": 8096, "libraries": LIBRARIES},
+        "url": url, "jellyfin": {"host": "jellyfin", "port": 8096, "libraries": LIBRARIES, "externalUrl": "https://jellyfin.lan"},
         "radarr": {"host": "radarr", "port": 7878, "profile": "HD Bluray + WEB", "rootFolder": "/data/media/movies", "extra": {"minimumAvailability": "released"}},
         "sonarr": {"host": "sonarr", "port": 8989, "profile": "WEB-1080p", "rootFolder": "/data/media/tv", "extra": {"seriesType": "standard"}},
     }  # fmt: skip
@@ -1185,6 +1190,18 @@ def test_seerr_later_runs_sign_in_without_naming_the_server_and_write_nothing(me
     assert client.writes == 0
     assert "hostname" not in seerr.logins[-1]  # Seerr answers 500 "already configured" when it is sent again
     assert [c for c in seerr.calls if c[0] in {"PUT", "POST"} and c[1] != "/api/v1/auth/jellyfin" and not c[1].endswith("/test")] == []
+
+
+def test_seerr_play_link_points_at_the_address_the_browser_uses_not_the_in_cluster_one(media_servers) -> None:  # noqa: ANN001
+    _, seerr, _, cfg = media_servers
+    arr.seerr(cfg, ADMIN, KEYS)
+    assert seerr.jellyfin_settings["externalHostname"] == "https://jellyfin.lan"  # Seerr builds "Play on Jellyfin" from it; empty = http://jellyfin:8096
+    seerr.calls.clear()
+    arr.seerr(cfg, ADMIN, KEYS)
+    assert [c for c in seerr.calls if c == ("POST", "/api/v1/settings/jellyfin")] == []  # already right: nothing written
+    seerr.jellyfin_settings["externalHostname"] = ""
+    arr.seerr(cfg, ADMIN, KEYS)
+    assert seerr.jellyfin_settings["externalHostname"] == "https://jellyfin.lan"
 
 
 def test_seerr_repairs_drift_and_waits_for_a_profile_that_configarr_has_not_created_yet(media_servers, capsys) -> None:  # noqa: ANN001

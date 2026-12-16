@@ -652,6 +652,12 @@ def seerr(cfg: dict[str, Any], creds: tuple[str, str], arr_keys: dict[str, str])
         if lib["name"] in wanted and not lib["enabled"]:
             client.call("PUT", f"/settings/jellyfin/library/{lib['id']}", {"enabled": True})
             log(f"seerr: library {lib['name']} enabled")
+    external = jf.get("externalUrl", "")
+    if external and client.get("/settings/jellyfin").get("externalHostname") != external:
+        # "Play on Jellyfin" links to this address (empty: the in-cluster http://jellyfin:8096, which no browser can open). The POST tests the
+        # server and merges the body into the saved settings, so only this field is sent.
+        client.call("POST", "/settings/jellyfin", {"externalHostname": external})
+        log(f"seerr: the Jellyfin play link now points at {external}")
     for app in ("radarr", "sonarr"):
         conn = {"hostname": cfg[app]["host"], "port": cfg[app]["port"], "apiKey": arr_keys[app], "useSsl": False, "baseUrl": ""}
         probe = client.call("POST", f"/settings/{app}/test", conn)  # a read: lists profiles and root folders
