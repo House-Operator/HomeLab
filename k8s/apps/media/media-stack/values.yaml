@@ -683,8 +683,12 @@ configarr:
   # not the raw name. NB: within one format, different specification types are ANDed, same type ORed - hence one format per idea.
   bulgarian:
     audioScore: 500 # a Bulgarian audio track at all (English only = 0, so Bulgarian-only ranks above English-only)
-    dualAudioScore: 1500 # English AND Bulgarian parsed from the name (stacks with audioScore => 2000)
-    dualTagScore: 1000 # "Dual Audio" written in the name + Bulgarian parsed (stacks with audioScore)
+    # A dual release must outrank the best ENGLISH one: TRaSH's top Bluray tier is 1800 (+ up to ~100 for group bonuses, + 200 for 1080p), so
+    # audioScore + dualAudioScore and audioScore + dualTagScore have to stay above ~2100 (a test pins it). With 1500/1000 the p2pbg release
+    # The.Super.Mario.Bros.Movie.2023.SKYSHO.WEB-DL.1080p.x264.AAC.DUALAUDiO-4PLAY (Bulgarian parsed + the tag, English NOT parsed) scored
+    # 1700 and lost to an English 1080p BluRay (HiDt, 1950).
+    dualAudioScore: 2000 # English AND Bulgarian parsed from the name (stacks with audioScore => 2500)
+    dualTagScore: 2000 # "Dual Audio" written in the name + Bulgarian parsed (stacks with audioScore => 2500)
     dualTagRegex: '(?i)\bDual[ ._-]?Audio\b'
 
 # Maintainerr: rules decide which media nobody watches or requested any more (via Jellyfin, Radarr/Sonarr, Seerr); matches are collected,
