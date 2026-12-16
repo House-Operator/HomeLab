@@ -12,12 +12,15 @@ config:
   enableGatewayAPI: true
 
 replicaCount: 2
-# Controller and webhook replicas on different workers (both ran on one). Soft: with a worker down they must still schedule.
+# Controller and webhook replicas on different workers (both ran on one). HARD: a soft rule loses against resource scoring on every rollout
+# (seen with authentik, metrics-server, and here: both new pods landed on one worker). matchLabelKeys counts only the new revision during a
+# rolling update; nodeTaintsPolicy Honor leaves tainted, cordoned and NotReady nodes out, so with one worker down both replicas still schedule.
 topologySpreadConstraints:
   - maxSkew: 1
     topologyKey: kubernetes.io/hostname
-    whenUnsatisfiable: ScheduleAnyway
+    whenUnsatisfiable: DoNotSchedule
     nodeTaintsPolicy: Honor
+    matchLabelKeys: [pod-template-hash]
     labelSelector:
       matchLabels:
         app.kubernetes.io/instance: cert-manager
@@ -31,8 +34,9 @@ webhook:
   topologySpreadConstraints:
     - maxSkew: 1
       topologyKey: kubernetes.io/hostname
-      whenUnsatisfiable: ScheduleAnyway
+      whenUnsatisfiable: DoNotSchedule
       nodeTaintsPolicy: Honor
+      matchLabelKeys: [pod-template-hash]
       labelSelector:
         matchLabels:
           app.kubernetes.io/instance: cert-manager
