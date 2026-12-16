@@ -199,7 +199,8 @@ qbittorrent:
 seasonPacks:
   schedule: "*/30 * * * *"
   dryRun: true
-  seriesPerRun: 2        # series examined per run (each one is a full indexer search); a different pair every run
+  seriesPerRun: 2        # series examined per run; a different pair every run
+  maxSeasonSearches: 3   # indexer searches per series (one per season, spread over the missing seasons; a pack shows up in any of them)
   rotationSeconds: 1800  # = the schedule: which series are next
   maxPackGiB: 100        # a pack bigger than this is never taken
   minFreeGiB: 50         # the media volume keeps at least this much free after the pack

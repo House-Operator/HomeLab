@@ -2,7 +2,7 @@
 {{- $s := .Values.seasonPacks }}
 {{- $b := .Values.bootstrap }}
 {{- $ns := .Release.Namespace }}
-{{- $cfg := dict "url" (printf "http://sonarr:%v" .Values.arr.sonarr.port) "dryRun" $s.dryRun "seriesPerRun" $s.seriesPerRun "rotationSeconds" $s.rotationSeconds "maxPackGiB" $s.maxPackGiB "minFreeGiB" $s.minFreeGiB "minSeeders" $s.minSeeders "minFormatScore" $s.minFormatScore "multiSeasonFormat" $s.multiSeasonFormat "multiSeasonScore" .Values.configarr.multiSeason.blockScore }}
+{{- $cfg := dict "url" (printf "http://sonarr:%v" .Values.arr.sonarr.port) "dryRun" $s.dryRun "seriesPerRun" $s.seriesPerRun "maxSeasonSearches" $s.maxSeasonSearches "rotationSeconds" $s.rotationSeconds "maxPackGiB" $s.maxPackGiB "minFreeGiB" $s.minFreeGiB "minSeeders" $s.minSeeders "minFormatScore" $s.minFormatScore "multiSeasonFormat" $s.multiSeasonFormat "multiSeasonScore" .Values.configarr.multiSeason.blockScore }}
 ---
 apiVersion: v1
 kind: ConfigMap
