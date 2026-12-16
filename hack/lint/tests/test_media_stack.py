@@ -1020,3 +1020,16 @@ def test_a_multi_season_torrent_labelled_like_one_season_is_blocked_in_sonarr_on
         "Show S04 720p x265-ZMNT",
     ):
         assert not blocked(title), title
+
+
+def test_season_packs_job_is_wired_to_sonarr_only_and_starts_as_a_dry_run() -> None:
+    docs = render()
+    job = next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"] == "season-packs")
+    spec = job["spec"]["jobTemplate"]["spec"]["template"]
+    assert spec["metadata"]["labels"]["app"] == "season-packs" and "season-packs" in values()["arr"]["sonarr"]["allowFrom"]
+    assert "season-packs" not in values()["arr"]["radarr"]["allowFrom"] and "season-packs" not in values()["arr"]["prowlarr"]["allowFrom"]
+    cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "season-packs")
+    cfg = json.loads(cm["data"]["season-packs.json"])
+    assert cfg["dryRun"] is True, "the first real grab is switched on by the owner after reading the logged pick"
+    assert cfg["multiSeasonScore"] == values()["configarr"]["multiSeason"]["blockScore"] and cfg["url"] == "http://sonarr:8989"
+    assert "def run(" in cm["data"]["season_packs.py"]

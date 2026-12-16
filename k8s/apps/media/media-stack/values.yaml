@@ -128,7 +128,7 @@ arr:
     db: sonarr
     media: true
     configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr]
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr, season-packs]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -189,6 +189,23 @@ qbittorrent:
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 3Gi}
+
+# season-packs: Sonarr refuses a release that holds several seasons ("Multi-season releases are not supported"), so a series whose best source is
+# "Series S01-S03" is never grabbed by itself. This CronJob (files/season_packs.py, tested) reads Sonarr's own release list for series with missing
+# episodes in 2+ seasons, takes the best multi-season pack (language tier, then seasons covered, then seeders; every other Sonarr rule still holds:
+# blocklist, seeders, foreign audio, negative scores) and grabs it through Sonarr for exactly the missing episodes; a finished pack that Sonarr leaves
+# unimported is imported file by file. Seasons the pack does not cover stay with Sonarr's own searches. `dryRun: true` only logs; set it to false
+# after the first logged pick looks right (docs: README, "Multi-season packs").
+seasonPacks:
+  schedule: "*/30 * * * *"
+  dryRun: true
+  seriesPerRun: 2        # series examined per run (each one is a full indexer search); a different pair every run
+  rotationSeconds: 1800  # = the schedule: which series are next
+  maxPackGiB: 100        # a pack bigger than this is never taken
+  minFreeGiB: 50         # the media volume keeps at least this much free after the pack
+  minSeeders: 3
+  minFormatScore: 0      # the profile minimum (configarr.*): the pack's score without the "Multi-season pack" format must reach it
+  multiSeasonFormat: Multi-season pack  # configarr.multiSeason: Sonarr's own search must not grab mis-parsed bundles, this job judges them itself
 
 # arr-bootstrap: idempotent CronJob (files/arr_bootstrap.py, tested) that wires the apps together, so nothing is clicked in UIs:
 # qBittorrent preferences + categories, Sonarr/Radarr root folders + download client + hardlink setting, Prowlarr applications +
