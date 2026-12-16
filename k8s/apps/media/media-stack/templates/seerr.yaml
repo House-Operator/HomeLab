@@ -54,7 +54,7 @@ spec:
         app.kubernetes.io/part-of: media-stack
         {{ .Values.db.clientLabel }}: "true"
     spec:
-      {{- include "media-stack.podSpec" . | nindent 6 }}
+      {{- include "media-stack.podSpec" (dict "ctx" . "app" "seerr") | nindent 6 }}
       containers:
         - name: seerr
           image: {{ $s.image.repository }}:{{ $s.image.tag }}

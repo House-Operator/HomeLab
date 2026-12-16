@@ -41,7 +41,7 @@ spec:
         app: flaresolverr
         app.kubernetes.io/part-of: media-stack
     spec:
-      {{- include "media-stack.podSpec" . | nindent 6 }}
+      {{- include "media-stack.podSpec" (dict "ctx" . "app" "flaresolverr") | nindent 6 }}
       initContainers:
         - name: copy-app
           image: {{ .Values.flaresolverr.image.repository }}:{{ .Values.flaresolverr.image.tag }}

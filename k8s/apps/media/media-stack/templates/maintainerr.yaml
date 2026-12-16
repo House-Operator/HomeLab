@@ -56,7 +56,7 @@ spec:
         app: maintainerr
         app.kubernetes.io/part-of: media-stack
     spec:
-      {{- include "media-stack.podSpec" . | nindent 6 }}
+      {{- include "media-stack.podSpec" (dict "ctx" . "app" "maintainerr") | nindent 6 }}
       containers:
         - name: maintainerr
           image: {{ $m.image.repository }}:{{ $m.image.tag }}
