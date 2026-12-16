@@ -25,8 +25,7 @@ spec:
           type: RuntimeDefault
       runtimeClassName: nvidia
       hostPID: true
-      nodeSelector:
-        nvidia.com/gpu.present: "true"
+      nodeSelector: {}
       tolerations:
         - key: nvidia.com/gpu.present
           operator: Exists
@@ -64,11 +63,11 @@ spec:
           # forces a full GPU collection each probe (too slow for the 1s default
           # timeout -> broken pipe + never Ready).
           livenessProbe:
-            httpGet: { path: /, port: metrics }
+            httpGet: {path: /, port: metrics}
             initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
-            httpGet: { path: /, port: metrics }
+            httpGet: {path: /, port: metrics}
             initialDelaySeconds: 5
           resources:
             requests:

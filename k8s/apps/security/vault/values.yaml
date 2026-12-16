@@ -9,7 +9,7 @@ server:
 
 
   ha:
-    enabled: true
+    enabled: false
     replicas: 3
     raft:
       enabled: true
@@ -56,6 +56,11 @@ server:
     enabled: true
     path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204
 
+  dev:
+    enabled: true
+    devRootToken: ci-root
+  standalone:
+    enabled: false
 ui:
   enabled: true
   serviceType: ClusterIP

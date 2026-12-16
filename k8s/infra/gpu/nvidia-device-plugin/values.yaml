@@ -1,18 +1,12 @@
 # NVIDIA device plugin — chart nvdp/nvidia-device-plugin 0.20.2. Validated: helm template OK.
 # Shares the single RTX 4000 on the GPU node (.14) via time-slicing.
 # The driver comes from the Talos nonfree-kmod-nvidia extension on the node, not this chart.
-runtimeClassName: nvidia
-
 image:
   # renovate: depName=nvcr.io/nvidia/k8s-device-plugin
   tag: "v0.20.2@sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463"
 
 # Only schedule onto the GPU node (labeled by the Talos machine config).
-nodeSelector:
-  nvidia.com/gpu.present: "true"
-
-# GPU node carries nvidia.com/gpu.present:NoExecute (set by Talos KubeNodeConfig).
-# The device plugin must tolerate it to schedule on that node and register resources.
+nodeSelector: {}
 tolerations:
   - key: nvidia.com/gpu.present
     operator: Exists

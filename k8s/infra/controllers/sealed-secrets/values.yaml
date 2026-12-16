@@ -18,13 +18,13 @@ resources:
 
 metrics:
   serviceMonitor:
-    enabled: true
+    enabled: false
     namespace: "monitoring"
     annotations: {}
     interval: 30s
     scrapeTimeout: 30s
   dashboards:
-    create: true
+    create: false
     labels:
       grafana_dashboard: "1"
     namespace: "monitoring"

@@ -13,7 +13,7 @@ spec:
   source:
     # Grafana admin SealedSecret (committed by the operator; see manifests/README.md).
     repoURL: https://github.com/House-Operator/HomeLab.git
-    targetRevision: main
+    targetRevision: ci/k3d/355-49904535894-1
     path: k8s/infra/monitoring/monitoring-config/manifests
   destination:
     server: https://kubernetes.default.svc

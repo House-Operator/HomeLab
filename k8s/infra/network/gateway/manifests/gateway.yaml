@@ -9,7 +9,7 @@ metadata:
   name: shared
   namespace: gateway
 spec:
-  gatewayClassName: cilium
+  gatewayClassName: nginx
   listeners:
     - name: http
       protocol: HTTP

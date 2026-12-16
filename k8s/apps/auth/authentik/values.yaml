@@ -76,7 +76,7 @@ blueprints:
     - authentik-blueprints-tools    # GENERATED from access/access.yaml
 
 server:
-  replicas: 2
+  replicas: 1
   pdb:
     enabled: true
     maxUnavailable: 1
@@ -98,7 +98,7 @@ server:
       enabled: true
 
 worker:
-  replicas: 2
+  replicas: 1
   pdb:
     enabled: true
     maxUnavailable: 1

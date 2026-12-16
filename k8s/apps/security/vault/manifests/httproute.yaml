@@ -20,7 +20,7 @@ spec:
             type: Exact
             value: /v1/sys/storage/raft/snapshot
       backendRefs:
-        - name: vault-active
+        - name: vault-ui
           port: 8200
     - matches:
         - path:

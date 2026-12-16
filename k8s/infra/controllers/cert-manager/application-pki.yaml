@@ -13,7 +13,7 @@ spec:
   project: homelab
   source:
     repoURL: https://github.com/House-Operator/HomeLab.git
-    targetRevision: main
+    targetRevision: ci/k3d/355-49904535894-1
     path: k8s/infra/controllers/cert-manager/manifests-pki
   destination:
     server: https://kubernetes.default.svc

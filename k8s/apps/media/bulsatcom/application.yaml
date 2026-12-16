@@ -22,11 +22,11 @@ spec:
         valueFiles:
           - $values/k8s/apps/media/bulsatcom/values.yaml
     - repoURL: https://github.com/House-Operator/HomeLab.git
-      targetRevision: main
+      targetRevision: ci/k3d/355-49904535894-1
       ref: values
     # HTTPRoute + SealedSecrets (credentials, ghcr pull) from this repo.
     - repoURL: https://github.com/House-Operator/HomeLab.git
-      targetRevision: main
+      targetRevision: ci/k3d/355-49904535894-1
       path: k8s/apps/media/bulsatcom/manifests
   destination:
     server: https://kubernetes.default.svc
