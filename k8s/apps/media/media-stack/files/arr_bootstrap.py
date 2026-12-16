@@ -249,6 +249,11 @@ def adopt_profile(client: Client, name: str, wanted: str, stock: list[str], remo
     if moving:
         client.call("PUT", f"/{kind}/editor", {field: moving, "qualityProfileId": ids[wanted]})
         log(f"{name}: {len(moving)} {kind} moved to the {wanted} profile")
+    if name == "radarr":  # a movie collection carries its own profile (new movies of "The Super Mario Collection" were added on "Any"); "profile in use" otherwise
+        stray = [c["id"] for c in client.get("/collection") if c.get("qualityProfileId") in leave]
+        if stray:
+            client.call("PUT", "/collection", {"collectionIds": stray, "qualityProfileId": ids[wanted]})
+            log(f"radarr: {len(stray)} collections moved to the {wanted} profile")
     for stock_name in stock if remove else []:
         if stock_name in ids and stock_name != wanted:
             try:
