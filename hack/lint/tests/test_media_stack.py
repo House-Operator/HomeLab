@@ -383,31 +383,49 @@ def configarr() -> tuple[dict[str, Any], dict[str, Any]]:
     return yaml.safe_load(text), job
 
 
-def test_configarr_language_order_dual_audio_then_bulgarian_only_then_english_only() -> None:
+def test_configarr_language_tiers_bulgarian_only_then_dual_then_english_then_original() -> None:
+    """Tiers, best first: (1) Bulgarian audio only, (2) dual EN+BG, (3) English only, (4) original audio. Each tier's WORST release must beat the
+    BEST release of the tier below, whatever the quality, so the language decides before the quality does (SD Bulgarian beats HD English)."""
     config, job = configarr()
-    bg = values()["configarr"]["bulgarian"]
-    english_only = 0  # no language format matches: the release scores nothing for language
-    bulgarian_only = bg["audioScore"]
-    dual = bg["audioScore"] + bg["dualAudioScore"]  # a dual release has a Bulgarian track too: the formats stack
-    assert english_only < bulgarian_only < dual, "dual audio > Bulgarian only > English only"
-    assert bg["dualTagScore"] > 0
-    # a dual release beats the best ENGLISH release: TRaSH's top Bluray tier 1800 + ~100 group bonuses + 200 (1080p). A dual release is
-    # recognised by EITHER format (p2pbg titles say "DUALAUDiO ... Bulgarian": Bulgarian + the tag, English not parsed), so each alone must clear it.
-    best_english = 1800 + 100 + max(values()["configarr"]["anyQuality"]["resolutionScores"].values())
-    assert bg["audioScore"] + bg["dualTagScore"] > best_english, "BG + Dual Audio tag must outrank the best English release"
-    assert bg["audioScore"] + bg["dualAudioScore"] > best_english, "BG + EN+BG must outrank the best English release"
-    # the language bonus may outrank release-group tiers (TRaSH: 1700-1800, wanted on purpose) but never TRaSH's "unwanted" formats (-10000)
-    assert bg["audioScore"] + bg["dualAudioScore"] + bg["dualTagScore"] < 10000
+    cf = values()["configarr"]
+    bg = cf["bulgarian"]
+    original, english, dual, bulgarian_only = 0, bg["englishScore"], bg["dualScore"], bg["bulgarianOnlyScore"]
+    q = bg["qualityScoreMax"]
+    assert q >= 1800 + 100 + max(cf["anyQuality"]["resolutionScores"].values()), "TRaSH's best group tier + group bonuses + the 1080p bonus"
+    assert original + q < english, "English > original audio"
+    assert english + q < dual, "dual > English only"
+    assert dual + q < bulgarian_only, "Bulgarian only > dual"
+    assert bulgarian_only + q < 10000, "TRaSH's -10000 formats must still beat the best language bonus"
+    assert bulgarian_only + q < bg["upgradeUntilScore"], "the best release is still below the upgrade cap"
     for app in ("sonarr", "radarr"):
         defs = {d["trash_id"]: d for d in config["customFormatDefinitions"] if d["trash_id"].endswith(f"-{app}")}
-        assert {f"homelab-{n}-{app}" for n in ("bg-audio", "dual-audio", "dual-tag")} <= set(defs)
-        language_specs = lambda d: [s for s in d["specifications"] if s["implementation"] == "LanguageSpecification"]  # noqa: E731
-        assert len(language_specs(defs[f"homelab-bg-audio-{app}"])) == 1  # the Language spec stands ALONE: mixed with regex specs it never matched
-        assert len(language_specs(defs[f"homelab-dual-audio-{app}"])) == 2  # English AND Bulgarian, both required
+        assert {f"homelab-{n}-{app}" for n in ("bg-only", "dual-audio", "dual-tag", "english-audio")} <= set(defs)
+        assert f"homelab-bg-audio-{app}" not in defs, "the stacking 'BG Audio' +500 is gone: tiers are exclusive"
+        bulgarian = cf[app]["languageId"]
+        langs = lambda d: [(s["fields"]["value"], s["negate"]) for s in d["specifications"] if s["implementation"] == "LanguageSpecification"]  # noqa: E731
+        titles = lambda d: [(s["fields"]["value"], s["negate"]) for s in d["specifications"] if s["implementation"] == "ReleaseTitleSpecification"]  # noqa: E731
+        # exclusive: Bulgarian only = BG, NOT English, NO dual tag; dual = BG + EN, or BG + tag + NOT English; English = EN, NOT BG
+        assert langs(defs[f"homelab-bg-only-{app}"]) == [(bulgarian, False), (1, True)] and titles(defs[f"homelab-bg-only-{app}"]) == [(bg["dualTagRegex"], True)]
+        assert langs(defs[f"homelab-dual-audio-{app}"]) == [(1, False), (bulgarian, False)]
+        assert langs(defs[f"homelab-dual-tag-{app}"]) == [(bulgarian, False), (1, True)] and titles(defs[f"homelab-dual-tag-{app}"]) == [(bg["dualTagRegex"], False)]
+        assert langs(defs[f"homelab-english-audio-{app}"]) == [(1, False), (bulgarian, True)]
         assigned = {tid: s["assign_scores_to"][0]["score"] for s in config[app]["main"]["custom_formats"] for tid in s["trash_ids"]}
-        assert assigned[f"homelab-bg-audio-{app}"] == bg["audioScore"] and assigned[f"homelab-dual-audio-{app}"] == bg["dualAudioScore"]
+        assert assigned[f"homelab-bg-only-{app}"] == bulgarian_only
+        assert assigned[f"homelab-dual-audio-{app}"] == assigned[f"homelab-dual-tag-{app}"] == dual
+        assert assigned[f"homelab-english-audio-{app}"] == english
+        assert f"homelab-bg-audio-{app}" not in assigned
+        assert [p["upgrade"]["until_score"] for p in config[app]["main"]["quality_profiles"]] == [bg["upgradeUntilScore"]]
     assert job["spec"]["jobTemplate"]["spec"]["template"]["metadata"]["labels"]["app"] == "configarr"
     assert job["spec"]["concurrencyPolicy"] == "Forbid"
+
+
+def test_sonarr_and_radarr_get_identical_language_tiers() -> None:
+    config, _ = configarr()
+    tiers = {}
+    for app in ("sonarr", "radarr"):
+        assigned = {tid.removesuffix(f"-{app}"): s["assign_scores_to"][0]["score"] for s in config[app]["main"]["custom_formats"] for tid in s["trash_ids"] if tid.startswith("homelab-")}
+        tiers[app] = {k: v for k, v in assigned.items() if k.startswith(("homelab-bg-only", "homelab-dual", "homelab-english", "homelab-foreign", "homelab-sd-only"))}
+    assert tiers["sonarr"] == tiers["radarr"] and len(tiers["sonarr"]) == 6
 
 
 def test_only_english_bulgarian_and_original_language_audio_can_be_downloaded() -> None:
@@ -422,7 +440,7 @@ def test_only_english_bulgarian_and_original_language_audio_can_be_downloaded() 
         assert [s["fields"]["value"] for s in specs] == [1, bulgarian] + ([-2] if fa["allowOriginalLanguage"] else [])  # English, Bulgarian, (Original = -2)
         (assigned,) = [s for s in config[app]["main"]["custom_formats"] if s["trash_ids"] == [f"homelab-foreign-audio-{app}"]]
         score = assigned["assign_scores_to"][0]["score"]
-        assert score == fa["blockScore"] and score + values()["configarr"]["bulgarian"]["audioScore"] + values()["configarr"]["bulgarian"]["dualAudioScore"] < 0, "no bonus can lift it over the minimum"
+        assert score == fa["blockScore"] and score + values()["configarr"]["bulgarian"]["bulgarianOnlyScore"] + values()["configarr"]["bulgarian"]["qualityScoreMax"] < 0, "no bonus can lift it over the minimum"
         assert [p["min_format_score"] for p in config[app]["main"]["quality_profiles"]] == [0] and fa["blockScore"] < 0
 
 
@@ -433,7 +451,7 @@ def test_every_quality_sits_in_one_group_so_the_language_score_decides_not_the_q
     aq = values()["configarr"]["anyQuality"]
     bg = values()["configarr"]["bulgarian"]
     # HD stays ahead of SD within one language, yet any Bulgarian bonus outranks the biggest resolution bonus
-    assert 0 < min(aq["resolutionScores"].values()) <= max(aq["resolutionScores"].values()) < bg["audioScore"]
+    assert 0 < min(aq["resolutionScores"].values()) <= max(aq["resolutionScores"].values()) < bg["englishScore"]
     for app in ("sonarr", "radarr"):
         (profile,) = config[app]["main"]["quality_profiles"]
         assert profile["name"] == values()["configarr"][app]["profile"]
@@ -441,7 +459,7 @@ def test_every_quality_sits_in_one_group_so_the_language_score_decides_not_the_q
         assert group["name"] == aq["group"] == profile["upgrade"]["until_quality"]
         assert {"SDTV", "HDTV-1080p", "HDTV-720p"} <= set(group["qualities"])
         assert not {"CAM", "TELESYNC", "TELECINE", "WORKPRINT", "DVDSCR", "REGIONAL", "BR-DISK", "Raw-HD", "Unknown"} & set(group["qualities"])
-        assert profile["min_format_score"] == 0 and profile["upgrade"]["until_score"] == 10000  # TRaSH's -10000 formats still block
+        assert profile["min_format_score"] == 0 and profile["upgrade"]["until_score"] == bg["upgradeUntilScore"]  # TRaSH's -10000 formats still block
         assigned = {tid for s in config[app]["main"]["custom_formats"] for tid in s["trash_ids"]}
         assert {f"homelab-res-{r}-{app}" for r in aq["resolutionScores"]} <= assigned
         # standard definition only for Bulgarian-audio releases: SD AND NOT Bulgarian, scored below the profile minimum

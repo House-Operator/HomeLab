@@ -261,6 +261,9 @@ bootstrap:
   # OPENSUBTITLES_USERNAME/PASSWORD are in `media-credentials` (scripts/media-credentials.py).
   bazarr:
     languages: [en, bg]
+    # Audio-aware subtitles (language tiers, `configarr.bulgarian`): a language listed here is NOT fetched when the audio already has it, so
+    # Bulgarian-audio and dual releases get no Bulgarian subtitles; English-only and original-audio releases get English AND Bulgarian (whatever is found).
+    audioExclude: [bg]
     profileId: 1
     profileName: English + Bulgarian
     # No `podnapisi`: Bazarr 1.6 does not load it (it is missing from the live provider list). English: opensubtitles.com (free account: ~20
@@ -449,15 +452,15 @@ bootstrap:
   # profiles (names come from `configarr` below) and finishes the setup wizard. Users sign in to Seerr with their Jellyfin account.
   seerr: {}
   # Cleanuparr: removes what stays stuck in qBittorrent, blocklists the release in Sonarr/Radarr and searches for another. A pass runs every
-  # `cronExpression` (every 5 minutes); a torrent is removed after that many consecutive strikes: 6 = about half an hour. Only public
+  # `cronExpression` (every 2 minutes); a torrent is removed after that many consecutive strikes: 6 = about 12 minutes. Only public
   # torrents; private trackers' torrents are never touched. Everything else (more rules, notifications, the slow-download rule) is yours to add in its UI.
   # `sonarrVersion` / `radarrVersion` are the major versions Cleanuparr knows how to talk to.
   cleanuparr:
     sonarrVersion: 4
     radarrVersion: 6
     queueCleaner:
-      cronExpression: "0 0/5 * * * ?"
-      downloadingMetadataMaxStrikes: 6 # a magnet that finds no metadata for ~30 minutes is dead
+      cronExpression: "0 0/2 * * * ?"  # every 2 minutes: 6 strikes = about 12 minutes until a dead torrent is removed, blocklisted and replaced
+      downloadingMetadataMaxStrikes: 6 # a magnet that finds no metadata for ~12 minutes is dead
       stalledMaxStrikes: 6             # downloading, but no progress and no peers
       erroredMaxStrikes: 3
       failedImportMaxStrikes: 6       # the arr could not import it (blocked/failed): removed with its files, blocklisted, replacement searched
@@ -496,10 +499,11 @@ bootstrap:
       blocklistUrl: https://cleanuparr.pages.dev/static/blacklist_permissive
     seeker:
       proactive: true
-      intervalMinutes: 3         # ONE search per run, replacements of removed downloads first: 30 min = 48 a day, fewer than the removals, so the queue never drained
+      intervalMinutes: 2         # ONE search per run (the minimum Cleanuparr offers), replacements of removed downloads first: 720 a day, so a dead download is replaced within minutes and the queue drains
       postReleaseGraceHours: 6   # not before an episode/movie has been out this long
       activeDownloadLimit: 0     # 0 = never held back by a busy queue (qBittorrent's own active-download limit paces the downloads)
-      minCycleDays: 3            # a missing item is searched again after this many days
+      minCycleDays: 1            # a missing item is searched again after this many days (a profile change shows its effect within a day)
+      sonarrSearchMode: Season   # Sonarr: search the whole season (Season) instead of one episode per run (Auto does that for any season that is not completely missing): only a season search finds a season pack, and it finds the single episodes too
       ignoreStruckDownloads: true
       restUnits: true            # an episode/movie whose searches keep finding nothing rests, twice as long each time (max restMaxDays)
       restMaxDays: 14
@@ -636,10 +640,11 @@ cleanuparr:
 
 # Configarr (TRaSH Guides): quality profiles, custom formats, quality definitions and naming in Sonarr/Radarr, from Git. Runs
 # on a schedule (and `kubectl -n media-stack create job --from=cronjob/configarr configarr-now`); needs github.com for the
-# TRaSH repos. Language order, ours (best first): (1) English AND Bulgarian audio in one release ("dual audio"), (2) Bulgarian
-# audio only, (3) English only (subtitles come from Bazarr: English + Bulgarian). The bonuses deliberately outrank TRaSH's
-# release-group tiers (1700-1800) so a dual / Bulgarian release wins over a better-group English one, but never over TRaSH's
-# "unwanted" formats (-10000: bad encodes, BR-DISK, ...) nor below the profile's minimum score, so quality floors still hold.
+# TRaSH repos. Language order, ours (best first), the same for Sonarr and Radarr: (1) Bulgarian audio ONLY, (2) English AND Bulgarian audio
+# ("dual audio"), (3) English only, (4) the title's own original audio (subtitles come from Bazarr). Each tier is worth more than the whole
+# range of quality scores below it (see `bulgarian` below), so a Bulgarian release always wins, whatever the quality, and an original-audio
+# release is only taken when nothing in a better tier exists. The tiers stay below TRaSH's "unwanted" formats (-10000: bad encodes, ...)
+# and the profile's minimum score, so quality floors still hold.
 configarr:
   schedule: "37 */6 * * *"
   image:
@@ -678,7 +683,7 @@ configarr:
     group: Any quality
     sdResolutions: [360, 480, 540, 576]
     sdScore: 0 # >= the profile's minFormatScore (0): SD is allowed, just never ahead of HD (resolutionScores are positive)
-    resolutionScores: {1080: 200, 720: 100} # must stay far below bulgarian.audioScore so a Bulgarian release outranks English HD
+    resolutionScores: {1080: 200, 720: 100} # far below the language tiers (bulgarian.*): a lower-quality Bulgarian release outranks English HD
     # Series stop at 1080p WEB/Bluray as well (see radarr below): a 2160p or Remux season pack is 50-150 GB.
     sonarr: [SDTV, WEBRip-480p, WEBDL-480p, DVD, Bluray-480p, Bluray-576p, HDTV-720p, HDTV-1080p, WEBRip-720p, WEBDL-720p, Bluray-720p,
       WEBRip-1080p, WEBDL-1080p, Bluray-1080p]
@@ -722,14 +727,19 @@ configarr:
   # Custom formats evaluate the parsed LANGUAGES of a release (Sonarr/Radarr read BG/Bulgarian/ENG from the name and skip "BG subs"),
   # not the raw name. NB: within one format, different specification types are ANDed, same type ORed - hence one format per idea.
   bulgarian:
-    audioScore: 500 # a Bulgarian audio track at all (English only = 0, so Bulgarian-only ranks above English-only)
-    # A dual release must outrank the best ENGLISH one: TRaSH's top Bluray tier is 1800 (+ up to ~100 for group bonuses, + 200 for 1080p), so
-    # audioScore + dualAudioScore and audioScore + dualTagScore have to stay above ~2100 (a test pins it). With 1500/1000 the p2pbg release
-    # The.Super.Mario.Bros.Movie.2023.SKYSHO.WEB-DL.1080p.x264.AAC.DUALAUDiO-4PLAY (Bulgarian parsed + the tag, English NOT parsed) scored
-    # 1700 and lost to an English 1080p BluRay (HiDt, 1950).
-    dualAudioScore: 2000 # English AND Bulgarian parsed from the name (stacks with audioScore => 2500)
-    dualTagScore: 2000 # "Dual Audio" written in the name + Bulgarian parsed (stacks with audioScore => 2500)
+    # TIERS, exclusive formats (a release matches exactly one, nothing stacks). `qualityScoreMax` = the most TRaSH's own formats plus the
+    # resolution bonus can add to ANY release (best Bluray tier 1800 + ~100 group bonuses + 200 for 1080p, with margin); a test pins that
+    # every tier minimum beats the tier below at ITS best (englishScore > qualityScoreMax, dualScore > englishScore + qualityScoreMax, ...)
+    # and that the best total stays under 10000, so TRaSH's -10000 formats (and the profile minimum 0) still win over any language bonus.
+    qualityScoreMax: 2400
+    englishScore: 2500 # English audio, no Bulgarian track (tier 3); original-language audio scores 0 (tier 4)
+    # A dual release: Bulgarian AND English parsed ("Dual Audio EN+BG"), OR "Dual Audio" in the name + Bulgarian parsed ("Dual Audio tag + BG":
+    # the p2pbg release The.Super.Mario.Bros.Movie.2023.SKYSHO.WEB-DL.1080p.x264.AAC.DUALAUDiO-4PLAY parses Bulgarian but NOT English).
+    # The two never match together, so dual is worth exactly dualScore.
+    dualScore: 5000
+    bulgarianOnlyScore: 7500 # Bulgarian parsed, English NOT parsed, no "Dual Audio" tag (tier 1)
     dualTagRegex: '(?i)\bDual[ ._-]?Audio\b'
+    upgradeUntilScore: 12000 # the profile keeps upgrading until a release scores this much (above the best possible total)
 
 # Maintainerr: rules decide which media nobody watches or requested any more (via Jellyfin, Radarr/Sonarr, Seerr); matches are collected,
 # held for a grace period, then removed through the arrs (files) and Seerr (request). It can ONLY use SQLite (its TypeORM config is

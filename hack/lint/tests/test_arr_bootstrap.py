@@ -228,7 +228,7 @@ class CleanuparrFake:
     def seeker_view(self) -> dict[str, Any]:
         for app, config in self.apps.items():
             for i in config["instances"]:
-                self.seeker_instances.setdefault(i["id"], {"arrInstanceId": i["id"], "instanceName": app.title(), "enabled": False, "monitoredOnly": True, "activeDownloadLimit": 3,
+                self.seeker_instances.setdefault(i["id"], {"arrInstanceId": i["id"], "instanceName": app.title(), "instanceType": app.title(), "enabled": False, "monitoredOnly": True, "activeDownloadLimit": 3,
                                                            "minCycleTimeDays": 7, "ignoreStruckDownloads": False, "restUnitsEnabled": False, "restMaxDays": 30})  # fmt: skip
         return {**self.seeker, "instances": list(self.seeker_instances.values())}
 
@@ -409,9 +409,9 @@ def world():
         "radarr": {"url": url["radarr"], "profile": {"name": "HD Managed", "adoptFrom": ["Any", "HD-1080p", "Ultra-HD", "Absent"]}, "rootFolders": ["/data/media/movies"], "mediaManagement": {"copyUsingHardlinks": True, "deleteEmptyFolders": True}, "completedDownloadHandling": {"enableCompletedDownloadHandling": True}, "downloadClient": {"name": "qBittorrent", "host": "qbittorrent", "port": 8080, "categoryField": "movieCategory", "category": "movies", "removeCompleted": False}},
         "prowlarr": {"url": url["prowlarr"], "selfUrl": "http://prowlarr:9696", "flaresolverr": {"tag": "flaresolverr", "url": "http://flaresolverr:8191/", "timeout": 60}, "applications": [{"name": "Sonarr", "url": "http://sonarr:8989"}, {"name": "Radarr", "url": "http://radarr:7878"}], "indexers": [{"definition": "eztv", "flaresolverr": True}, {"definition": "yts", "flaresolverr": False}]},
         "jellyfin": jellyfin_cfg(url["jellyfin"]), "seerr": seerr_cfg(url["seerr"]),
-        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 3, "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
+        "cleanuparr": {"url": url["cleanuparr"], "trustedNetworks": ["10.244.0.0/16"], "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989", "version": 4}, "radarr": {"name": "Radarr", "url": "http://radarr:7878", "version": 6}, "downloadClient": {"name": "qBittorrent", "host": "http://qbittorrent:8080"}, "queueCleaner": {"cronExpression": "0 0/5 * * * ?", "downloadingMetadataMaxStrikes": 6, "stalledMaxStrikes": 6, "erroredMaxStrikes": 3, "failedImportMaxStrikes": 6, "stalledRuleName": "Stalled public torrents"}, "downloadCleaner": {"cronExpression": "0 0 * * * ?", "ruleName": "Seed to ratio 1.0 or one day", "categories": ["tv", "movies"], "maxRatio": 1.0, "minSeedTimeHours": 0, "maxSeedTimeHours": 24, "action": "Stop", "deleteSourceFiles": False}, "malwareBlocker": {"cronExpression": "0 0/5 * * * ?", "blocklistUrl": "https://lists.example/blacklist_permissive", "ignorePrivate": True, "deletePrivate": False, "processNoContentId": False, "deleteIfAnyFileBlocked": False}, "blacklistSync": {"blocklistUrl": "https://lists.example/blacklist_permissive"}, "seeker": {"proactive": True, "intervalMinutes": 30, "postReleaseGraceHours": 6, "activeDownloadLimit": 0, "minCycleDays": 1, "sonarrSearchMode": "Season", "ignoreStruckDownloads": True, "restUnits": True, "restMaxDays": 14}},
         "maintainerr": {"url": url["maintainerr"], "jellyfin": "http://jellyfin:8096", "seerr": "http://seerr:5055", "radarr": {"name": "Radarr", "url": "http://radarr:7878"}, "sonarr": {"name": "Sonarr", "url": "http://sonarr:8989"}, "downloadClient": {"url": "http://qbittorrent:8080", "deleteData": True, "fallbackRatio": 1.0}, "rules": {"moviesLibrary": "Movies", "showsLibrary": "Shows", "graceDays": 30, "neverWatchedDays": 180, "notWatchedDays": 365, "newEpisodeQuietDays": 180}},
-        "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "providers": ["podnapisi", "subssabbz", "subf2m"], "subf2mUserAgent": "Mozilla/5.0 test", "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
+        "bazarr": {"url": url["bazarr"], "languages": ["en", "bg"], "profileId": 1, "profileName": "English + Bulgarian", "audioExclude": ["bg"], "providers": ["podnapisi", "subssabbz", "subf2m"], "subf2mUserAgent": "Mozilla/5.0 test", "general": {"minimum_score": 80, "use_embedded_subs": True}, "sonarr": {"host": "sonarr", "port": 8989}, "radarr": {"host": "radarr", "port": 7878}},
     }
     keys = {"sonarr": "s" * 32, "radarr": "r" * 32, "prowlarr": "p" * 32, "bazarr": "b" * 32}
     yield fakes, cfg, keys
@@ -492,6 +492,7 @@ def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(wo
     (profile,) = bazarr.profiles
     assert [i["language"] for i in profile["items"]] == ["en", "bg"] and profile["name"] == "English + Bulgarian"
     assert all({"hi", "forced", "audio_exclude", "audio_only_include"} <= set(i) for i in profile["items"]), "Bazarr 1.6's indexer needs every flag"
+    assert {i["language"]: i["audio_exclude"] for i in profile["items"]} == {"en": "False", "bg": "True"}, "no Bulgarian subtitles on Bulgarian audio"
     general = bazarr.settings["general"]
     # every NEW series and movie gets the profile, i.e. subtitles in both languages without touching anything
     assert general["serie_default_enabled"] is True and general["serie_default_profile"] == 1
@@ -500,6 +501,16 @@ def test_bazarr_gets_both_languages_a_default_profile_and_the_arr_connections(wo
     assert bazarr.settings["sonarr"] == {"ip": "sonarr", "port": 8989, "apikey": "s" * 32, "base_url": "", "ssl": False}
     assert bazarr.settings["radarr"]["apikey"] == "r" * 32
     assert "opensubtitlescom" not in bazarr.settings and "opensubtitles.com not enabled" in capsys.readouterr().out
+
+
+def test_a_bazarr_profile_without_the_audio_exclusion_is_rewritten_once(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    assert arr.run(cfg, keys) == 0
+    bazarr = fakes["bazarr"]
+    bazarr.profiles[0]["items"][1]["audio_exclude"] = "False"  # as written before the audio-aware policy
+    assert arr.run(cfg, keys) == 0 and bazarr.profiles[0]["items"][1]["audio_exclude"] == "True"
+    bazarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(bazarr) == []
 
 
 def test_a_bazarr_profile_written_without_the_audio_only_include_flag_is_completed(world) -> None:  # noqa: ANN001
@@ -1257,7 +1268,9 @@ def test_the_seeker_searches_what_is_still_missing_by_itself(world) -> None:  # 
     assert fake.seeker["proactiveSearchEnabled"] is True and fake.seeker["searchEnabled"] is True and fake.seeker["searchInterval"] == 30
     assert sorted(i["instanceName"] for i in fake.seeker_instances.values()) == ["Radarr", "Sonarr"]
     for i in fake.seeker_instances.values():
-        assert (i["enabled"], i["monitoredOnly"], i["activeDownloadLimit"], i["minCycleTimeDays"], i["ignoreStruckDownloads"], i["restUnitsEnabled"], i["restMaxDays"]) == (True, True, 0, 3, True, True, 14)
+        assert (i["enabled"], i["monitoredOnly"], i["activeDownloadLimit"], i["minCycleTimeDays"], i["ignoreStruckDownloads"], i["restUnitsEnabled"], i["restMaxDays"]) == (True, True, 0, 1, True, True, 14)
+    modes = {i["instanceType"]: i.get("sonarrSearchMode") for i in fake.seeker_instances.values()}
+    assert modes == {"Sonarr": "Season", "Radarr": None}, "only Sonarr has a search mode (a season search finds season packs, one episode per run never does)"
     first = len(writes(fake))
     assert arr.run(cfg, keys) == 0 and len(writes(fake)) == first, "a converged run writes nothing"
     fake.seeker_instances[next(iter(fake.seeker_instances))]["enabled"] = False  # switched off by hand

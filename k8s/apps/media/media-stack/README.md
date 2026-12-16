@@ -32,15 +32,15 @@ This chart is the foundation every media app is added to. Today it holds the fou
 - qBittorrent counts a torrent that is still "downloading metadata" as active. Dead magnets (nobody seeds them) used to fill all
   `max_active_downloads` slots and everything else stayed queued. Now `max_active_downloads` is 10 and `dont_count_slow_torrents`
   is on (a torrent below 2 KiB/s for 60 s no longer holds a slot), so one dead torrent cannot block the queue.
-- **Cleanuparr** (`cleanuparr.lan`, behind the authentik login) watches the Sonarr/Radarr queues every 5 minutes: a torrent stuck in
-  metadata, stalled with no progress (public trackers, 6 strikes), or errored is removed from qBittorrent, blocklisted in the arr,
+- **Cleanuparr** (`cleanuparr.lan`, behind the authentik login) watches the Sonarr/Radarr queues every 2 minutes: a torrent stuck in
+  metadata, stalled with no progress (public trackers, 6 strikes = ~12 minutes), or errored is removed from qBittorrent, blocklisted in the arr,
   and a replacement is searched. Its database is the `cleanuparr` role in `arr-db`, like the other apps. arr-bootstrap creates its
   admin account (password derived from the Prowlarr key, only needed outside the pod network), the Sonarr/Radarr instances, the
   qBittorrent client and the rules; the pod network needs no login (`trustedNetworks`), the UI is reached through authentik.
-- **Seeker** (every 3 minutes, ONE search per run, replacements first; `bootstrap.cleanuparr.seeker`): after a removal Cleanuparr searches a replacement itself, except for a
+- **Seeker** (every 2 minutes, ONE search per run, replacements first; `bootstrap.cleanuparr.seeker`): after a removal Cleanuparr searches a replacement itself, except for a
   release that came back after it was removed (the same torrent re-grabbed from another indexer under a slightly different title):
   that one is skipped on purpose ("Replacement search was not triggered", to avoid a grab/remove loop). Proactive search searches the
-  monitored items that are still missing, each at most every 3 days, and lets items whose searches keep finding nothing rest, so nothing
+  monitored items that are still missing, each at most once a day (Sonarr: a whole season per search, so season packs are found as well as single episodes), and lets items whose searches keep finding nothing rest, so nothing
   waits for a manual search.
 - **Malware Blocker** (every 5 minutes) and **Blacklist Sync** (hourly), both with the official `blacklist_permissive` list
   (`bootstrap.cleanuparr.malwareBlocker|blacklistSync`): a torrent whose files are all executables/scripts/archives/disk images/.nfo/.txt
@@ -52,7 +52,7 @@ This chart is the foundation every media app is added to. Today it holds the fou
   them instead). `torrents/` and `media/` hold the same data through hardlinks, so space comes back only when the torrent is deleted
   (in qBittorrent, "delete files") AND the library file is deleted (Radarr/Sonarr).
 - **Failed imports**: a download the arr cannot import (blocked/failed, any reason; public trackers only) is removed with its files
-  after 6 strikes (~30 min), blocklisted in the arr, and a replacement is searched (`queueCleaner.failedImportMaxStrikes`).
+  after 6 strikes (~12 min), blocklisted in the arr, and a replacement is searched (`queueCleaner.failedImportMaxStrikes`).
 - **Minimum seeders** is `bootstrap.minimumSeeders` (3) per Prowlarr indexer (`appMinimumSeeders`), overridable per indexer
   (`minimumSeeders: 1` for the trackers that report a constant seeder count, e.g. Zamunda LIFE). Existing indexers get the value
   in batches (the per-run budget), and only while the field is still empty, so a value you set in Prowlarr stays.
@@ -150,12 +150,17 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   account cover Bulgarian: `subssabbz`, `subsunacs`, `yavkanet`, `vladoonmooo` (plus `podnapisi`, embedded subs). OpenSubtitles.com is added when
   its credentials are sealed. `minimum_score` 80 (series) / 65 (movies) is lower than Bazarr's default on purpose: Bulgarian providers rarely match a
   release name exactly. Raise it if wrong subtitles show up.
-- **Dual audio "when possible"**: nothing can be forced, a release either carries a Bulgarian track or it does not. Configarr adds our custom
-  formats to the profiles (`values.yaml` -> `configarr.bulgarian`): **BG Audio** (+500, Sonarr/Radarr parsed Bulgarian from the release name),
-  **Dual Audio EN+BG** (+2000, English AND Bulgarian parsed), **Dual Audio tag + BG** (+2000, "Dual Audio" in the name). They stack (a dual release = 2500+, above
-  TRaSH's best English tier of ~2100 with bonuses), so the best Bulgarian/dual release wins over a better group's English-only one, but never over TRaSH's negative "unwanted" formats or below the
-  profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`, "BG subs" does not count) —
-  verified with release-push tests on the pinned images. A release whose name does not say it has Bulgarian audio cannot be detected.
+  **Audio-aware**: the Bulgarian entry of the profile has Bazarr's "exclude when the audio is this language" flag (`bazarr.audioExclude`), so Bulgarian-audio and
+  dual releases get no Bulgarian subtitles, while English-only and original-audio releases get English AND Bulgarian (whatever the providers find).
+- **Language tiers (strict)**: nothing can be forced, a release either carries a Bulgarian track or it does not. Configarr adds our custom
+  formats to the Sonarr and Radarr profiles (`values.yaml` -> `configarr.bulgarian`, identical numbers for both), best first: **(1) Bulgarian audio
+  only** (+7500: Bulgarian parsed, no English, no "Dual Audio" tag), **(2) dual audio** (+5000: "Dual Audio EN+BG", or "Dual Audio tag + BG"), **(3) English
+  only** (+2500), **(4) the title's own original audio** (0). The tiers are exclusive (a release matches one) and each tier's WORST release outranks the
+  BEST of the tier below (a test pins it against `qualityScoreMax` = TRaSH's best formats + the resolution bonus), so the language decides before the quality:
+  an SD Bulgarian release beats an HD dual one, which beats a Remux-quality English one. They never beat TRaSH's negative "unwanted" formats (-10000)
+  or the profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`; "BG subs" does not
+  count). A release whose name does not say it has Bulgarian audio cannot be detected (it lands in the English tier, or, once imported, Sonarr/Radarr
+  read the real audio tracks and re-score the file).
 - **Multi-season packs** (`season-packs` CronJob, `files/season_packs.py`, `seasonPacks` in `values.yaml`): Sonarr itself refuses a release that holds
   several seasons ("Multi-season releases are not supported"), however good the profile score. Every 30 minutes this job looks at series with missing
   aired episodes in 2+ seasons, reads Sonarr's own release list and takes the best pack that covers 2+ of those seasons: language tier first (Bulgarian
