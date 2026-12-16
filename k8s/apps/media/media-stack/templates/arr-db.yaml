@@ -1,4 +1,4 @@
-# The arrs' database. 2 instances (primary + streaming replica) on nvme, preferred anti-affinity over the workers: unlike the
+# The arrs' database. 2 instances (primary + streaming replica) on nvme, required anti-affinity over the workers: unlike the
 # media pods this cluster is NOT pinned to the GPU node (its volumes are plain nvme zvols that follow the pod).
 # Passwords come from the Secrets arr-db-<role> (kubernetes.io/basic-auth, sealed by scripts/media-secrets.py): CNPG applies
 # them to the managed roles, the apps read the same Secrets. Backups: not configured here (see docs/media-architecture.md).
@@ -23,7 +23,10 @@ spec:
   resources:
     {{- toYaml .Values.db.resources | nindent 4 }}
   affinity:
-    podAntiAffinityType: preferred
+    # required: the replica must be on the OTHER worker. With `preferred` the replica was rescheduled next to the primary whenever the other
+    # worker was full or drained, and then protected against nothing (2026-12-16: both instances on one node). With one worker down it
+    # stays Pending and the primary runs alone; to drain a node, promote the replica on the other node first (`kubectl cnpg promote`).
+    podAntiAffinityType: required
   postgresql:
     parameters:
       shared_buffers: {{ .Values.db.sharedBuffers }}

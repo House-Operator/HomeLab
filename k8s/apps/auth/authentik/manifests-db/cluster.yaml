@@ -27,8 +27,10 @@ spec:
     limits:
       memory: 1Gi
   affinity:
-    # Spread primary and replica over the two workers when possible, but still schedule with one worker down.
-    podAntiAffinityType: preferred
+    # Primary and replica on different workers, always. `preferred` let the replica land next to the primary when the other worker was full
+    # or drained (2026-12-16), which protects against nothing. With one worker down the replica stays Pending and the primary runs alone;
+    # to drain a node, promote the replica on the other node first (`kubectl cnpg promote`).
+    podAntiAffinityType: required
   postgresql:
     parameters:
       shared_buffers: 128MB
