@@ -73,6 +73,12 @@ def serve(fake: Fake) -> ThreadingHTTPServer:
             if path in fake.single:
                 if self.command == "GET":
                     return 200, fake.single[path]
+            if path.endswith("/collection") and self.command == "PUT":  # Radarr bulk collection update: {collectionIds, qualityProfileId}
+                body = self.body()
+                for item in fake.lists[path]:
+                    if item["id"] in body["collectionIds"]:
+                        item["qualityProfileId"] = body["qualityProfileId"]
+                return 202, []
             if path.endswith(("/series/editor", "/movie/editor")) and self.command == "PUT":  # bulk editor: {seriesIds|movieIds, qualityProfileId}
                 body = self.body()
                 ids = body.get("seriesIds") or body.get("movieIds")
@@ -166,6 +172,7 @@ def servarr_fake(category_field: str, masked: bool = False) -> Fake:
         schema("QBittorrent", ["host", "port", "useSsl", category_field, "initialState", "password"]),
         schema("Other", ["x"]),
     ]
+    fake.lists["/api/v3/collection"] = []  # Radarr movie collections (each carries a quality profile)
     fake.lists["/api/v3/qualityprofile"] = [{"id": 1, "name": "Any"}, {"id": 4, "name": "HD-1080p"}, {"id": 5, "name": "Ultra-HD"}, {"id": 7, "name": "HD Managed"}, {"id": 8, "name": "Mine"}]
     fake.lists["/api/v3/series" if category_field == "tvCategory" else "/api/v3/movie"] = [
         {"id": 1, "qualityProfileId": 4}, {"id": 2, "qualityProfileId": 5}, {"id": 3, "qualityProfileId": 7}, {"id": 4, "qualityProfileId": 8}
@@ -499,6 +506,17 @@ def test_stock_profiles_are_removed_once_empty_so_a_request_cannot_pick_one(worl
     assert "stock profile Any removed" in capsys.readouterr().out
     fakes["radarr"].calls.clear()
     assert arr.run(cfg, keys) == 0 and ("DELETE", "/api/v3/qualityprofile/1") not in fakes["radarr"].calls, "nothing to do when converged"
+
+
+def test_a_collection_on_a_stock_profile_is_moved_so_the_profile_can_go(world, capsys) -> None:  # noqa: ANN001
+    """Live: `QualityProfile [1] is in use` - by the Radarr collection "The Super Mario Collection", not by a movie."""
+    fakes, cfg, keys = world
+    fakes["radarr"].lists["/api/v3/collection"] = [{"id": 3, "title": "The Super Mario Collection", "qualityProfileId": 1}, {"id": 4, "title": "Mine", "qualityProfileId": 8}]
+    assert arr.run(cfg, keys) == 0
+    assert [c["qualityProfileId"] for c in fakes["radarr"].lists["/api/v3/collection"]] == [7, 8], "only the collection on a stock profile moves"
+    assert "Any" not in [p["name"] for p in fakes["radarr"].lists["/api/v3/qualityprofile"]]
+    fakes["radarr"].calls.clear()
+    assert arr.run(cfg, keys) == 0 and ("PUT", "/api/v3/collection") not in fakes["radarr"].calls
 
 
 def test_a_stock_profile_that_is_still_in_use_stays(world, capsys) -> None:  # noqa: ANN001
