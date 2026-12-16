@@ -133,8 +133,10 @@ resource "talos_machine_configuration_apply" "this" {
   apply_mode = "auto"
 
   lifecycle {
-    # Re-apply config if the backing VM is recreated.
-    replace_triggered_by = [proxmox_virtual_environment_vm.this[each.key]]
+    # Re-apply config if the backing VM is recreated. Reference the id, not the resource: the resource reference also fires on every
+    # in-place VM update (RAM, balloon, ...), which re-applied the Talos config and regenerated the kubeconfig (and its "no longer
+    # marked as sensitive" warning) for a change that has nothing to do with them.
+    replace_triggered_by = [proxmox_virtual_environment_vm.this[each.key].id]
   }
 
   depends_on = [proxmox_virtual_environment_vm.this]
