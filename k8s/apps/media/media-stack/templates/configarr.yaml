@@ -1,5 +1,5 @@
 # Configarr: TRaSH Guides quality profiles / custom formats / naming for Sonarr and Radarr, from Git, plus our language
-# formats (dual audio EN+BG, then Bulgarian only, then English only). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
+# formats (tiers: Bulgarian only, then dual audio EN+BG, then English only, then the original audio). Idempotent; runs on a schedule. API keys via env (`!env`), never in the ConfigMap.
 {{- $c := .Values.configarr }}
 {{- $bg := $c.bulgarian }}
 {{- $aq := $c.anyQuality }}
@@ -19,16 +19,18 @@ data:
     recyclarrConfigUrl: https://github.com/recyclarr/config-templates
     customFormatDefinitions:
       {{- range $app, $id := dict "sonarr" $c.sonarr.languageId "radarr" $c.radarr.languageId }}
-      - trash_id: homelab-bg-audio-{{ $app }}
+      - trash_id: homelab-bg-only-{{ $app }}
         trash_scores: {default: 0}
-        trash_description: "Bulgarian audio track (parsed language)"
-        name: "BG Audio"
+        trash_description: "Tier 1: Bulgarian audio and NO English track and no Dual Audio tag"
+        name: "Bulgarian audio only"
         includeCustomFormatWhenRenaming: false
         specifications:
           - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
+          - {name: "Not English", implementation: LanguageSpecification, negate: true, required: true, fields: {value: 1}}
+          - {name: "No Dual Audio in the name", implementation: ReleaseTitleSpecification, negate: true, required: true, fields: {value: {{ $bg.dualTagRegex | toJson }}}}
       - trash_id: homelab-dual-audio-{{ $app }}
         trash_scores: {default: 0}
-        trash_description: "English AND Bulgarian audio in one release (both parsed from the name)"
+        trash_description: "Tier 2: English AND Bulgarian audio in one release (both parsed from the name)"
         name: "Dual Audio EN+BG"
         includeCustomFormatWhenRenaming: false
         specifications:
@@ -36,12 +38,21 @@ data:
           - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
       - trash_id: homelab-dual-tag-{{ $app }}
         trash_scores: {default: 0}
-        trash_description: "Dual Audio written in the name + Bulgarian"
+        trash_description: "Tier 2: Dual Audio written in the name + Bulgarian (English not parsed)"
         name: "Dual Audio tag + BG"
         includeCustomFormatWhenRenaming: false
         specifications:
           - {name: "Language: Bulgarian", implementation: LanguageSpecification, negate: false, required: true, fields: {value: {{ $id }}}}
+          - {name: "Not English", implementation: LanguageSpecification, negate: true, required: true, fields: {value: 1}}
           - {name: "Dual Audio in the name", implementation: ReleaseTitleSpecification, negate: false, required: true, fields: {value: {{ $bg.dualTagRegex | toJson }}}}
+      - trash_id: homelab-english-audio-{{ $app }}
+        trash_scores: {default: 0}
+        trash_description: "Tier 3: English audio without a Bulgarian track (original-language audio of a foreign title scores 0, tier 4)"
+        name: "English audio"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - {name: "Language: English", implementation: LanguageSpecification, negate: false, required: true, fields: {value: 1}}
+          - {name: "Not Bulgarian", implementation: LanguageSpecification, negate: true, required: true, fields: {value: {{ $id }}}}
       - trash_id: homelab-sd-only-bg-{{ $app }}
         trash_scores: {default: 0}
         trash_description: "Standard definition (below 720p) WITHOUT Bulgarian audio: scored sdScore, the last resort behind every HD release"
@@ -95,12 +106,12 @@ data:
           - template: {{ . }}
           {{- end }}
         custom_formats:
-          - trash_ids: [homelab-bg-audio-{{ $app }}]
-            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.audioScore }}}]
-          - trash_ids: [homelab-dual-audio-{{ $app }}]
-            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualAudioScore }}}]
-          - trash_ids: [homelab-dual-tag-{{ $app }}]
-            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualTagScore }}}]
+          - trash_ids: [homelab-bg-only-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.bulgarianOnlyScore }}}]
+          - trash_ids: [homelab-dual-audio-{{ $app }}, homelab-dual-tag-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.dualScore }}}]
+          - trash_ids: [homelab-english-audio-{{ $app }}]
+            assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $bg.englishScore }}}]
           - trash_ids: [homelab-sd-only-bg-{{ $app }}]
             assign_scores_to: [{name: {{ $a.profile | toJson }}, score: {{ $aq.sdScore }}}]
           - trash_ids: [homelab-foreign-audio-{{ $app }}]
@@ -121,7 +132,7 @@ data:
         quality_profiles:
           - name: {{ $a.profile | toJson }}
             reset_unmatched_scores: {enabled: true}
-            upgrade: {allowed: true, until_quality: {{ $aq.group | toJson }}, until_score: 10000}
+            upgrade: {allowed: true, until_quality: {{ $aq.group | toJson }}, until_score: {{ $bg.upgradeUntilScore }}}
             min_format_score: 0
             {{- if $a.profileLanguage }}
             language: {{ $a.profileLanguage }}
