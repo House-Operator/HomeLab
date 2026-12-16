@@ -58,11 +58,11 @@ audit:
 # Postgres for Sonarr, Radarr, Prowlarr, Seerr and Bazarr (CloudNativePG, same pattern as authentik-db): SQLite on a zvol is the
 # random-write workload we avoid, and CNPG gives failover and backups. The arrs do NOT create their own databases:
 # the managed roles + Database objects in templates/arr-db.yaml do. Passwords: scripts/media-secrets.py (Secret arr-db-<role>).
-# The image is tracked by Renovate within major 17 (patch/minor releases and digest refreshes roll the three instances one by one, the
+# The image is tracked by Renovate within major 17 (patch/minor releases and digest refreshes roll the two instances one by one, the
 # primary last); a MAJOR is never proposed (.github/renovate.json5): that needs a CNPG major-upgrade plan.
 db:
   name: arr-db
-  instances: 3
+  instances: 2
   image:
     repository: ghcr.io/cloudnative-pg/postgresql
     # renovate: depName=ghcr.io/cloudnative-pg/postgresql
