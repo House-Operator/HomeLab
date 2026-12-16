@@ -150,12 +150,15 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   account cover Bulgarian: `subssabbz`, `subsunacs`, `yavkanet`, `vladoonmooo` (plus `podnapisi`, embedded subs). OpenSubtitles.com is added when
   its credentials are sealed. `minimum_score` 80 (series) / 65 (movies) is lower than Bazarr's default on purpose: Bulgarian providers rarely match a
   release name exactly. Raise it if wrong subtitles show up.
-- **Dual audio "when possible"**: nothing can be forced, a release either carries a Bulgarian track or it does not. Configarr adds our custom
-  formats to the profiles (`values.yaml` -> `configarr.bulgarian`): **BG Audio** (+500, Sonarr/Radarr parsed Bulgarian from the release name),
-  **Dual Audio EN+BG** (+2000, English AND Bulgarian parsed), **Dual Audio tag + BG** (+2000, "Dual Audio" in the name). They stack (a dual release = 2500+, above
-  TRaSH's best English tier of ~2100 with bonuses), so the best Bulgarian/dual release wins over a better group's English-only one, but never over TRaSH's negative "unwanted" formats or below the
-  profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`, "BG subs" does not count) —
-  verified with release-push tests on the pinned images. A release whose name does not say it has Bulgarian audio cannot be detected.
+- **Language tiers (strict)**: nothing can be forced, a release either carries a Bulgarian track or it does not. Configarr adds our custom
+  formats to the Sonarr and Radarr profiles (`values.yaml` -> `configarr.bulgarian`, identical numbers for both), best first: **(1) Bulgarian audio
+  only** (+7500: Bulgarian parsed, no English, no "Dual Audio" tag), **(2) dual audio** (+5000: "Dual Audio EN+BG", or "Dual Audio tag + BG"), **(3) English
+  only** (+2500), **(4) the title's own original audio** (0). The tiers are exclusive (a release matches one) and each tier's WORST release outranks the
+  BEST of the tier below (a test pins it against `qualityScoreMax` = TRaSH's best formats + the resolution bonus), so the language decides before the quality:
+  an SD Bulgarian release beats an HD dual one, which beats a Remux-quality English one. They never beat TRaSH's negative "unwanted" formats (-10000)
+  or the profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`; "BG subs" does not
+  count). A release whose name does not say it has Bulgarian audio cannot be detected (it lands in the English tier, or, once imported, Sonarr/Radarr
+  read the real audio tracks and re-score the file).
 - **What gets downloaded automatically (profile rules, `values.yaml` -> `configarr`)**, the same for Sonarr and Radarr: any English or Bulgarian release is acceptable
   unless TRaSH marks it unusable (LQ groups, BR-DISK, upscales, ...: -10000). Deliberately NOT refused any more, because old series were left with nothing
   to download (Boston Legal: every 70-127-seed season pack is x265; Elementary: RARBG/ZMNT x265 packs): **x265 (HD)** scores 0 (was -10000, so x264 and
