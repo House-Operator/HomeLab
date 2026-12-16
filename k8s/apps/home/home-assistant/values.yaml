@@ -66,11 +66,13 @@ database:
   # scripts/seal-haos-secrets.sh. Used by CNPG for the owner role and by HA to build HA_DB_URL —
   # nothing is generated at runtime, so the password only exists in the SealedSecret.
   appSecretName: home-assistant-db-app
-  # 3 = primary + two streaming (asynchronous) replicas, spread 2 + 1 over the two workers (hard topology spread in the template, so a
-  # node loss always leaves at least one instance); CloudNativePG fails over by itself and HA keeps using the `-rw` Service, which
-  # follows the primary. Replication is NOT a backup: all copies sit on the same Proxmox host and a bad write/DROP replicates too.
-  # Draining a worker: promote an instance on the other one first (`kubectl cnpg promote`).
-  instances: 3
+  # 2 = primary + one streaming (asynchronous) replica on another node; CloudNativePG fails over by itself and HA keeps
+  # using the `-rw` Service, which follows the primary. Replication is NOT a backup: both copies sit on the same Proxmox
+  # host and a bad write/DROP replicates too. The anti-affinity is `required`: primary and replica are never on the same
+  # worker (the default `preferred` put both on one node when the other was full). With one worker down the replica stays
+  # Pending and the primary runs alone; to drain a node promote the replica on the other one first (`kubectl cnpg promote`).
+  antiAffinity: required
+  instances: 2
   image:
     repository: ghcr.io/cloudnative-pg/postgresql
     # renovate: depName=ghcr.io/cloudnative-pg/postgresql

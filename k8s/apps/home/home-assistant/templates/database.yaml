@@ -17,17 +17,7 @@ spec:
   resources:
     {{- toYaml $db.resources | nindent 4 }}
   affinity:
-    # Off on purpose: 3 instances on 2 workers means two share a node, which `required` anti-affinity can never place. The hard spread rule
-    # below keeps every worker hosting at least one instance (2 + 1) instead, so primary and a replica never both die with one node.
-    enablePodAntiAffinity: false
-  topologySpreadConstraints:
-    - maxSkew: 1
-      topologyKey: kubernetes.io/hostname
-      whenUnsatisfiable: DoNotSchedule
-      nodeTaintsPolicy: Honor   # tainted / cordoned / NotReady nodes are not domains: with one worker down the instances go on the other
-      labelSelector:
-        matchLabels:
-          cnpg.io/cluster: {{ $db.name }}
+    podAntiAffinityType: {{ $db.antiAffinity }}
   postgresql:
     parameters:
       {{- toYaml $db.parameters | nindent 6 }}
