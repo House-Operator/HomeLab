@@ -161,6 +161,17 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   or the profile minimum. The formats evaluate the language Sonarr/Radarr PARSE from the title (`BG`, `BGAUDIO`, `Bulgarian`, `ENG.BG`; "BG subs" does not
   count). A release whose name does not say it has Bulgarian audio cannot be detected (it lands in the English tier, or, once imported, Sonarr/Radarr
   read the real audio tracks and re-score the file).
+- **Multi-season packs** (`season-packs` CronJob, `files/season_packs.py`, `seasonPacks` in `values.yaml`): Sonarr itself refuses a release that holds
+  several seasons ("Multi-season releases are not supported"), however good the profile score. Every 30 minutes this job looks at series with missing
+  aired episodes in 2+ seasons, reads Sonarr's own release list and takes the best pack that covers 2+ of those seasons: language tier first (Bulgarian
+  only > dual > English > original), then seasons covered, then seeders. Everything else Sonarr checks still holds (blocklist, seeders, foreign audio,
+  negative scores, the series name in the title); unknown quality is accepted only for Bulgarian-only/dual packs; a pack bigger than `maxPackGiB` or
+  that would leave less than `minFreeGiB` free is skipped. It grabs through Sonarr (override grab, exactly the missing episodes), so the download is
+  tracked, in the `tv` category and cleaned by Cleanuparr (a dead pack is removed and blocklisted, the next candidate follows on the next run); a
+  finished pack Sonarr leaves unimported is imported file by file. Seasons a pack does not cover (a pack S01-S03 leaves S04-S07) stay with Sonarr's
+  own searches: single episodes, season packs, other multi-season packs. **It starts as a dry run** (`seasonPacks.dryRun: true`: the log says what it
+  would grab); set it to false after the first logged pick looks right. The mis-parsed bundles ("S01 to 5" read as season 1) are still blocked for Sonarr
+  by the `Multi-season pack` format; this job judges them itself and sees that they hold several seasons.
 - **What gets downloaded automatically (profile rules, `values.yaml` -> `configarr`)**, the same for Sonarr and Radarr: any English or Bulgarian release is acceptable
   unless TRaSH marks it unusable (LQ groups, BR-DISK, upscales, ...: -10000). Deliberately NOT refused any more, because old series were left with nothing
   to download (Boston Legal: every 70-127-seed season pack is x265; Elementary: RARBG/ZMNT x265 packs): **x265 (HD)** scores 0 (was -10000, so x264 and

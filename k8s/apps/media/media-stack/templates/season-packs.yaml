@@ -1,0 +1,69 @@
+# season-packs: grabs multi-season packs that Sonarr refuses by itself (files/season_packs.py, see `seasonPacks` in values.yaml).
+{{- $s := .Values.seasonPacks }}
+{{- $b := .Values.bootstrap }}
+{{- $ns := .Release.Namespace }}
+{{- $cfg := dict "url" (printf "http://sonarr:%v" .Values.arr.sonarr.port) "dryRun" $s.dryRun "seriesPerRun" $s.seriesPerRun "rotationSeconds" $s.rotationSeconds "maxPackGiB" $s.maxPackGiB "minFreeGiB" $s.minFreeGiB "minSeeders" $s.minSeeders "minFormatScore" $s.minFormatScore "multiSeasonFormat" $s.multiSeasonFormat "multiSeasonScore" .Values.configarr.multiSeason.blockScore }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: season-packs
+  namespace: {{ $ns }}
+data:
+  season-packs.json: |
+    {{- $cfg | toPrettyJson | nindent 4 }}
+  season_packs.py: |
+    {{- .Files.Get "files/season_packs.py" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: season-packs
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $s.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1500
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: season-packs
+        spec:
+          restartPolicy: Never
+          {{- include "media-stack.podSpec" . | nindent 10 }}
+          containers:
+            - name: season-packs
+              image: {{ $b.image.repository }}:{{ $b.image.tag }}
+              command: ["python", "-I", "/scripts/season_packs.py"]
+              securityContext:
+                {{- include "media-stack.containerSecurity" . | nindent 16 }}
+              env:
+                - name: SEASON_PACKS_CONFIG
+                  value: /scripts/season-packs.json
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+                - name: SONARR_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: arr-api-keys
+                      key: SONARR_API_KEY
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: season-packs
