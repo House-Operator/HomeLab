@@ -53,7 +53,8 @@ codeServer:
       cpu: 50m
       memory: 256Mi
     limits:
-      memory: 1Gi
+      # 1 GiB was hit (986 MiB used with the extension host + the Claude Code extension): an OOM kill drops the editor session.
+      memory: 2Gi
 
 # Recorder database: CloudNativePG Cluster in this namespace (operator: k8s/infra/database/cloudnative-pg).
 # HA gets env HA_DB_URL built from the sealed app secret (see templates/deployment.yaml), and configuration.yaml uses
