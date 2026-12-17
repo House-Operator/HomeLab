@@ -9,16 +9,10 @@ spec:
   from:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
-      namespace: esphome
-    - group: gateway.networking.k8s.io
-      kind: HTTPRoute
       namespace: haos
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       namespace: media-stack
-    - group: gateway.networking.k8s.io
-      kind: HTTPRoute
-      namespace: mqtt-explorer
   to:
     - group: ""
       kind: Service
