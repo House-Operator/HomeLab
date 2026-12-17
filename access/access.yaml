@@ -47,12 +47,12 @@ systems:
     esphome:
       title: ESPHome Device Builder
       host: esphome.hass.lan
-      upstream: http://esphome.esphome.svc.cluster.local:6052
+      upstream: http://esphome.haos.svc.cluster.local:6052
       teams: [admins]
     mqtt:
       title: MQTT Explorer
       host: mqtt.hass.lan
-      upstream: http://mqtt-explorer.mqtt-explorer.svc.cluster.local:4000
+      upstream: http://mqtt-explorer.haos.svc.cluster.local:4000
       teams: [admins]
     # The media stack (k8s/apps/media/media-stack): the arr UIs have no login of their own (AUTH__METHOD=External).
     # Admins only: none of them has a read-only mode. Watching/requesting is Jellyfin / Seerr (their own accounts).

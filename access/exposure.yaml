@@ -111,7 +111,7 @@ entries:
       embedded outpost authenticates and proxies by Host to the upstream in access/access.yaml.
 
   esphome:
-    namespace: esphome
+    namespace: haos
     tool: esphome
     service: authentik-server
     port: 80
@@ -124,7 +124,7 @@ entries:
       ESPHome Device Builder behind authentik SSO (outpost proxies to the upstream in access/access.yaml).
 
   mqtt:
-    namespace: mqtt-explorer
+    namespace: haos
     tool: mqtt
     service: authentik-server
     port: 80
