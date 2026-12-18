@@ -29,6 +29,13 @@ mqtt:
   username: !secret k8s_mqtt_username
   password: !secret k8s_mqtt_password
   discovery: true
+  # The default (`legacy`) unique id is ESP<type><object_id> - no device in it - so devices sharing entity names (the
+  # AC units, uptime/wifi/restart on every device) collide and Home Assistant ignores all but the first ("Platform mqtt
+  # does not generate unique IDs"). `mac` makes it <mac>-<type>-<hash>. Needs a re-flash of each device; HA then creates
+  # NEW entities (delete the orphaned old ones, and run `esphome clean-mqtt` to purge stale retained discovery topics).
+  # Kept on MQTT (not the native API only) because HA runs on the pod network: no mDNS, so new devices are only
+  # auto-discovered through the broker.
+  discovery_unique_id_generator: mac
 
 time:
   - platform: homeassistant
