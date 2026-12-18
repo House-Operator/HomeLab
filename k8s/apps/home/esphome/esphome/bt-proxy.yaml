@@ -114,3 +114,36 @@ text_sensor:
     reset_reason:
       name: "Last Reset Reason"
       entity_category: diagnostic
+
+# Wake-on-LAN as a Home Assistant action, so any MAC can be passed in: `esphome.bluetooth_proxy_wake_on_lan` with
+# `mac: "AA:BB:CC:DD:EE:FF"`. Home Assistant runs on the pod network, where a Wake-on-LAN broadcast never reaches the
+# LAN; this device sits on the LAN itself, so it sends the magic packet (6 x 0xFF, then the MAC 16 times, UDP port 9,
+# limited broadcast 255.255.255.255) instead.
+udp:
+  - id: wol_udp
+    addresses:
+      - 255.255.255.255
+    port: 9
+
+api:
+  actions:
+    - action: wake_on_lan
+      variables:
+        mac: string
+      then:
+        - udp.write:
+            id: wol_udp
+            data: !lambda |-
+              std::vector<uint8_t> packet;
+              unsigned int m[6];
+              if (sscanf(mac.c_str(), "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) != 6 &&
+                  sscanf(mac.c_str(), "%x-%x-%x-%x-%x-%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) != 6) {
+                ESP_LOGW("wol", "invalid MAC address '%s', nothing sent", mac.c_str());
+                return packet;
+              }
+              packet.assign(6, 0xFF);
+              for (int i = 0; i < 16; i++)
+                for (int j = 0; j < 6; j++)
+                  packet.push_back(static_cast<uint8_t>(m[j]));
+              ESP_LOGI("wol", "magic packet for %s", mac.c_str());
+              return packet;
