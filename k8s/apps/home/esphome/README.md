@@ -24,13 +24,24 @@ Notes: no mDNS in the pod network: device status is by ping (`ESPHOME_DASHBOARD_
 devices with `use_address:` or a static IP are fine; `*.local` names will not resolve from the pod. Do not flash from the old
 add-on and this dashboard at the same time.
 
-## Home Assistant integration (native API only, no MQTT)
+## Home Assistant integration (native API; MQTT only for discovery)
 
-The devices have **no MQTT client**: every entity reaches Home Assistant through its native API (port 6053,
-Noise-encrypted, key = `k8s_api_encryption_key` in `secrets.yaml`) and the `esphome` integration. Home Assistant
-runs on the pod network, so mDNS/zeroconf discovery (and with it the "Discovered" card) does **not** work: each device
-is added **once, by IP**: Settings -> Devices & services -> Add integration -> ESPHome -> host = the IP below, port 6053,
-paste the encryption key. After that Home Assistant reconnects by itself, also after restarts and device reboots.
+Entities reach Home Assistant through the **native API** (port 6053, Noise-encrypted, key = `k8s_api_encryption_key` in
+`secrets.yaml`) and the `esphome` integration, never as MQTT entities. Home Assistant runs on the pod network, so mDNS
+discovery does not reach it. Instead every device keeps a small MQTT client (`common/base.yaml`: `discovery: false`,
+`discover_ip: true`, `topic_prefix: null`) whose only job is to announce itself on the broker (mosquitto of the
+zigbee2mqtt unit) as `esphome/discover/<name>` with its IP. The `esphome` integration subscribes to `esphome/discover/#`,
+so a new or re-flashed device shows up under Settings -> Devices & services as **Discovered**: click Configure and paste
+the encryption key.
+
+This needs Home Assistant's **MQTT integration** (Settings -> Devices & services -> Add integration -> MQTT, broker
+`mosquitto.zigbee2mqtt.svc.cluster.local`, port 1883, the broker credentials): the `esphome/discover/#` hook of the ESPHome
+integration is served by it. Add it only AFTER the retained topics `homeassistant/#` of the old MQTT-entity setup are deleted
+from the broker (MQTT Explorer), otherwise it brings the old duplicate MQTT entities back. The devices publish no MQTT
+entities any more, so after that the MQTT integration lists nothing from them.
+
+Not discovered (add by IP: Settings -> Devices & services -> Add integration -> ESPHome -> host, port 6053, key):
+`esp32-voip` (door-intercom; it does not include `common/base.yaml`) and any device that is not yet flashed with this config.
 
 | Device (config)                 | IP (seen on the LAN)                         |
 |---------------------------------|----------------------------------------------|
@@ -46,12 +57,15 @@ paste the encryption key. After that Home Assistant reconnects by itself, also a
 | wemos-relay                     | 10.0.100.2 (WireGuard tunnel address)        |
 | esp32-voip (door-intercom)      | not announced; look it up in your router     |
 
-Checks: the Home Assistant pod reaches port 6053 on all of the above (verified with a TCP connect from the pod).
-Because there is no mDNS, **the IP must not change**: Home Assistant cannot find a device that moved. Give each device a
-DHCP reservation (or enable its `manual_ip:`, commented out in some configs). To verify afterwards: Settings -> Devices &
-services -> ESPHome lists all 11 devices as connected, and nothing is left under Settings -> MQTT.
+The Home Assistant pod reaches port 6053 on all of the above (TCP connect from the pod). Because Home Assistant has no
+mDNS, a device whose **IP changes** is only found again through its next `esphome/discover` announcement: still give each
+device a DHCP reservation (or enable its `manual_ip:`, commented out in some configs).
 
-Rolling this out: flash each device (the dashboard shows an update per device once this is merged), then add it as above.
-Retained discovery messages of the old MQTT setup stay on the broker (`homeassistant/#` and `esphome/discover/#`);
-clear them with MQTT Explorer (delete the topics) or Home Assistant will recreate the old MQTT entities if you ever
-add the MQTT integration again.
+Checks afterwards: Settings -> Devices & services -> ESPHome lists the devices as connected, and the MQTT integration shows
+**no** devices/entities from them. If it does, retained discovery topics of the old setup are still on the broker: delete
+`homeassistant/#` (and the stale `esphome/discover/adrian-ac`) with MQTT Explorer.
+
+Rollout: merge, flash each device from the dashboard; a device announces itself on the next boot.
+
+Other discovery (Cast, AirPlay, SSDP, DHCP) of *non-ESPHome* devices still does not work from the pod network
+(Apple TV / LG webOS: add by IP, or run Home Assistant with `hostNetwork`, see the Home Assistant README).

@@ -8,8 +8,10 @@
 # A device that still has to migrate from a password to encryption keeps its own
 # `ota:` entry with `allow_plaintext_upload: true` for the one install (it merges with this one).
 #
-# NO MQTT client: entities reach Home Assistant only through the native API (the `esphome` integration). Home
-# Assistant runs on the pod network, so mDNS discovery does not reach it: add each device once BY IP (README.md).
+# MQTT is used ONLY so that Home Assistant can discover the devices: entities reach Home Assistant through the native API
+# (the `esphome` integration), never as MQTT entities. Home Assistant runs on the pod network, so mDNS discovery does not
+# reach it; instead each device announces its IP on `esphome/discover/<name>` and the integration's MQTT discovery
+# (manifest `mqtt: esphome/discover/#`) offers it for adoption. See README.md.
 #
 # The web UI uses digest auth and its plaintext upload endpoint is disabled (`ota: false`),
 # so OTA only works over the encrypted esphome platform.
@@ -26,6 +28,16 @@ ota:
 
 logger:
   level: INFO
+
+mqtt:
+  broker: !secret k8s_mqtt_broker_ip
+  username: !secret k8s_mqtt_username
+  password: !secret k8s_mqtt_password
+  # No MQTT entities (they would duplicate the API ones and collide on their ids): no entity discovery and no
+  # per-entity state topics (topic_prefix: null). `discover_ip` stays on: it is the `esphome/discover/<name>` announcement.
+  discovery: false
+  discover_ip: true
+  topic_prefix: null
 
 time:
   - platform: homeassistant
