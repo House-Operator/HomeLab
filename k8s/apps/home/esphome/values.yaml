@@ -2,6 +2,11 @@
 # comment directly above `tag:`, tag "<tag>@sha256:<digest>".
 replicas: 1
 
+# Timezone of the dashboard container (env TZ). ESPHome compiles the timezone of the BUILD HOST into every device that has a
+# `time:` block without its own `timezone:` ("Detected timezone ..."); without this the pod is UTC and so is the firmware.
+# Same zone as Home Assistant (k8s/apps/home/home-assistant/values.yaml).
+timezone: Europe/Sofia
+
 image:
   repository: ghcr.io/esphome/esphome
   # renovate: depName=ghcr.io/esphome/esphome

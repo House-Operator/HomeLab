@@ -33,6 +33,9 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
           env:
+            # Build host timezone = the timezone ESPHome compiles into every device's `time:` block that sets none.
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
             # No mDNS in the pod network: the dashboard shows device status by pinging their address.
             - name: ESPHOME_DASHBOARD_USE_PING
               value: "true"
