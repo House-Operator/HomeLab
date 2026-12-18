@@ -203,3 +203,19 @@ misconfigurations:
       Configarr's config.yml (same entry, media-stack): `api_key: !env SONARR_API_KEY` is an environment-variable
       REFERENCE; the key itself comes from the sealed `arr-api-keys` Secret into the CronJob's env. Bazarr's seed
       `apikey: __BAZARR_API_KEY__` is a PLACEHOLDER that the seed-config initContainer replaces from that same Secret.
+
+  - id: AVD-KSV-01010
+    paths:
+      - k8s/apps/home/esphome/templates/configmap.yaml
+    statement: >-
+      False positive: the ESPHome device configs are shipped verbatim and only mention key NAMES such as `private_key` /
+      `peer_public_key` (wemos-relay.yaml); every value is an ESPHome `!secret <name>` reference. The values live in
+      secrets.yaml, which is git-ignored and shipped as the SealedSecret `esphome-secrets`, never in a ConfigMap.
+
+  - id: AVD-KSV-0109
+    paths:
+      - k8s/apps/home/esphome/templates/configmap.yaml
+    statement: >-
+      False positive on FIELD NAMES: the ESPHome device configs are shipped verbatim and every `password:` / `key:` value
+      is an ESPHome `!secret <name>` reference (esphome-common, esp32-voip, garage, wemos-relay). The values live in
+      secrets.yaml, which is git-ignored and shipped as the SealedSecret `esphome-secrets`, never in a ConfigMap.

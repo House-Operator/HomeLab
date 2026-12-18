@@ -1,0 +1,26 @@
+# One ConfigMap per device config in esphome/ (the YAML files themselves are shipped verbatim, `!secret` / `!include` tags and all),
+# plus one for the shared esphome/common/ packages that the devices `!include`.
+{{- range $file := include "esphome.devices" . | fromJsonArray }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: esphome-{{ trimSuffix ".yaml" $file | replace "_" "-" }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: esphome
+data:
+  {{ $file }}: {{ $.Files.Get (printf "esphome/%s" $file) | toJson }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: esphome-common
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: esphome
+data:
+  {{- range $path, $_ := .Files.Glob "esphome/common/*.yaml" }}
+  {{ base $path }}: {{ $.Files.Get $path | toJson }}
+  {{- end }}

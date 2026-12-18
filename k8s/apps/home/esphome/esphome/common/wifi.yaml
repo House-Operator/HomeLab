@@ -1,0 +1,13 @@
+# Wi-Fi for devices on the main network, with a fallback hotspot named ${name}-fallback.
+# Needs the `name` substitution. Per-device options (power_save_mode, output_power, ...)
+# go in the device file and merge with this block.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  fast_connect: true
+  reboot_timeout: 15min
+  ap:
+    ssid: ${name}-fallback
+    password: !secret wifi_password
+
+captive_portal:

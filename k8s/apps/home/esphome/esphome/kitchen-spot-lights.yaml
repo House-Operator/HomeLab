@@ -1,0 +1,90 @@
+substitutions:
+  name: kitchen-spot-lights
+  update_interval: 60s
+
+esphome:
+  name: ${name}
+  project:
+    name: "Sonoff.relay"
+    version: "POWR2"
+
+packages:
+  base: !include common/base.yaml
+  wifi: !include common/wifi.yaml
+
+esp8266:
+  board: esp01_1m
+
+logger:
+  baud_rate: 0
+
+# UART Configuration
+uart:
+  rx_pin: RX
+  baud_rate: 4800
+  parity: EVEN
+  stop_bits: 1
+  data_bits: 8
+
+# Binary Sensors
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: True
+    name: "Kitchen Spot Lights Button"
+    on_press:
+      - light.toggle: kitchen_spot_lights
+
+# Power Measurement Sensors
+sensor:
+  - platform: cse7766
+    current:
+      name: "Kitchen Spot Lights Current"
+      filters:
+        - throttle_average: ${update_interval}
+    voltage:
+      name: "Kitchen Spot Lights Voltage"
+      filters:
+        - throttle_average: ${update_interval}
+    power:
+      name: "Kitchen Spot Lights Power"
+      filters:
+        - throttle_average: ${update_interval}
+    energy:
+      name: "Kitchen Spot Lights Energy"
+      filters:
+        - throttle: ${update_interval}
+    apparent_power:
+      name: "Kitchen Spot Lights Apparent Power"
+      filters:
+        - throttle_average: ${update_interval}
+    power_factor:
+      name: "Kitchen Spot Lights Power Factor"
+      filters:
+        - throttle_average: ${update_interval}
+
+# GPIO Output for Relay
+output:
+  - platform: gpio
+    id: relay_output
+    pin: GPIO12
+
+# Status LED
+light:
+  - platform: status_led
+    name: "Kitchen Spot Lights Status LED"
+    id: kitchen_spot_lights_led
+    pin:
+      number: GPIO13
+      inverted: True
+  - platform: binary
+    name: "Kitchen Spot Lights"
+    id: kitchen_spot_lights
+    output: relay_output
+
+button:
+  - platform: restart
+    name: "Restart"
+    icon: mdi:restart

@@ -115,6 +115,9 @@ jobs:
           # plain YAML and stay covered.
           import os
           skip = tuple(os.path.dirname(c) + "/templates/" for c in glob.glob("k8s/**/Chart.yaml", recursive=True))
+          # ESPHome device configs use the ESPHome-only tags `!include` / `!secret`, which safe_load rejects;
+          # they are shipped verbatim as ConfigMaps and validated by ESPHome itself.
+          skip += ("k8s/apps/home/esphome/esphome/",)
           bad = []
           for f in glob.glob("**/*.yaml", recursive=True) + glob.glob("**/*.yml", recursive=True):
               if f.startswith(skip):

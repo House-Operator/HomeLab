@@ -1,0 +1,10 @@
+# Mitsubishi Heavy AC controller. Everything except the two values below lives in
+# common/mhi-ac.yaml, so all AC units stay identical.
+
+substitutions:
+  name: living-room-ac
+  frame_size: "20"
+  # Optional DS18B20 room sensor on this unit (see common/mhi-ac.yaml): 0x3700000085899b28
+
+packages:
+  mhi_ac: !include common/mhi-ac.yaml

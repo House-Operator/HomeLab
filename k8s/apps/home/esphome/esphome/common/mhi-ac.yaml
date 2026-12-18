@@ -1,0 +1,120 @@
+# Shared definition for every Mitsubishi Heavy AC controller (MHI-AC-Ctrl on a Wemos D1 mini).
+#
+# Include it from a device file; the only inputs are two substitutions:
+#   name        device name, also used for the fallback hotspot (${name}-fallback)
+#   frame_size  20 or 33. 33 = WF-RAC extended frames: horizontal vanes and 3D auto only
+#               report on 33, so those entities stay unknown on 20 units.
+#
+# Copy this whole `common/` folder next to the device files in the ESPHome config directory.
+# Shared infrastructure (api, ota, mqtt, time, logger, wifi) comes from base.yaml and wifi.yaml.
+
+packages:
+  base: !include base.yaml
+  wifi: !include wifi.yaml
+
+esphome:
+  name: ${name}
+  friendly_name: ${name}
+  min_version: 2024.6.0
+  platformio_options:
+    board_build.f_cpu: 160000000L
+
+esp8266:
+  board: d1_mini
+
+logger:
+  baud_rate: 0   # the AC bus uses the hardware UART pins
+
+wifi:
+  power_save_mode: none
+  output_power: 20.0
+
+external_components:
+  - source: github://BatCaveOrg/MHI-AC-Ctrl-ESPHome@v4.3.1-sck
+    components: [MhiAcCtrl]
+
+MhiAcCtrl:
+  frame_size: ${frame_size}
+  # external_temperature_sensor: ds18b20_temp
+
+one_wire:
+  - platform: gpio
+    pin: GPIO4
+
+climate:
+  - platform: MhiAcCtrl
+    name: "MHI Air Conditioner"
+
+select:
+  - platform: MhiAcCtrl
+    vertical_vanes:
+      name: Fan Control Up Down
+    horizontal_vanes:
+      name: Fan Control Left Right
+
+switch:
+  - platform: MhiAcCtrl
+    vanes_3d_auto:
+      name: "3D Auto"
+
+binary_sensor:
+  - platform: MhiAcCtrl
+    defrost:
+      name: "Defrost"
+    vanes_3d_auto_enabled:
+      name: "3D Auto"
+
+sensor:
+  - platform: MhiAcCtrl
+    outdoor_temperature:
+      name: "Outdoor temperature"
+      id: outdoor_temperature
+    return_air_temperature:
+      name: "Return air temperature"
+    compressor_frequency:
+      name: "Compressor frequency"
+    error_code:
+      name: "Error code"
+    current_power:
+      name: "Current power"
+      id: ac_current_power
+      on_value:
+        then:
+          - sensor.template.publish:
+              id: power
+              state: !lambda "return id(ac_current_power).state * id(grid_voltage);"
+  # - platform: dallas_temp
+  #   address: <your DS18B20 address>
+  #   id: ds18b20_temp
+  #   name: "Room temperature"
+  #   update_interval: 30s
+  - platform: template
+    name: "MHI - Current Power"
+    id: "power"
+    unit_of_measurement: W
+    icon: mdi:lightning-bolt
+  - platform: total_daily_energy
+    name: "MHI - Daily Energy"
+    power_id: "power"
+    filters:
+      - multiply: 0.001
+      - throttle: 300s
+    unit_of_measurement: kWh
+    method: left
+    icon: mdi:lightning-bolt
+  - platform: uptime
+    name: Uptime
+  - platform: wifi_signal
+    name: WiFi Signal
+    update_interval: 60s
+
+globals:
+  - id: grid_voltage
+    type: int
+    restore_value: no
+    initial_value: "230"
+
+button:
+  - platform: restart
+    name: "Restart"
+    icon: mdi:restart

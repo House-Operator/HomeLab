@@ -64,3 +64,7 @@ __pycache__/
 .ruff_cache/
 plan-verify.md
 *gpg*
+
+# ESPHome plaintext secrets (the sealed version k8s/apps/home/esphome/templates/secrets.sealedsecret.yaml is committed;
+# regenerate it with scripts/seal-esphome-secrets.sh)
+k8s/apps/home/esphome/esphome/secrets.yaml
