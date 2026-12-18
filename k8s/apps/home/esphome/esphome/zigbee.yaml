@@ -1,0 +1,160 @@
+substitutions:
+  #Name your Gateway
+  device_name: zigbee
+  #Home Assistant Name
+  friendly_name: ZS Gateway - Zigbee & BTProxy
+
+esphome:
+  name: "${device_name}"
+  name_add_mac_suffix: false
+  project:
+    name: langw.mixed
+    version: "1.0"
+
+packages:
+  base: !include common/base.yaml
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+    advanced:
+      sram1_as_iram: true      # +40KB IRAM (bootloader supports it on this rev1 chip)
+      flash_chip: generic      # generic flash driver — saves IRAM
+
+#Ethernet connection information
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    mode: CLK_EXT_IN
+    pin: 0
+  phy_addr: 1
+  power_pin: GPIO16
+  # manual_ip:
+  #   static_ip: 10.10.4.107
+  #   gateway: 10.10.4.1
+  #   subnet: 255.255.255.0
+  #   dns1: 10.10.6.6
+  # domain: .lan
+
+#ESPHome Bluetooth_proxy settings
+dashboard_import:
+  # Pinned to a commit instead of @main for reproducibility (2024-03-22 HEAD).
+  package_import_url: github://mercenaruss/zigstar_gateways//files/ESP-HOME/zigstar-gw-lan/langw-mixed.yaml@00ddb35e4cfd36ea69d3b93201f4a99546fab4e2
+
+# BLE proxy removed: a dedicated bluetooth-proxy handles BLE, so this Zigbee
+# coordinator keeps the full radio/CPU for the timing-sensitive CC2652 serial bridge.
+
+#External component Stream Server
+# Pinned to oxan PR #74 (Pioszym:fix/half-open-clients) which reaps clients that
+# vanish without a clean FIN. Upstream master reaps only on ECONNRESET, so a
+# killed/disconnected Zigbee client surfaces as errno 128 (ENOTCONN) / EPIPE and
+# is never removed -> read+write retried every loop -> log flood. Pinned to the
+# exact commit (not the branch) so a force-push can't change what we build.
+# Revert to github://oxan/esphome-stream-server once the PR is merged upstream.
+external_components:
+  - source: github://Pioszym/esphome-stream-server@c4a359b8ddfcde5cff7c5c8bdfb82742bae00c3d
+
+## Safe Mode
+button:
+- platform: safe_mode
+  name: Safe Mode Boot
+  entity_category: diagnostic
+
+# Extra sensor to keep track of gateway uptime
+text_sensor:
+  - platform: template
+    name: "${friendly_name} Uptime"
+    lambda: |-
+      uint32_t dur = id(uptime_s).state;
+      int dys = 0;
+      int hrs = 0;
+      int mnts = 0;
+      if (dur > 86399) {
+        dys = trunc(dur / 86400);
+        dur = dur - (dys * 86400);
+      }
+      if (dur > 3599) {
+        hrs = trunc(dur / 3600);
+        dur = dur - (hrs * 3600);
+      }
+      if (dur > 59) {
+        mnts = trunc(dur / 60);
+        dur = dur - (mnts * 60);
+      }
+      char buffer[17];
+      sprintf(buffer, "%ud %02uh %02um %02us", dys, hrs, mnts, dur);
+      return {buffer};
+    icon: mdi:clock-start
+    update_interval: 60s
+
+#Uptime
+sensor:
+  - platform: uptime
+    id: uptime_s
+    update_interval: 60s
+
+# Device functions:
+switch:
+  - platform: restart
+    name: "Gateway Restart"
+
+  - platform: gpio
+    pin: 33
+    id: zRST_gpio
+    inverted: yes
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    name: "Zigbee RST"
+    icon: mdi:toggle-switch
+    id: zRST
+    turn_on_action:
+      - switch.turn_on: zRST_gpio
+      - delay: 15ms
+      - switch.turn_off: zRST_gpio
+
+  - platform: gpio
+    pin: 32
+    name: "Zigbee BSL"
+    icon: mdi:toggle-switch
+    id: zBSL
+    inverted: yes
+    restore_mode: ALWAYS_OFF
+    internal: true
+
+  - platform: template
+    name: "Firmware Update"
+    icon: mdi:cellphone-arrow-down
+    turn_on_action:
+      - script.execute: fw_update_mode
+    turn_off_action:
+      - switch.toggle: zRST
+
+#Update CC2652 Firmware
+script:
+  - id: fw_update_mode
+    then:
+      - switch.turn_on: zBSL
+      - delay: 1s
+      - switch.turn_on: zRST_gpio
+      - delay: 1s
+      - switch.turn_off: zRST_gpio
+      - logger.log: "Delaying ~5 seconds for TI chip to be ready"
+      - delay: 5s
+      - switch.turn_off: zBSL
+      - logger.log: "Update with cc2538-bsl tool now!"
+      - logger.log: "Usage: cc2538-bsl.py -p socket://ip_or_hostname:6638 -evw firmware.hex"
+
+#UART Settings
+uart:
+  id: uart_bus
+  rx_pin: GPIO5
+  tx_pin: GPIO17
+  baud_rate: 115200
+
+#Serial Bridge Settings,uncomment #port to change default 6638 TCP port
+stream_server:
+  uart_id: uart_bus
+#  port: 1234

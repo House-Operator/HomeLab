@@ -1,0 +1,116 @@
+substitutions:
+  name: bluetooth-proxy
+
+esphome:
+  name: ${name}
+  friendly_name: Bluetooth Proxy
+  min_version: 2025.8.0
+  name_add_mac_suffix: false
+
+packages:
+  base: !include common/base.yaml
+  wifi: !include common/wifi.yaml
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+    advanced:
+      sram1_as_iram: true
+      flash_chip: generic
+
+logger:
+  baud_rate: 0
+
+safe_mode:
+
+wifi:
+  power_save_mode: none
+
+web_server:
+  version: 3
+  log: true
+
+esp32_ble_tracker:
+  id: ble_tracker
+  scan_parameters:
+    active: true
+    continuous: true
+
+bluetooth_proxy:
+  active: true
+
+debug:
+  update_interval: 60s
+
+button:
+  - platform: restart
+    name: "Restart"
+    icon: mdi:restart
+    entity_category: config
+
+  - platform: safe_mode
+    name: "Restart in Safe Mode"
+    icon: mdi:restart-alert
+    entity_category: config
+
+  - platform: template
+    name: "Start BLE Scanning"
+    icon: mdi:bluetooth
+    entity_category: config
+    on_press:
+      - esp32_ble_tracker.start_scan:
+          id: ble_tracker
+          continuous: true
+
+  - platform: template
+    name: "Stop BLE Scanning"
+    icon: mdi:bluetooth-off
+    entity_category: config
+    on_press:
+      - esp32_ble_tracker.stop_scan:
+          id: ble_tracker
+
+sensor:
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: debug
+    free:
+      name: "Free Heap"
+      entity_category: diagnostic
+    block:
+      name: "Largest Free Heap Block"
+      entity_category: diagnostic
+    loop_time:
+      name: "Main Loop Time"
+      entity_category: diagnostic
+
+text_sensor:
+  - platform: version
+    name: "ESPHome Version"
+    hide_timestamp: true
+    entity_category: diagnostic
+
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+      entity_category: diagnostic
+    ssid:
+      name: "Connected SSID"
+      entity_category: diagnostic
+    mac_address:
+      name: "WiFi MAC Address"
+      entity_category: diagnostic
+
+  - platform: debug
+    reset_reason:
+      name: "Last Reset Reason"
+      entity_category: diagnostic

@@ -16,6 +16,9 @@ spec:
     metadata:
       labels:
         app: esphome
+      annotations:
+        # Device configs are mounted as files: a change in them must roll the pod (subPath mounts never refresh).
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
@@ -30,6 +33,9 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
           env:
+            # Build host timezone = the timezone ESPHome compiles into every device's `time:` block that sets none.
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
             # No mDNS in the pod network: the dashboard shows device status by pinging their address.
             - name: ESPHOME_DASHBOARD_USE_PING
               value: "true"
@@ -59,6 +65,21 @@ spec:
               mountPath: /config
             - name: cache
               mountPath: /cache
+            # Device configs from ConfigMaps (GitOps: edit the YAML in git, not in the dashboard) and the
+            # SealedSecret-backed secrets.yaml, laid over the writable /config PVC (which keeps .esphome/ state).
+            {{- range $file := include "esphome.devices" . | fromJsonArray }}
+            - name: cfg-{{ trimSuffix ".yaml" $file | replace "_" "-" }}
+              mountPath: /config/{{ $file }}
+              subPath: {{ $file }}
+              readOnly: true
+            {{- end }}
+            - name: cfg-common
+              mountPath: /config/common
+              readOnly: true
+            - name: secrets
+              mountPath: /config/secrets.yaml
+              subPath: secrets.yaml
+              readOnly: true
       volumes:
         - name: config
           persistentVolumeClaim:
@@ -66,3 +87,14 @@ spec:
         - name: cache
           persistentVolumeClaim:
             claimName: esphome-cache
+        {{- range $file := include "esphome.devices" . | fromJsonArray }}
+        - name: cfg-{{ trimSuffix ".yaml" $file | replace "_" "-" }}
+          configMap:
+            name: esphome-{{ trimSuffix ".yaml" $file | replace "_" "-" }}
+        {{- end }}
+        - name: cfg-common
+          configMap:
+            name: esphome-common
+        - name: secrets
+          secret:
+            secretName: esphome-secrets
