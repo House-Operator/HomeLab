@@ -23,3 +23,35 @@ scripts/seal-esphome-secrets.sh   # cluster controller via $KUBECONFIG_HOMELAB, 
 Notes: no mDNS in the pod network: device status is by ping (`ESPHOME_DASHBOARD_USE_PING=true`), and OTA works by address, so
 devices with `use_address:` or a static IP are fine; `*.local` names will not resolve from the pod. Do not flash from the old
 add-on and this dashboard at the same time.
+
+## Home Assistant integration (native API only, no MQTT)
+
+The devices have **no MQTT client**: every entity reaches Home Assistant through its native API (port 6053,
+Noise-encrypted, key = `k8s_api_encryption_key` in `secrets.yaml`) and the `esphome` integration. Home Assistant
+runs on the pod network, so mDNS/zeroconf discovery (and with it the "Discovered" card) does **not** work: each device
+is added **once, by IP**: Settings -> Devices & services -> Add integration -> ESPHome -> host = the IP below, port 6053,
+paste the encryption key. After that Home Assistant reconnects by itself, also after restarts and device reboots.
+
+| Device (config)                 | IP (seen on the LAN)                         |
+|---------------------------------|----------------------------------------------|
+| bt-proxy (bluetooth-proxy)      | 10.10.4.105                                  |
+| adrian (adrians-room-ac)        | 10.10.4.100                                  |
+| bedroom-ac                      | 10.10.4.101                                  |
+| dinning-room-ac                 | 10.10.4.102                                  |
+| livingroom-ac                   | 10.10.4.103                                  |
+| garage                          | 10.10.4.104                                  |
+| kitchen-spot-lights             | 10.10.4.106                                  |
+| zigbee                          | 10.10.4.107                                  |
+| domofon                         | 10.10.4.122                                  |
+| wemos-relay                     | 10.0.100.2 (WireGuard tunnel address)        |
+| esp32-voip (door-intercom)      | not announced; look it up in your router     |
+
+Checks: the Home Assistant pod reaches port 6053 on all of the above (verified with a TCP connect from the pod).
+Because there is no mDNS, **the IP must not change**: Home Assistant cannot find a device that moved. Give each device a
+DHCP reservation (or enable its `manual_ip:`, commented out in some configs). To verify afterwards: Settings -> Devices &
+services -> ESPHome lists all 11 devices as connected, and nothing is left under Settings -> MQTT.
+
+Rolling this out: flash each device (the dashboard shows an update per device once this is merged), then add it as above.
+Retained discovery messages of the old MQTT setup stay on the broker (`homeassistant/#` and `esphome/discover/#`);
+clear them with MQTT Explorer (delete the topics) or Home Assistant will recreate the old MQTT entities if you ever
+add the MQTT integration again.
