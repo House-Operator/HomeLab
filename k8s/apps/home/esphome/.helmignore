@@ -1,0 +1,3 @@
+# The plaintext secrets.yaml lives next to the device files for local use ONLY (git-ignored); it ships as the
+# SealedSecret `esphome-secrets` (templates/secrets.sealedsecret.yaml), never as chart content.
+esphome/secrets.yaml

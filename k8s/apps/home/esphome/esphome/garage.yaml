@@ -1,0 +1,77 @@
+---
+substitutions:
+  id_prefix: garage
+  friendly_name: garage
+  uart_tx_pin: D1
+  uart_rx_pin: D2
+  input_obst_pin: D7
+  status_door_pin: D0
+  status_obstruction_pin: D8
+  dry_contact_open_pin: D5
+  dry_contact_close_pin: D6
+  dry_contact_light_pin: D3
+
+esphome:
+  name: ${id_prefix}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+  project:
+    name: ratgdo.v25iboard_secplus2
+    version: "2.5i"
+
+esp8266:
+  board: d1_mini
+  restore_from_flash: true
+
+# Required for ESP8266 boards since ESPHome 2026.12.0 (copied from the ratgdo v25iboard.yaml)
+uart:
+  tx_pin:
+    number: ${uart_tx_pin}
+    inverted: true
+    allow_other_uses: true
+  rx_pin:
+    number: ${uart_rx_pin}
+    inverted: true
+    mode:
+      input: true
+      pullup: true
+    allow_other_uses: true
+  baud_rate: 9600
+  # Security+ 2.0 packets start with 0x55, so the receiver times it to match the opener's baud rate
+  auto_baud_sync_byte: 0x55
+
+web_server:
+  local: true
+
+dashboard_import:
+  package_import_url: github://ratgdo/esphome-ratgdo/v25iboard.yaml@main
+
+packages:
+  base: !include common/base.yaml
+  remote_package:
+    url: https://github.com/ratgdo/esphome-ratgdo
+    files: [base.yaml]
+    refresh: 1d
+
+logger:
+  baud_rate: 0        # WDT fix: disable UART0 serial logging — frees the hardware UART + cuts hot-path CPU. Logs still available via API and web_server.
+  # If the "Decode failed (parity error)" WARNINGs still storm, silence just that component:
+  # logs:
+  #   ratgdo_secplus2: ERROR
+
+api:
+  id: api_server
+
+wifi:
+  use_address: 10.10.4.104
+  reboot_timeout: 15min
+  power_save_mode: none   # WDT/stability: no WiFi modem light-sleep — fewer API drops (CONNECTION_CLOSED errno=11) and latency spikes
+  ssid: !secret wifi_garage_ssid
+  password: !secret wifi_garage_pass
+  fast_connect: True
+
+  ap:
+    ssid: garage-fallback
+    password: !secret wifi_password
+
+captive_portal:
