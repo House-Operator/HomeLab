@@ -379,6 +379,31 @@ data:
           enabled: true
           quality: 100
 
+      tablet:
+        # Wall tablet in the living space (Yakk, MJPEG over HTTP, no authentication: the tablet must stay
+        # reachable only from the LAN/this node). Presence only: person detection, nothing is recorded,
+        # snapshotted or described.
+        detect:
+          enabled: true
+          fps: 5
+        enabled: true
+        ffmpeg:
+          inputs:
+            - path: rtsp://127.0.0.1:8554/tablet?video=all
+              roles:
+                - detect
+        lpr:
+          enabled: false
+        objects:
+          genai:
+            enabled: false
+          track:
+            - person
+        record:
+          enabled: false
+        snapshots:
+          enabled: false
+
       yard:
         detect:
           enabled: true
@@ -548,6 +573,8 @@ data:
           - "{FRIGATE_REOLINK_URL}/h264Preview_01_main#rtsp-tcp"
         reolink_sub:
           - "{FRIGATE_REOLINK_URL}/h264Preview_01_sub#rtsp-tcp"
+        tablet:
+          - "ffmpeg:http://10.10.4.111:2112/stream#video=h264"
         yard:
           - "{FRIGATE_RTSP_URL}/Streaming/Channels/601#rtsp-tcp"
         yard_gate:
