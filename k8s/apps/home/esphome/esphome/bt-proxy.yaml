@@ -54,6 +54,14 @@ button:
     icon: mdi:restart-alert
     entity_category: config
 
+  # Wakes the living-room LG TV (its Ethernet/Wi-Fi MAC on the LAN). Home Assistant runs on the pod network, where a
+  # Wake-on-LAN broadcast never reaches the LAN, so the packet is sent from this device, which sits on the LAN itself.
+  # Home Assistant presses this button from an automation on the TV's "turn on" trigger.
+  - platform: wake_on_lan
+    name: "Wake living room TV"
+    icon: mdi:television
+    target_mac_address: "20:28:BC:B3:B7:76"
+
   - platform: template
     name: "Start BLE Scanning"
     icon: mdi:bluetooth
