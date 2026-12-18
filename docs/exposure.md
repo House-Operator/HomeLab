@@ -7,7 +7,7 @@ the one LAN certificate in sync. There is no per-app listener, certificate or re
 | `scope` | Hostname | Path to the service |
 |---|---|---|
 | `lan` | `<name>.lan` | Pi-hole DNS (external-dns) -> Gateway, HTTPS on the `lan-tls` listener (internal CA) |
-| `public` | `<name>.ogizhelev.com` | Cloudflare (proxied CNAME by external-dns) -> tunnel -> Gateway `https` listener |
+| `public` | `<name>.ogizhelev.com` (or the bare `ogizhelev.com`) | Cloudflare (proxied CNAME by external-dns) -> tunnel -> Gateway `https` listener (`https-apex` for the bare domain) |
 | `both` | both | both of the above, one route |
 
 Plain HTTP on `*.lan` is never served: the single route `k8s/infra/network/gateway/manifests/https-redirect.yaml`
@@ -57,7 +57,8 @@ route is generated into the tool's own directory/namespace and points at `authen
 
 Cloudflare's free Universal certificate covers `ogizhelev.com` and `*.ogizhelev.com`, **not** `a.b.ogizhelev.com`. Use
 `code-dev.ogizhelev.com`, not `code.dev.ogizhelev.com`; deeper names need Cloudflare's paid Advanced Certificate Manager
-(uploading your own certificate needs a Business plan). The generator rejects deeper public names.
+(uploading your own certificate needs a Business plan). The generator rejects deeper public names. The bare domain itself is
+allowed (`public: ogizhelev.com`): a wildcard listener does not match it, so the route attaches to the `https-apex` listener.
 
 ## Trust
 
