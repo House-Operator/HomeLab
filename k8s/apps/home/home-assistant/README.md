@@ -43,9 +43,9 @@ runs when the Cluster is created.
    entries; verify the MQTT entry; add the reverse-proxy block (without it `hass.lan` and the apex return `400 Bad Request`):
    `http: {use_x_forwarded_for: true, trusted_proxies: [10.244.0.0/16, 10.10.4.0/24]}` (pod CIDR = Cilium Gateway envoy, node range).
 5. `replicas: 1`; verify on `https://hass.lan` (plain `http://hass.lan` redirects to it) and `http://10.10.4.63:8123` (the LoadBalancer IP, plain HTTP).
-6. Move the public apex route to the `home-assistant` Service and delete
-   `k8s/infra/network/temp-network/manifests/homeassistant.yaml`; point the companion apps' internal URL at
-   the new address.
+6. The public apex (`ogizhelev.com`) is served by the `home-assistant` route (`access/exposure.yaml`, `public: ogizhelev.com` on the
+   Gateway's `https-apex` listener); the old proxy to the HAOS VM (`temp-network/manifests/homeassistant.yaml`) is gone. Point the
+   companion apps' internal URL at the new address.
 
 Rollback: scale to 0, revert the route, `ha core start` on HAOS. Keep VM 106 and the old database for ~2 weeks.
 

@@ -16,11 +16,7 @@ spec:
           value: "false"
 
     # ── Proxied CNAMEs → cf4 tunnel ────────────────────────────────────────────
-    - dnsName: ogizhelev.com
-      recordTTL: 1
-      recordType: CNAME
-      targets:
-        - 9c5c797b-0114-40dc-8ee1-26bfd7f47f97.cfargotunnel.com
+    # ogizhelev.com (the apex) is published by the Home Assistant HTTPRoute (haos/home-assistant), like cctv below.
     # - dnsName: cf4.ogizhelev.com
     #   recordTTL: 1
     #   recordType: CNAME
