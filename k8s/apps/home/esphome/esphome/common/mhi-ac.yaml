@@ -6,7 +6,7 @@
 #               report on 33, so those entities stay unknown on 20 units.
 #
 # Copy this whole `common/` folder next to the device files in the ESPHome config directory.
-# Shared infrastructure (api, ota, mqtt, time, logger, wifi) comes from base.yaml and wifi.yaml.
+# Shared infrastructure (api, ota, time, logger, wifi) comes from base.yaml and wifi.yaml.
 
 packages:
   base: !include base.yaml
