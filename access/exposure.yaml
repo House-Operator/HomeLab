@@ -96,13 +96,13 @@ entries:
       monitoring.homelab.io/alert-contacts: "8307662"
       monitoring.homelab.io/enabled: "true"
       monitoring.homelab.io/monitor-name: homeassistant
-      monitoring.homelab.io/path: /manifest.json
+      monitoring.homelab.io/path: /static/icons/favicon.ico
     note: |
       Home Assistant - public on the bare domain (the Gateway's `https-apex` listener, through the Cloudflare tunnel) and on the
       LAN at hass.lan (Pi-hole DNS via external-dns -> shared Gateway), HTTPS only; plain HTTP is redirected by the central
       redirect. The tools next to it (code|esphome|mqtt .hass.lan) have their own hosts behind authentik SSO, so Home
       Assistant's service worker on this origin can never shadow them.
-      The uptime monitor probes /manifest.json (served without login), the old /local/health.json does not exist here.
+      The uptime monitor probes /static/icons/favicon.ico (served without login, answers HEAD like UptimeRobot sends); the old /local/health.json does not exist here.
   code:
     namespace: haos
     tool: code
