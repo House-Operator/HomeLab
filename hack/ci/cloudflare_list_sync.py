@@ -6,7 +6,8 @@ workflow rebuilds the list from the sources declared in ci/cloudflare-list-sourc
 text file of addresses or a JSON document; add a source there, no code change needed).
 
 Inputs (environment): CLOUDFLARE_API_TOKEN (Account Filter Lists: Edit, from Vault);
-CLOUDFLARE_ACCOUNT_ID (set it: a token limited to Filter Lists cannot discover its account);
+CLOUDFLARE_ACCOUNT_ID (Vault key account_id next to the token: a token limited to Filter Lists
+cannot discover its account);
 optional CLOUDFLARE_SOURCES_FILE (default ci/cloudflare-list-sources.yaml in this repository).
 
 Failing safe is the point: an empty or truncated list blocks every monitor and webhook, so a
@@ -272,7 +273,7 @@ class Cloudflare:
         if len(accounts) != 1:
             raise SyncError(
                 f"the token can list {len(accounts)} accounts (a token limited to Filter Lists "
-                "cannot list any): set the repository variable CLOUDFLARE_ACCOUNT_ID"
+                "cannot list any): set CLOUDFLARE_ACCOUNT_ID (Vault key account_id)"
             )
         return str(accounts[0]["id"])
 
