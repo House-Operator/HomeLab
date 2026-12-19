@@ -19,6 +19,7 @@ merge (version bump) ──▶  cluster-upgrade (self-hosted) roll Talos + Kuber
 | [pr-validate](../.github/workflows/pr-validate.yaml) | PR | GitHub-hosted | **offline, no Vault** — tofu fmt/validate, kubeconform (strict, full-coverage), YAML syntax (PyYAML), actionlint, renovate-config, shellcheck (`scripts/`), **k8s conventions** (`hack/lint/conventions.py`, one directory per app — see `k8s/CONVENTIONS.md`), **python (k3d tooling)** (ruff, pyright strict, pytest via uv). Gate job **`pr-validate`** is a required check. |
 | [k3d-validate](../.github/workflows/k3d-validate.yaml) | PR (same-repo) / merge queue / manual | GitHub-hosted | **offline, mocked credentials** — ephemeral k3d replica synced by ArgoCD from a GitHub-signed `ci/k3d/*` mirror branch; gates on every Application being Synced + Healthy (`uv run k3d-ci …`, see `hack/k3d/README.md`). Job **`k3d ArgoCD sync`** is a required check. |
 | [security](../.github/workflows/security.yml) | PR / push `main` / weekly | GitHub-hosted | **offline, no Vault** — Trivy fs (vuln+secret gate, IaC-misconfig report, SARIF→code-scanning), TruffleHog (verified secrets), dependency-review (best-effort). Gate job **`security-scan`** is a required check. |
+| [sync-cloudflare-lists](../.github/workflows/sync-cloudflare-lists.yaml) | daily / manual | self-hosted | rebuilds the Cloudflare IP list `trusted_sources` (UptimeRobot + GitHub hook addresses) from `ci/cloudflare-list-sources.yaml`; Vault role **`house-operator-cloudflare-lists`** (see [Cloudflare trusted-sources list](#cloudflare-trusted-sources-list)) |
 | [tofu-plan](../.github/workflows/tofu-plan.yaml) | PR (infra paths) / manual (any branch) | self-hosted | real `tofu plan` vs. Proxmox via the **`house-operator-pr`** Vault role (owner `actor_id`, self-hosted runner, any branch, plan secrets only; signed-commit gated); **advisory** (not a required check — lab-dependent). |
 | [tofu-apply](../.github/workflows/tofu-apply.yaml) | manual (`workflow_dispatch`) | self-hosted | `tofu apply -auto-approve`, behind the `homelab` environment (required reviewers); Vault role **`house-operator-deploy`** |
 | [cluster-upgrade](../.github/workflows/cluster-upgrade.yaml) | push to `main` that changes `talos_version` / `kubernetes_version`, or manual (optionally read-only) | self-hosted | rolls the **live** cluster to the versions in the tfvars: Talos node by node, then Kubernetes (`house-operator cluster-upgrade`), then `tofu apply` to align the stored configs (see [Talos + Kubernetes upgrades](#talos--kubernetes-upgrades)); behind the `homelab` environment, role `house-operator-deploy` |
@@ -41,7 +42,8 @@ Set these under **Settings → Secrets and variables → Actions**.
 | `PROXMOX_SSH_PRIVATE_KEY` | Private key whose public key is authorized on the PVE node; `bpg/proxmox` uses SSH for disk/image import |
 
 ### Variables
-None. (`TF_STATE_DIR` is no longer a repository variable: both tofu workflows use a fresh
+Optional: `CLOUDFLARE_ACCOUNT_ID` (see [Cloudflare trusted-sources list](#cloudflare-trusted-sources-list)).
+(`TF_STATE_DIR` is no longer a repository variable: both tofu workflows use a fresh
 per-job directory, see [State](#state).)
 
 ### Environment
@@ -183,6 +185,27 @@ merge to main ──▶ GitHub push webhook ──▶ https://argocd.ogizhelev.c
   `argocd-server` logs (`GitHub webhook HMAC verification failed` / `Webhook processing failed:
   HMAC verification failed` = wrong secret). Status: 200 ok · 400 bad signature (or bad payload) ·
   403 Cloudflare.
+
+## Cloudflare trusted-sources list
+
+The WAF custom rule lets UptimeRobot probes and GitHub's push webhook through by source address
+(`ip.src in $trusted_sources`). The Free plan has ONE custom list (10,000 items), so every
+publisher feeds that single list. [sync-cloudflare-lists](../.github/workflows/sync-cloudflare-lists.yaml)
+rebuilds it daily (and on manual dispatch) with [`hack/ci/cloudflare_list_sync.py`](../hack/ci/cloudflare_list_sync.py).
+
+- **Sources are data:** [`ci/cloudflare-list-sources.yaml`](../ci/cloudflare-list-sources.yaml) lists each
+  publisher (`name`, https `url`, `format: lines|json`, `path` for json, `min_entries`). To trust another
+  service add a source there; no code or rule change. Each entry's list comment is its source name.
+- **Fails closed:** a source that is unreachable, malformed or below its `min_entries`, an address
+  Cloudflare would refuse, more than 10,000 entries, or a result under half of the current list aborts
+  the run with the list untouched. Nothing is written when nothing changed.
+- **Credential:** the Cloudflare token (permission *Account Filter Lists: Edit* only) is Vault key
+  `house-operator/data/cloudflare/tokens` → `update_list`, read by the `house-operator-cloudflare-lists`
+  role (policy `cloudflare-lists`), which only this workflow file on `main` can assume. After a change
+  to that role (`configure-auth.yaml`) run a manual Sync of the `vault` Argo CD app.
+- **One-time setup:** create the IP list `trusted_sources` in Cloudflare (Manage account → Configurations →
+  Lists); optionally set the repository variable `CLOUDFLARE_ACCOUNT_ID` (otherwise the one account the
+  token can see is used).
 
 ## `/rebase` — update a PR branch on request
 

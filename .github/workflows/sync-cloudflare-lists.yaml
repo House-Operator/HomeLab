@@ -1,0 +1,69 @@
+name: sync-cloudflare-lists
+
+# Daily: rebuild the Cloudflare IP list `trusted_sources` (used by the WAF custom rule for
+# UptimeRobot probes and GitHub's push webhooks) from the publishers' own address lists.
+# Which sources feed the list is declared in ci/cloudflare-list-sources.yaml; everything else
+# is hack/ci/cloudflare_list_sync.py (stdlib + ruamel.yaml). It fails closed: a broken or
+# shrunk download leaves the list as it is. The only secret is the Cloudflare token
+# (Account Filter Lists: Edit), read from Vault by a role bound to THIS workflow file on main.
+# See docs/ci.md.
+
+on:
+  schedule:
+    - cron: "23 4 * * *" # 04:23 UTC daily
+  workflow_dispatch: {}
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: sync-cloudflare-lists
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Self-hosted so it can reach Vault (vault.lan).
+    runs-on: [self-hosted, homelab]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require a verified-signed commit before Vault
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 hack/ci/signed_commit.py
+
+      - name: Fetch the Cloudflare token from Vault
+        id: secrets
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        env:
+          # vault-action is Node: it ignores the OS trust store, so hand it the internal CA (public cert, ci/internal-ca.crt).
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}/ci/internal-ca.crt
+        with:
+          url: https://vault.lan
+          method: jwt
+          path: github-actions
+          role: house-operator-cloudflare-lists
+          jwtGithubAudience: https://github.com/House-Operator
+          exportEnv: false # keep the token OUT of the ambient job env; consume via the step output
+          secrets: |
+            house-operator/data/cloudflare/tokens update_list | CLOUDFLARE_API_TOKEN
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # no cross-run cache to poison
+
+      - name: Sync the Python dependencies (uv.lock, hash-verified)
+        run: uv sync --locked --no-dev --no-install-project --no-install-workspace
+
+      - name: Sync the Cloudflare list
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ steps.secrets.outputs.CLOUDFLARE_API_TOKEN }}
+          # optional repo variable; without it the script uses the one account the token can see
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: uv run --no-sync python hack/ci/cloudflare_list_sync.py

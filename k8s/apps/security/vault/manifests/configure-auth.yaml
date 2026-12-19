@@ -124,6 +124,18 @@ spec:
 
               echo "Backup roles configured."
 
+              # ── Cloudflare list sync: one secret, one workflow ────────────
+              # sync-cloudflare-lists.yaml (hack/ci/cloudflare_list_sync.py) keeps the
+              # `trusted_sources` WAF list current. Its token (key update_list, permission
+              # Account Filter Lists: Edit) is the only thing this role can read, and only
+              # that workflow file on main can assume it.
+              printf 'path "house-operator/data/cloudflare/tokens" {\n  capabilities = ["read"]\n}\n' \
+                | vault policy write -address="$ADDR" cloudflare-lists -
+              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","ref":"refs/heads/main","job_workflow_ref":"House-Operator/HomeLab/.github/workflows/sync-cloudflare-lists.yaml@refs/heads/main"},"token_policies":["cloudflare-lists"],"token_ttl":"15m","token_max_ttl":"30m"}' \
+                | vault write -address="$ADDR" auth/github-actions/role/house-operator-cloudflare-lists -
+
+              echo "Cloudflare list sync role configured."
+
               # ── Owner plan role: runs YOU trigger, from ANY branch ────────
               # tofu-plan (PRs, feature-branch or main dispatch) uses this role.
               # Trust = the run was initiated by the repo OWNER (actor_id) on
