@@ -42,7 +42,7 @@ Set these under **Settings → Secrets and variables → Actions**.
 | `PROXMOX_SSH_PRIVATE_KEY` | Private key whose public key is authorized on the PVE node; `bpg/proxmox` uses SSH for disk/image import |
 
 ### Variables
-Optional: `CLOUDFLARE_ACCOUNT_ID` (see [Cloudflare trusted-sources list](#cloudflare-trusted-sources-list)).
+`CLOUDFLARE_ACCOUNT_ID` (needed by the Cloudflare list sync, see [Cloudflare trusted-sources list](#cloudflare-trusted-sources-list)).
 (`TF_STATE_DIR` is no longer a repository variable: both tofu workflows use a fresh
 per-job directory, see [State](#state).)
 
@@ -204,8 +204,8 @@ rebuilds it daily (and on manual dispatch) with [`hack/ci/cloudflare_list_sync.p
   role (policy `cloudflare-lists`), which only this workflow file on `main` can assume. After a change
   to that role (`configure-auth.yaml`) run a manual Sync of the `vault` Argo CD app.
 - **One-time setup:** create the IP list `trusted_sources` in Cloudflare (Manage account → Configurations →
-  Lists); optionally set the repository variable `CLOUDFLARE_ACCOUNT_ID` (otherwise the one account the
-  token can see is used).
+  Lists); set the repository variable `CLOUDFLARE_ACCOUNT_ID` (a token with only *Account Filter Lists* cannot list
+  its accounts, so the script cannot discover the ID; it is an identifier, not a secret).
 
 ## `/rebase` — update a PR branch on request
 
