@@ -1,0 +1,25 @@
+# Where the Cloudflare IP list is filled from (hack/ci/cloudflare_list_sync.py, run daily by
+# .github/workflows/sync-cloudflare-lists.yaml). Public addresses only, nothing secret here.
+#
+# The WAF rule trusts `ip.src in $<list>`; every address below ends up in that one list, tagged
+# with the source name as its comment. Cloudflare Free allows a single custom list (10,000 items),
+# so new publishers are added here as another source, not as another list.
+#
+# Per source:
+#   name         comment on its entries (unique)
+#   url          https only
+#   format       lines  one address or CIDR range per line (`#` starts a comment)
+#                json   a JSON document; `path` is the dotted key path to a list of strings
+#   min_entries  fewer addresses than this is treated as a broken download and aborts the run
+#                (the list is then left as it is)
+list: trusted_sources
+sources:
+  - name: uptimerobot
+    url: https://uptimerobot.com/inc/files/ips/IPv4andIPv6.txt
+    format: lines
+    min_entries: 50
+  - name: github-hooks # the Argo CD push webhook
+    url: https://api.github.com/meta
+    format: json
+    path: hooks
+    min_entries: 3
