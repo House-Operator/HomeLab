@@ -58,7 +58,9 @@ class SyncError(Exception):
 class Http(Protocol):
     def request(
         self, method: str, url: str, headers: Mapping[str, str], body: bytes | None = None
-    ) -> tuple[int, str]: ...
+    ) -> tuple[int, str]:
+        """Return (HTTP status, body text); raise SyncError when there is no answer."""
+        raise NotImplementedError
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
