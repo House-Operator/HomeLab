@@ -126,7 +126,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/sonarr
       # renovate: depName=ghcr.io/linuxserver/sonarr
-      tag: "version-4.0.20.3014@sha256:b1741c12b620ed9345bafd5b0266c28ac8c44b46a3ee8548ab0f15c501d54156"
+      tag: "version-4.0.20.3014@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7"
     port: 8989
     envPrefix: SONARR
     db: sonarr
@@ -228,7 +228,7 @@ bootstrap:
   image:
     repository: docker.io/library/python
     # renovate: depName=docker.io/library/python
-    tag: "3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
+    tag: "3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f"
   qbittorrent:
     # TRaSH: automatic torrent management + categories => the save path follows the category, completed torrents stay where
     # they are (no move; Sonarr/Radarr hardlink them into media/), no separate incomplete folder (a move would cost IO).
