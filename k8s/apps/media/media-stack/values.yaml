@@ -123,10 +123,13 @@ arr:
       limits: {memory: 768Mi}
   sonarr:
     title: Sonarr
+    # Digest pinned back to the build before #386: the rebuilt same-version image (…@sha256:cc6192b3, -ls10)
+    # pegs one core while it evaluates the RSS sync (~1,800 releases: ~5 s before, >2 min after), so the
+    # 1 s /ping probes fail and Sonarr restarts every ~3 min. Re-check before taking a newer digest.
     image:
       repository: ghcr.io/linuxserver/sonarr
       # renovate: depName=ghcr.io/linuxserver/sonarr
-      tag: "version-4.0.20.3014@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7"
+      tag: "version-4.0.20.3014@sha256:b1741c12b620ed9345bafd5b0266c28ac8c44b46a3ee8548ab0f15c501d54156"
     port: 8989
     envPrefix: SONARR
     db: sonarr
