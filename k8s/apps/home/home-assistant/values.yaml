@@ -77,7 +77,7 @@ database:
   image:
     repository: ghcr.io/cloudnative-pg/postgresql
     # renovate: depName=ghcr.io/cloudnative-pg/postgresql
-    tag: "19.0-standard-trixie@sha256:9955fe9f9b675c4c4ac3891b96ea58a69dc7e029211c9d6a6cd1b2b68deb57c9"
+    tag: "19.0-standard-trixie@sha256:3cf030e4f55fe5cc8f1ca8b8cd8ae0de8f6a3e532500a6d6e4c13131e99f559c"
   database: homeassistant_db
   owner: haos
   storageClassName: nvme
