@@ -1,0 +1,91 @@
+# descheduler - chart descheduler/descheduler 0.37.0 (appVersion v0.37.0, matches Kubernetes 1.37). Evicts pods that sit in the wrong
+# place so the normal scheduler places them again. The scheduler only decides at creation time, so after a worker outage (2026-12-21:
+# both workers force-stopped, everything recreated on whichever came back first) nothing ever moved the pods back: work-00 held 89 % of
+# its memory in requests, work-01 35 %, the second DB replicas could not be scheduled and "one per worker" spread rules were violated.
+#
+# DRY RUN: `cmdOptions.dry-run` below only LOGS what would be evicted (`kubectl -n kube-system logs deploy/descheduler`). Check the
+# log for a few cycles, then delete that line (one small PR) to let it evict.
+image:
+  repository: registry.k8s.io/descheduler/descheduler
+  # renovate: depName=registry.k8s.io/descheduler/descheduler
+  tag: "v0.37.0@sha256:88deef34ff5c85cb69676d7073dd641bd5c35b156bc1ef4a35ca8fbf9644da98"
+
+kind: Deployment
+deschedulingInterval: 10m
+replicas: 1
+
+cmdOptions:
+  v: 3
+  dry-run: # DRY RUN (null renders a bare --dry-run). Remove this line to enforce.
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+serviceMonitor:
+  enabled: true
+  interval: 60s
+
+# One policy, balance plugins only. Nothing here evicts for taints, affinity or restart counts.
+deschedulerPolicy:
+  profiles:
+    - name: balance
+      pluginConfig:
+        - name: DefaultEvictor
+          args:
+            # Only move a pod when another node can actually take it (taints, requests, affinity, spread) - otherwise it would be
+            # evicted and come back on the same node.
+            nodeFit: true
+            # Not right after a restart or a rollout: the cluster is still settling and a pod that is not up yet is not worth moving.
+            minPodAge: 15m
+            # CloudNativePG instances (arr-db, home-assistant-db, authentik-db) are never evicted: the operator owns their placement
+            # (hard primary/replica anti-affinity) and a move is a failover.
+            labelSelector:
+              matchExpressions:
+                - key: cnpg.io/cluster
+                  operator: DoesNotExist
+            # Defaults stay: pods with local (emptyDir) storage, DaemonSets, system-critical priority, bare pods are protected.
+            # Pods with a PVC may move (the volume re-attaches on the new node), except in the namespaces below.
+        - name: RemoveDuplicates
+          args:
+            namespaces: &skip
+              exclude:
+                - kube-system
+                - argocd
+                - vault
+                - cnpg-system
+                - csi-proxmox
+                - monitoring
+                - lpr-management
+                - zigbee2mqtt
+                - haos
+                - frigate
+        - name: RemovePodsViolatingTopologySpreadConstraint
+          args:
+            # Hard constraints only (DoNotSchedule): flaresolverr, authentik, cert-manager, cloudflared, metrics-server.
+            constraints:
+              - DoNotSchedule
+            namespaces: *skip
+        - name: LowNodeUtilization
+          args:
+            # Measured on pod REQUESTS (what the scheduler counts), not live usage. A node is under-used when ALL of these are
+            # below `thresholds`, over-used when ANY is above `targetThresholds`; pods leave over-used nodes until those are under
+            # the target, and only land on nodes that stay under it.
+            thresholds:
+              cpu: 50
+              memory: 45
+              pods: 30
+            targetThresholds:
+              cpu: 70
+              memory: 65
+              pods: 50
+            evictableNamespaces: *skip
+      plugins:
+        balance:
+          enabled:
+            - RemoveDuplicates
+            - RemovePodsViolatingTopologySpreadConstraint
+            - LowNodeUtilization

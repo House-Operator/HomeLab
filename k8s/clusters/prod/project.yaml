@@ -22,6 +22,7 @@ spec:
     - https://prometheus-community.github.io/helm-charts
     - https://kubernetes-sigs.github.io/external-dns
     - https://kubernetes-sigs.github.io/metrics-server
+    - https://kubernetes-sigs.github.io/descheduler
     - https://nvidia.github.io/k8s-device-plugin
     - https://charts.goauthentik.io
     - https://cloudnative-pg.github.io/charts
