@@ -10,7 +10,9 @@ image:
   # renovate: depName=registry.k8s.io/descheduler/descheduler
   tag: "v0.37.0@sha256:88deef34ff5c85cb69676d7073dd641bd5c35b156bc1ef4a35ca8fbf9644da98"
 
-kind: Deployment
+# Quoted on purpose: the kubeconform CI step selects manifests with `grep ^kind:` and would take an unquoted top-level `kind:` of a values
+# file for a Kubernetes manifest (chart value: run as a Deployment with an internal interval, not a CronJob).
+"kind": Deployment
 deschedulingInterval: 10m
 replicas: 1
 
