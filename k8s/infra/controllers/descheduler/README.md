@@ -5,8 +5,8 @@ Kubernetes descheduler (`kubernetes-sigs/descheduler`): re-balances pods across 
 Why: the scheduler decides only when a pod is created. After a worker outage everything is recreated on the first worker that is
 back and nothing moves it back (2026-12-21: work-00 89 % of memory requested, work-01 35 %, DB replicas pending).
 
-What it does (every 10 min, `values.yaml`): `LowNodeUtilization` on pod requests (under-used < 50 % cpu / 45 % memory / 30 % pods,
-over-used > 70 / 65 / 50), `RemovePodsViolatingTopologySpreadConstraint` (hard spreads) and `RemoveDuplicates`. Only pods that fit
+What it does (every 10 min, `values.yaml`): `LowNodeUtilization` on pod requests (under-used < 80 % cpu / 60 % memory / 50 % pods,
+over-used > 90 / 65 / 70), `RemovePodsViolatingTopologySpreadConstraint` (hard spreads) and `RemoveDuplicates`. Only pods that fit
 elsewhere (`nodeFit`), older than 15 min (pods with an `emptyDir` are evictable: it only holds scratch), never CloudNativePG instances, never a pod that mounts an `hdd-media`/`hdd` volume (the shared ReadWriteOnce `media-data` of
 Sonarr/Radarr/qBittorrent/Bazarr/Jellyfin, Frigate's recordings: they must stay on the node that has it) and never the
 stateful/critical namespaces listed in `values.yaml`.
