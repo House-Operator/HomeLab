@@ -15,7 +15,7 @@ cluster = {
   dns_servers = ["10.10.6.6", "10.10.6.20"] # internal resolvers (VLAN 6)
 
   # renovate: datasource=github-releases depName=siderolabs/talos
-  talos_version = "v1.14.8" # latest stable (2026-11-24); matches talosctl in .mise.toml + the image
+  talos_version = "v1.14.9" # latest stable (2026-11-24); matches talosctl in .mise.toml + the image
   # renovate: datasource=github-releases depName=kubernetes/kubernetes
   kubernetes_version = "v1.37.4" # ONE minor per upgrade (v1.33 -> 1.34 -> 1.35 ...); Renovate proposes each next minor; Talos 1.14 supports up to 1.37
   # A comment line (not a blank one) ends the alignment group: `tofu fmt` then never realigns the
