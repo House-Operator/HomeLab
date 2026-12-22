@@ -1,0 +1,28 @@
+# At most one replica of a tunnel may be down at a time. Voluntary disruptions (node drain, the descheduler re-balancing the workers) go
+# through the eviction API, which honours this; without it both replicas of a tunnel, when they sit on the same worker after an outage,
+# could be evicted in the same cycle and the tunnel (public access) would be down until they are rescheduled.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloudflared-cf4
+  namespace: cloudflared
+  labels:
+    app.kubernetes.io/name: cloudflared-cf4
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared-cf4
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloudflared-cf6
+  namespace: cloudflared
+  labels:
+    app.kubernetes.io/name: cloudflared-cf6
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared-cf6
