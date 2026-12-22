@@ -91,17 +91,20 @@ deschedulerPolicy:
             namespaces: *skip
         - name: LowNodeUtilization
           args:
-            # Measured on pod REQUESTS (what the scheduler counts), not live usage. A node is under-used when ALL of these are
-            # below `thresholds`, over-used when ANY is above `targetThresholds`; pods leave over-used nodes until those are under
-            # the target, and only land on nodes that stay under it.
+            # Measured on pod REQUESTS (what the scheduler counts), not live usage. A node is under-used only when ALL of these are below
+            # `thresholds`, over-used when ANY is above `targetThresholds`; pods leave over-used nodes until those are under the target.
+            # The cluster is MEMORY-bound (work-00 81 % of memory in requests, cpu 51 %), so cpu/pods are loose on purpose: with cpu 50 the
+            # first four moves pushed work-01 to 54 % cpu, it stopped counting as under-used, the only under-used nodes left were the tainted
+            # control plane and GPU node, and every candidate was skipped ("doesn't tolerate node taint"). Memory decides:
+            # work-01 receives until it is at 60 %, work-00 gives until it is at 65 % (the two workers average ~63 %).
             thresholds:
-              cpu: 50
-              memory: 45
-              pods: 30
-            targetThresholds:
-              cpu: 70
-              memory: 65
+              cpu: 80
+              memory: 60
               pods: 50
+            targetThresholds:
+              cpu: 90
+              memory: 65
+              pods: 70
             evictableNamespaces: *skip
       plugins:
         balance:
