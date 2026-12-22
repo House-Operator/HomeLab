@@ -7,20 +7,22 @@ back and nothing moves it back (2026-12-21: work-00 89 % of memory requested, wo
 
 What it does (every 10 min, `values.yaml`): `LowNodeUtilization` on pod requests (under-used < 50 % cpu / 45 % memory / 30 % pods,
 over-used > 70 / 65 / 50), `RemovePodsViolatingTopologySpreadConstraint` (hard spreads) and `RemoveDuplicates`. Only pods that fit
-elsewhere (`nodeFit`), older than 15 min, never CloudNativePG instances, never a pod that mounts an `hdd-media`/`hdd` volume (the shared ReadWriteOnce `media-data` of
+elsewhere (`nodeFit`), older than 15 min (pods with an `emptyDir` are evictable: it only holds scratch), never CloudNativePG instances, never a pod that mounts an `hdd-media`/`hdd` volume (the shared ReadWriteOnce `media-data` of
 Sonarr/Radarr/qBittorrent/Bazarr/Jellyfin, Frigate's recordings: they must stay on the node that has it) and never the
 stateful/critical namespaces listed in `values.yaml`.
 
-## Dry run, then enforce
+## Operation
 
-It ships with `--dry-run`: it logs what it would evict and evicts nothing.
+It enforces (the dry run of 2026-12-22 showed only duplicates and small controllers). At most 4 evictions per node and 2 per namespace
+per 10 min cycle, so a big imbalance converges over a few cycles. Everything except the namespaces and pods listed above is balanced,
+including Home Assistant, esphome, Grafana and Prometheus: a move is a short restart, and only happens while a node is above the
+target thresholds.
 
 ```
-kubectl -n kube-system logs deploy/descheduler | grep -i -E "evict|would"
+kubectl -n kube-system logs deploy/descheduler | grep -i -E "evicted|classified"
 ```
 
-When the log shows only moves you accept (typically a few pods from `prod-work-00` to `prod-work-01`), delete the `dry-run:` line in
-`values.yaml`.
+Back to log-only: add `dry-run:` under `cmdOptions` in `values.yaml`.
 
 ## Tuning
 
