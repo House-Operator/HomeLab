@@ -141,19 +141,30 @@ spec:
             - name: usb
               mountPath: /dev/bus/usb
             {{- end }}
+          # A cold start (new pod, node restart, new image) loads the detector models on the GPU and /api/version does not answer for
+          # ~2 min; the liveness probe alone killed the container once at 10:27 on 2026-12-22 (exit 143, then it came up fine). The startup
+          # probe gives it up to 5 min and holds liveness/readiness off until it has answered; the 5 s timeouts keep a busy Frigate
+          # (detection, recordings) from being killed by a single slow answer.
+          startupProbe:
+            httpGet:
+              path: /api/version
+              port: 5000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
           livenessProbe:
             httpGet:
               path: /api/version
               port: 5000
-            initialDelaySeconds: 60
             periodSeconds: 30
+            timeoutSeconds: 5
             failureThreshold: 5
           readinessProbe:
             httpGet:
               path: /api/version
               port: 5000
-            initialDelaySeconds: 30
             periodSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 10
       volumes:
         - name: config
