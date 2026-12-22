@@ -7,8 +7,9 @@ back and nothing moves it back (2026-12-21: work-00 89 % of memory requested, wo
 
 What it does (every 10 min, `values.yaml`): `LowNodeUtilization` on pod requests (under-used < 50 % cpu / 45 % memory / 30 % pods,
 over-used > 70 / 65 / 50), `RemovePodsViolatingTopologySpreadConstraint` (hard spreads) and `RemoveDuplicates`. Only pods that fit
-elsewhere (`nodeFit`), older than 15 min, never CloudNativePG instances and never the stateful/critical namespaces listed in
-`values.yaml`.
+elsewhere (`nodeFit`), older than 15 min, never CloudNativePG instances, never a pod that mounts an `hdd-media`/`hdd` volume (the shared ReadWriteOnce `media-data` of
+Sonarr/Radarr/qBittorrent/Bazarr/Jellyfin, Frigate's recordings: they must stay on the node that has it) and never the
+stateful/critical namespaces listed in `values.yaml`.
 
 ## Dry run, then enforce
 
