@@ -3,8 +3,8 @@
 # both workers force-stopped, everything recreated on whichever came back first) nothing ever moved the pods back: work-00 held 89 % of
 # its memory in requests, work-01 35 %, the second DB replicas could not be scheduled and "one per worker" spread rules were violated.
 #
-# DRY RUN: `cmdOptions.dry-run` below only LOGS what would be evicted (`kubectl -n kube-system logs deploy/descheduler`). Check the
-# log for a few cycles, then delete that line (one small PR) to let it evict.
+# ENFORCING since the dry run of 2026-12-22 (it listed the duplicate replicas and the small controllers, nothing of the media-volume apps). To go
+# back to log-only add `dry-run:` (null, renders a bare --dry-run) under cmdOptions. Evictions: `kubectl -n kube-system logs deploy/descheduler`.
 image:
   repository: registry.k8s.io/descheduler/descheduler
   # renovate: depName=registry.k8s.io/descheduler/descheduler
@@ -18,7 +18,6 @@ replicas: 1
 
 cmdOptions:
   v: 3
-  dry-run: # DRY RUN (null renders a bare --dry-run). Remove this line to enforce.
 
 resources:
   requests:
@@ -33,6 +32,10 @@ serviceMonitor:
 
 # One policy, balance plugins only. Nothing here evicts for taints, affinity or restart counts.
 deschedulerPolicy:
+  # At most this many evictions per 10 min cycle, so a big imbalance converges over a few cycles instead of restarting a node's worth of
+  # pods at once (Home Assistant, Grafana, Prometheus, authentik ... are balanced too; each move is a short restart).
+  maxNoOfPodsToEvictPerNode: 4
+  maxNoOfPodsToEvictPerNamespace: 2
   profiles:
     - name: balance
       pluginConfig:
@@ -49,13 +52,18 @@ deschedulerPolicy:
               matchExpressions:
                 - key: cnpg.io/cluster
                   operator: DoesNotExist
-            # Defaults stay: pods with local (emptyDir) storage, DaemonSets, system-critical priority, bare pods are protected.
+            # Defaults stay: DaemonSets, system-critical priority, bare pods are protected. The default protection of pods with local
+            # (emptyDir) storage is switched OFF: almost every pod here mounts an emptyDir (tmp/shm/app scratch, because the root filesystems
+            # are read-only), so with it on flaresolverr, seerr, prowlarr, maintainerr ... were never candidates and the node never balanced.
+            # Nothing that lives only in an emptyDir matters across a restart; Frigate (cache) is excluded by namespace below.
             # Pods with a PVC may move (the volume re-attaches on the new node), EXCEPT a pod that mounts a volume of the hdd classes:
             # media-data (storage class hdd-media, ReadWriteOnce) is shared by Sonarr, Radarr, qBittorrent, Bazarr and Jellyfin, which
             # must all run on the one node that has it mounted (the GPU node) - nodeFit knows nothing about that, so a move would leave
             # them in Multi-Attach errors. Frigate's recordings (hdd) likewise. The apps meant to float are the ones in media-stack
             # `placement.offGpu`; they only use nvme config volumes.
             podProtections:
+              defaultDisabled:
+                - PodsWithLocalStorage
               extraEnabled:
                 - PodsWithPVC
               config:
@@ -72,10 +80,8 @@ deschedulerPolicy:
                 - vault
                 - cnpg-system
                 - csi-proxmox
-                - monitoring
                 - lpr-management
                 - zigbee2mqtt
-                - haos
                 - frigate
         - name: RemovePodsViolatingTopologySpreadConstraint
           args:
