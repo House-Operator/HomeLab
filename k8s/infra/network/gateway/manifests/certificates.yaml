@@ -83,6 +83,7 @@ spec:
     - radarr.lan
     - seerr.lan
     - sonarr.lan
+    - stremio.lan
     - vault.lan
     - zigbee2mqtt.lan
     # END exposure (generated)
