@@ -1,7 +1,0 @@
-apiVersion: v2
-name: stremio
-description: >-
-  Stremio streaming server (torrent engine + ffmpeg) for the HomeLab cluster, LAN only at https://stremio.lan, plus a bootstrap
-  that sets the server's torrent settings and installs the addons (Torrentio, Cinemeta, subtitles) in the Stremio account.
-type: application
-version: 0.1.0
