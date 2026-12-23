@@ -1,4 +1,5 @@
-# LAN only: the server accepts the shared Gateway (Cilium "ingress" entity) and the bootstrap pod, nothing else in the cluster.
+# LAN only: the server accepts the shared Gateway (Cilium "ingress" entity), the bootstrap pod and, with `lan.loadBalancerIP`, the LAN
+# addresses that reach the plain-HTTP LoadBalancer (world/host/remote-node, as for jellyfin-lan). Nothing else in the cluster.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -10,7 +11,10 @@ spec:
       app: stremio
   ingress:
     - fromEntities:
-        - ingress
+        - ingress{{ if .Values.lan.loadBalancerIP }}
+        - world
+        - host
+        - remote-node{{ end }}
       toPorts:
         - ports:
             - port: {{ .Values.ports.http | quote }}
