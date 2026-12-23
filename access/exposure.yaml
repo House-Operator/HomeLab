@@ -193,17 +193,6 @@ entries:
       Jellyfin keeps its own accounts (no SSO proxy: TV/phone apps cannot follow a login redirect). LAN only; https://jellyfin.lan
       uses the internal CA, clients that do not trust it use the plain-HTTP load balancer address (values `jellyfin.lan`).
 
-  stremio:
-    namespace: stremio
-    service: stremio
-    port: 11470
-    scope: lan
-    lan: stremio.lan
-    route_file: k8s/apps/media/stremio/templates/httproute.yaml
-    note: |
-      Stremio streaming server (torrent engine + ffmpeg), LAN only. No login of its own and none possible: the Stremio apps
-      only speak to the server URL (Settings > Streaming). Reachable from the shared Gateway only (CiliumNetworkPolicy).
-
   seerr:
     namespace: media-stack
     service: seerr
