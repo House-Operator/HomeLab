@@ -8,6 +8,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "4"
+    # The CiliumNetworkPolicy needs Cilium's CRDs, which the k3d replica does not have: the sync cannot complete there.
+    k3d-validate.homelab/expect: degraded
 spec:
   project: homelab
   source:
