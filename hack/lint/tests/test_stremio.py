@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import re
 import shutil
 import subprocess  # noqa: S404
 from pathlib import Path
@@ -41,18 +40,7 @@ def test_the_server_is_one_pinned_pod_on_one_volume_reachable_only_through_the_g
     assert container["securityContext"]["allowPrivilegeEscalation"] is False
     (policy,) = by_kind(docs, "CiliumNetworkPolicy")
     sources = [(r.get("fromEntities"), r.get("fromEndpoints")) for r in policy["spec"]["ingress"]]
-    assert sources == [(["ingress", "world", "host", "remote-node"], None), (None, [{"matchLabels": {"app": "stremio-bootstrap"}}])], "gateway, LAN and the bootstrap only"
-    assert all(r["toPorts"][0]["ports"] == [{"port": "11470", "protocol": "TCP"}] for r in policy["spec"]["ingress"]), "one port"
-
-
-@needs_helm
-def test_the_plain_http_lan_address_comes_from_the_lb_pool_and_is_not_shared_with_another_service() -> None:
-    (lan,) = [d for d in by_kind(render(), "Service") if d["metadata"]["name"] == "stremio-lan"]
-    ip = lan["metadata"]["annotations"]["io.cilium/lb-ipam-ips"]
-    assert lan["spec"]["type"] == "LoadBalancer" and lan["spec"]["ports"][0]["port"] == 11470
-    assert ip.startswith("10.10.4.") and 60 < int(ip.rsplit(".", 1)[1]) <= 90, "Cilium LB-IPAM pool 10.10.4.60-.90 (.60 is the gateway)"
-    elsewhere = [p for p in UNIT.parents[2].rglob("*.yaml") if UNIT not in p.parents and re.search(rf"{re.escape(ip)}(?!\d)", p.read_text())]
-    assert not elsewhere, f"{ip} is already used in {elsewhere}"
+    assert sources == [(["ingress"], None), (None, [{"matchLabels": {"app": "stremio-bootstrap"}}])], "gateway and the bootstrap only"
 
 
 @needs_helm

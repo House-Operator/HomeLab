@@ -12,24 +12,3 @@ spec:
     - name: http
       port: {{ .Values.ports.http }}
       targetPort: http
-{{- if .Values.lan.loadBalancerIP }}
----
-# Plain HTTP on the LAN for clients that cannot trust the internal CA (TVs, phones). Address from the Cilium LB-IPAM pool.
-apiVersion: v1
-kind: Service
-metadata:
-  name: stremio-lan
-  namespace: {{ .Release.Namespace }}
-  labels:
-    app: stremio
-  annotations:
-    io.cilium/lb-ipam-ips: {{ .Values.lan.loadBalancerIP | quote }}
-spec:
-  type: LoadBalancer
-  selector:
-    app: stremio
-  ports:
-    - name: http
-      port: {{ .Values.ports.http }}
-      targetPort: http
-{{- end }}

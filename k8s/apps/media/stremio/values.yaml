@@ -12,12 +12,6 @@ resources:
     memory: 512Mi
   limits:
     memory: 2Gi # ffmpeg transcodes and the torrent engine; no CPU limit so a transcode is not throttled
-# Plain HTTP on the LAN for TVs and phones that do not trust the internal CA (https://stremio.lan works for browsers): the Stremio app's
-# "Streaming Server URL" is http://<this address>:11470. One Cilium LB-IPAM address (pool 10.10.4.60-.90; .60 gateway, .61 mosquitto,
-# .62 frigate-webrtc, .63 home-assistant, .64 jellyfin). Empty = no extra address.
-lan:
-  loadBalancerIP: 10.10.4.65
-
 # Settings, certificates and the rolling stream cache. Stremio keeps a window of the stream, not whole files.
 data:
   storageClassName: nvme
