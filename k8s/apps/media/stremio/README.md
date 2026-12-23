@@ -30,8 +30,12 @@ bootstrap logs in, changes the addon list, verifies it and logs out again on eve
 
    Commit that file. Without it only the server part runs (the log says so); addons are then added by hand in the app.
 2. **Point each device at the server** (Stremio keeps this per device, it cannot be set from here): *Settings > Streaming > Streaming
-   Server URL* = `https://stremio.lan`. Browsers and devices must trust the internal CA (`k8s/infra/network/gateway`, `ci/internal-ca.crt`);
-   `web.stremio.com` can only call an https server (or `http://localhost`).
+   Server URL*.
+   - TVs, phones, boxes (do not trust the internal CA): **`http://10.10.4.65:11470`** (`lan.loadBalancerIP`, a Cilium LB-IPAM address,
+     plain HTTP on the LAN like `jellyfin-lan`). Default of the apps is the bundled `http://127.0.0.1:11470`, which torrents and transcodes
+     on the device itself; the cluster server does that instead.
+   - Browsers: `https://stremio.lan` (the browser must trust the internal CA, `ci/internal-ca.crt`); `web.stremio.com` can only call
+     an https server (or `http://localhost`).
 
 ## Operations
 
