@@ -36,6 +36,20 @@ misconfigurations:
       Frigate (s6-overlay, go2rtc, ffmpeg, nginx) writes to its root filesystem
       (runtime dirs, caches, logs); a read-only rootfs crashloops it.
 
+  - id: AVD-KSV-0012
+    paths:
+      - k8s/apps/media/stremio/templates/deployment.yaml
+    statement: >-
+      The stremio/server image (Node + ffmpeg) is built to run as root and its torrent engine writes under APP_PATH; non-root has
+      not been proven on it. Revisit with runAsNonRoot once the first live run shows which paths it writes.
+
+  - id: AVD-KSV-0014
+    paths:
+      - k8s/apps/media/stremio/templates/deployment.yaml
+    statement: >-
+      The server and its ffmpeg write temporary files outside the data volume; a read-only root filesystem has not been proven on
+      this image. Revisit together with runAsNonRoot after the first live run.
+
   - id: AVD-KSV-0022
     paths:
       - k8s/apps/media/media-stack/templates/arr.yaml
