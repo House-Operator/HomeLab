@@ -1,0 +1,37 @@
+# Refuses DELETE of any PersistentVolumeClaim or PersistentVolume labelled homelab/protected=true.
+#
+# To delete one on purpose, remove the label first (`kubectl label pvc photos -n immich homelab/protected-`) - and stop Argo CD
+# self-heal on immich-storage, or it puts the label back. Deleting a namespace that holds such a claim is refused as well
+# (the namespace stays Terminating until the claim is unprotected).
+#
+# This guards the Kubernetes objects. The data itself is the ZFS dataset hdd/photos on the host (held snapshot + scheduled
+# snapshots), which no Kubernetes object can destroy.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: protect-labelled-volumes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["persistentvolumeclaims", "persistentvolumes"]
+  validations:
+    - expression: >-
+        !(has(oldObject.metadata.labels) && 'homelab/protected' in oldObject.metadata.labels &&
+        oldObject.metadata.labels['homelab/protected'] == 'true')
+      messageExpression: >-
+        "refusing to delete " + oldObject.kind + " " + oldObject.metadata.name +
+        ": it holds the photo library. Remove the label homelab/protected first if this is really intended."
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: protect-labelled-volumes
+spec:
+  policyName: protect-labelled-volumes
+  validationActions:
+    - Deny

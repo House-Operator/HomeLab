@@ -32,6 +32,16 @@ entries:
     lan: frigate.lan
     route_file: k8s/apps/media/frigate/templates/httproute.yaml
 
+  immich:
+    namespace: immich
+    service: immich-server
+    port: 2283
+    scope: lan
+    lan: immich.lan
+    route_file: k8s/apps/media/immich/manifests/httproute.yaml
+    note: |
+      Immich (photos) - LAN only. The phone apps reach it on the LAN or over the VPN; public exposure is a separate decision.
+
   zigbee2mqtt:
     namespace: zigbee2mqtt
     service: zigbee2mqtt

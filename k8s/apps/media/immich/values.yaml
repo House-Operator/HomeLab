@@ -1,0 +1,100 @@
+# Immich (https://immich.app) via the official chart. Photo originals live on the NFS-backed claim `photos`
+# (k8s/apps/media/immich/manifests-storage); Postgres is CloudNativePG (manifests-db); Valkey is a throw-away queue.
+# See README.md for the layout of the volume and docs/immich.md for the host side.
+
+immich:
+  persistence:
+    library:
+      # Static NFS claim onto hdd/photos (the chart cannot create the library volume itself).
+      existingClaim: photos
+
+valkey:
+  enabled: true
+
+server:
+  controllers:
+    main:
+      containers:
+        main:
+          image:
+            # renovate: datasource=docker depName=ghcr.io/immich-app/immich-server
+            tag: "v4.0.1@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907"
+          # The database credentials are for the server only (the machine-learning and valkey pods never see them).
+          env:
+            DB_HOSTNAME: immich-db-rw
+            DB_DATABASE_NAME:
+              valueFrom:
+                secretKeyRef:
+                  name: immich-db-app
+                  key: dbname
+            DB_USERNAME:
+              valueFrom:
+                secretKeyRef:
+                  name: immich-db-app
+                  key: username
+            DB_PASSWORD:
+              valueFrom:
+                secretKeyRef:
+                  name: immich-db-app
+                  key: password
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 3Gi
+      pod:
+        securityContext:
+          # The export maps every client to uid/gid 1000 (all_squash), so the container never needs root.
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+  persistence:
+    # Immich's own tree (upload/, library/, thumbs/, encoded-video/, profile/, backups/) lives in hdd/photos/library.
+    data:
+      enabled: true
+      existingClaim: photos
+      globalMounts:
+        - path: /data
+          subPath: library
+    # Photos copied in by hand (rsync from the old disks, the downloaders' output) are mounted READ-ONLY as external
+    # libraries: Immich indexes them and can never modify or delete the originals.
+    import:
+      enabled: true
+      type: persistentVolumeClaim
+      existingClaim: photos
+      globalMounts:
+        - path: /import
+          subPath: import
+          readOnly: true
+        - path: /icloud
+          subPath: icloud
+          readOnly: true
+        - path: /google
+          subPath: google
+          readOnly: true
+
+machine-learning:
+  controllers:
+    main:
+      containers:
+        main:
+          image:
+            # renovate: datasource=docker depName=ghcr.io/immich-app/immich-machine-learning
+            tag: "v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1Gi
+            limits:
+              memory: 4Gi
+  persistence:
+    # Model downloads (a few GB) survive restarts on NVMe instead of being fetched again.
+    cache:
+      enabled: true
+      type: persistentVolumeClaim
+      size: 10Gi
+      accessMode: ReadWriteOnce
+      storageClass: nvme

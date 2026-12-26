@@ -101,5 +101,10 @@ time of the start*, which is exactly when this keeps it right.
 No DHCP changes needed: cluster node IPs (`.10–.22`) and LB VIPs (`.60–.90`) are below the
 VLAN-4 DHCP pool (`10.10.4.100–.250`), so there is no collision.
 
+## 7. Photo library: dataset `hdd/photos` + NFS export
+The Immich photo library is the ZFS filesystem `hdd/photos` (not a zvol), exported over NFSv4 to the three workers
+(`10.10.4.12/.13/.17`, all clients squashed to uid/gid 1000) and mounted by a static, `Retain` PV. Dataset properties, the held
+`@baseline` snapshot, the NFS export, sanoid snapshots and the copy/delete procedures are in [`immich.md`](immich.md).
+
 ---
 Next: **Phase 2** — OpenTofu module (`tofu/modules/talos-cluster/`) provisions the Talos VMs.

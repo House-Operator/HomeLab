@@ -1,0 +1,51 @@
+# Immich's database. 2 instances (primary + streaming replica) so a node drain or crash does not take the photo app down.
+#
+# Immich needs the VectorChord extension (vector search for "smart search" / faces) next to pgvector and earthdistance (places),
+# so the stock CloudNativePG image will not do: ghcr.io/tensorchord/cloudnative-vectorchord is the CNPG image with both baked in
+# (Postgres 17, VectorChord 1.1.1; Immich supports Postgres 14-19 and VectorChord 0.4-1.x). Pinned by digest - bump it deliberately,
+# and read the Immich release notes first: a new VectorChord version needs `ALTER EXTENSION vchord UPDATE;` run once as the
+# Postgres superuser (`kubectl cnpg psql immich-db -- -d immich`), because the app role is not a superuser.
+#
+# No password in Git: with `bootstrap.initdb` and no `secret:`, CloudNativePG generates the app role's credentials into the
+# Secret `immich-db-app` (keys dbname/username/password/host/...); Immich reads them with secretKeyRef (values.yaml).
+# Least privilege: no superuser access, and the extensions are created once at bootstrap (postInitApplicationSQL runs as superuser).
+#
+# Backups are NOT configured here yet. What a lost database costs: albums, people/face groups, favourites and the search index
+# (the original files are untouched on hdd/photos and the index can be rebuilt by Immich's jobs). Adding a barmanObjectStore to
+# the existing R2 bucket is the next step - docs/immich.md.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: immich-db
+  namespace: immich
+spec:
+  instances: 2
+  imageName: ghcr.io/tensorchord/cloudnative-vectorchord:17.11-1.1.1@sha256:bb7eb8442f76b1e74911f28585019a77022911f8cfa2ddcfb166ea6af85abd09
+  enableSuperuserAccess: false
+  # Rolling updates promote the updated replica first (switchover) instead of restarting the primary in place (~30 s without a database).
+  primaryUpdateMethod: switchover
+  storage:
+    size: 20Gi
+    storageClass: nvme
+  resources:
+    requests:
+      cpu: 200m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+  affinity:
+    # Primary and replica on different workers, always (see authentik-db for the reasoning).
+    podAntiAffinityType: required
+  postgresql:
+    shared_preload_libraries:
+      - vchord.so
+    parameters:
+      shared_buffers: 256MB
+      max_connections: "100"
+  bootstrap:
+    initdb:
+      database: immich
+      owner: immich
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vchord CASCADE
+        - CREATE EXTENSION IF NOT EXISTS earthdistance CASCADE
