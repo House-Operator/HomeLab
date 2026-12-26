@@ -98,6 +98,12 @@ machine-learning:
   controllers:
     main:
       replicas: 2
+      # One replica per worker (anti-affinity below) and only two workers: the default 25 % surge would add a third pod that can
+      # never be scheduled while the old one holds its node, and the old one is only removed once the new one is ready (a
+      # deadlock). Replace in place, one at a time; the other replica keeps serving.
+      rollingUpdate:
+        surge: 0
+        unavailable: 1
       pod:
         affinity:
           # Never on the GPU node (it already carries the server, frigate and jellyfin) ...
