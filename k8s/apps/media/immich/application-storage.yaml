@@ -1,4 +1,4 @@
-# The photo library volume (static NFS PV/PVC onto the Proxmox dataset hdd/photos) and the admission policy that protects it.
+# The photo library volume (PVC on the hdd-photos storage class = Proxmox dataset hdd/photos) and the admission policy that protects it.
 # Family member of the immich unit: first (wave 0) so the namespace and the claim exist before the database and the app.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -10,7 +10,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "0"
-    # The k3d replica has no NFS server on the Proxmox host; the claim stays Pending there.
+    # The k3d replica has no hdd-photos storage class; the claim stays Pending there.
     k3d-validate.homelab/expect: degraded
 spec:
   project: homelab

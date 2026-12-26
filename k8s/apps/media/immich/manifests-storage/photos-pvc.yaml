@@ -1,3 +1,16 @@
+# The photo library: ONE volume for everything that stores photos, shared the way media-data is shared in media-stack.
+# RWO = one NODE, not one pod: Immich and the downloaders mount it at the same time and are pinned to the same node (values:
+# placement in values.yaml). Not RWOP (that would forbid a second pod).
+#
+# Own Proxmox storage `hdd-photos` = ZFS dataset hdd/photos on the HDD raidz1 pool (docs/immich.md), own StorageClass with
+# reclaimPolicy RETAIN (media-data's class is Delete): deleting this claim leaves the zvol and its PV (Released) untouched.
+#
+# More guards, outermost first:
+#   1. ZFS: hdd/photos@baseline carries a hold (`zfs destroy -r hdd/photos` fails) and the zvol gets a held snapshot + sanoid snapshots.
+#   2. StorageClass hdd-photos: reclaimPolicy Retain.
+#   3. ValidatingAdmissionPolicy protect-labelled-volumes: this claim cannot be deleted while labelled homelab/protected.
+#   4. Argo CD never prunes or deletes it (annotation below).
+# Adding and removing photos (Immich, the downloaders, an rsync) is unaffected: these only guard the volume itself.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -9,9 +22,9 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes:
-    - ReadWriteMany
-  storageClassName: photos-nfs
-  volumeName: photos
+    - ReadWriteOnce
+  storageClassName: hdd-photos
   resources:
     requests:
-      storage: 7Ti
+      # Grown online (the class allows expansion; xfs never shrinks). Raise the quota of hdd/photos first.
+      storage: 2Ti

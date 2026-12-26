@@ -9,7 +9,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     # After the volume (immich-storage, wave 0) and the database (immich-db, wave 1).
     argocd.argoproj.io/sync-wave: "2"
-    # Needs the NFS export on the Proxmox host and the vectorchord database; neither exists in the k3d replica.
+    # Needs the hdd-photos volume and the vectorchord database; neither exists in the k3d replica.
     k3d-validate.homelab/expect: degraded
 spec:
   project: homelab
