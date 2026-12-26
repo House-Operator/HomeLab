@@ -16,7 +16,7 @@ spec:
     # `argocd repo add ghcr.io/sergelogvinov/charts --type helm --enable-oci`.
     - repoURL: ghcr.io/sergelogvinov/charts
       chart: proxmox-csi-plugin
-      targetRevision: 0.5.18
+      targetRevision: 0.5.19
       helm:
         valueFiles:
           - $values/k8s/infra/storage/proxmox-csi/values.yaml
