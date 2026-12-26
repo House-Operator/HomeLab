@@ -1,8 +1,9 @@
-# Immich (https://immich.app) via the official chart. Photo originals live on the claim `photos` (hdd-photos, RWO, xfs;
-# k8s/apps/media/immich/manifests-storage), shared by Immich and the downloaders the way media-stack shares `media-data`:
-# every pod that mounts it runs on the ONE node that holds it (the GPU node). Postgres is CloudNativePG (manifests-db); Valkey
-# is a throw-away queue. The machine-learning pod does not mount the volume and runs on any worker.
-# See README.md for the layout of the volume and docs/immich.md for the host side.
+# Immich (https://immich.app) via the official chart: ONE clean, deduplicated library. The photos live on the claim `photos`
+# (hdd-photos, RWO, xfs; k8s/apps/media/immich/manifests-storage), mounted whole at /data by the server only; everything is
+# loaded through Immich's API (immich-go), so duplicates are caught on the way in. The volume is RWO = one NODE, so the server
+# is pinned to the node that holds it (the GPU node), like media-stack's pods. Postgres is CloudNativePG (manifests-db); Valkey
+# is a throw-away queue; the machine-learning pod does not mount the volume and runs on any worker.
+# See README.md and docs/immich.md.
 
 immich:
   persistence:
@@ -45,30 +46,6 @@ server:
               memory: 512Mi
             limits:
               memory: 3Gi
-      initContainers:
-        # Makes the folder layout on a fresh volume, as the same uid/gid 1000 that Immich runs as (the volume root is group-writable
-        # through fsGroup). Without it kubelet would create the subPath directories below as root and Immich could not write to them.
-        # Idempotent: runs at every start and changes nothing once the folders exist.
-        layout:
-          image:
-            repository: docker.io/curlimages/curl
-            # renovate: depName=docker.io/curlimages/curl
-            tag: "latest@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
-          command:
-            - sh
-            - -c
-            - umask 002 && cd /photos && mkdir -p library import icloud google && ls -ld library import icloud google
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-          resources:
-            requests:
-              cpu: 10m
-              memory: 16Mi
-            limits:
-              memory: 64Mi
       pod:
         # The RWO volume is a zvol on ONE node (see the header): same selector and toleration as media-stack's `placement`.
         # nodeSelector, not podAffinity: affinity deadlocks when the anchor pod is down.
@@ -87,29 +64,6 @@ server:
           fsGroupChangePolicy: OnRootMismatch
           seccompProfile:
             type: RuntimeDefault
-  persistence:
-    # Immich's own tree (upload/, library/, thumbs/, encoded-video/, profile/, backups/) lives in the volume's library/ folder.
-    data:
-      enabled: true
-      existingClaim: photos
-      advancedMounts:
-        main:
-          layout:
-            - path: /photos
-          main:
-            - path: /data
-              subPath: library
-            # Photos copied in by hand (rsync from the old disks) and the downloaders' output are mounted READ-ONLY as external
-            # libraries: Immich indexes them and can never modify or delete the originals.
-            - path: /import
-              subPath: import
-              readOnly: true
-            - path: /icloud
-              subPath: icloud
-              readOnly: true
-            - path: /google
-              subPath: google
-              readOnly: true
 
 machine-learning:
   controllers:
