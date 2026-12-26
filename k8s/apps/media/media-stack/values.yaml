@@ -66,7 +66,7 @@ db:
   image:
     repository: ghcr.io/cloudnative-pg/postgresql
     # renovate: depName=ghcr.io/cloudnative-pg/postgresql
-    tag: "17-standard-trixie@sha256:62cafa130f7d25a361fbd8aed057890ca63452ef52fad3599003b145b9be6cf2"
+    tag: "17-standard-trixie@sha256:dc2d793bc3dcadc6b956ebe666f0f16e56e8112feda6d3940b9f7d6f37cd7e8b"
   storage:
     class: nvme
     size: 10Gi
@@ -129,7 +129,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/sonarr
       # renovate: depName=ghcr.io/linuxserver/sonarr
-      tag: "version-4.0.20.3014@sha256:b1741c12b620ed9345bafd5b0266c28ac8c44b46a3ee8548ab0f15c501d54156"
+      tag: "version-4.0.20.3014@sha256:d6bac2bcea29983e4588289bfcea8264639a7f2fce5d2a71af2c4283c15e9293"
     port: 8989
     envPrefix: SONARR
     db: sonarr
@@ -186,7 +186,7 @@ qbittorrent:
   image:
     repository: ghcr.io/linuxserver/qbittorrent
     # renovate: depName=ghcr.io/linuxserver/qbittorrent
-    tag: "5.3.1@sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc"
+    tag: "5.3.1@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e"
   port: 8080
   configSize: 1Gi
   allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr, maintainerr]
@@ -231,7 +231,7 @@ bootstrap:
   image:
     repository: docker.io/library/python
     # renovate: depName=docker.io/library/python
-    tag: "3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f"
+    tag: "3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"
   qbittorrent:
     # TRaSH: automatic torrent management + categories => the save path follows the category, completed torrents stay where
     # they are (no move; Sonarr/Radarr hardlink them into media/), no separate incomplete folder (a move would cost IO).
@@ -546,7 +546,7 @@ bazarr:
   image:
     repository: ghcr.io/linuxserver/bazarr
     # renovate: depName=ghcr.io/linuxserver/bazarr
-    tag: "1.6.3@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb"
+    tag: "1.6.3@sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa"
   port: 6767
   configSize: 2Gi
   allowFrom: [arr-bootstrap]
