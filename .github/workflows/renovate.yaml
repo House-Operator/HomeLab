@@ -95,10 +95,23 @@ jobs:
           permission-contents: read
           permission-metadata: read
 
+      # The runner LXC has 2 GB RAM and /tmp is a tmpfs there, so the default
+      # `/tmp:/tmp` mount put Renovate's containerbase tool cache (~1.1 GB) and
+      # clones in RAM; the OOM killer then ended the job and left them behind.
+      # Give the container a disk-backed /tmp instead (world-writable: the
+      # container runs as an unprivileged user).
+      - name: Disk-backed /tmp for the Renovate container
+        run: |
+          mkdir -p "$RENOVATE_TMP"
+          chmod 1777 "$RENOVATE_TMP"
+        env:
+          RENOVATE_TMP: ${{ runner.temp }}/renovate-tmp
+
       - name: Renovate
         uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
         with:
           token: ${{ steps.token.outputs.token }}
+          docker-volumes: ${{ runner.temp }}/renovate-tmp:/tmp
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_FORCE: ${{ inputs.bypass_schedule && '{"schedule":[]}' || '{}' }}
@@ -109,3 +122,14 @@ jobs:
           # lookups); the github.com rule covers the git ls-remote fallback.
           RENOVATE_HOST_RULES: >-
             ${{ format('[{{"matchHost":"https://api.github.com/repos/House-Operator/FrigateLPRManagement.v2/","token":"{0}"}},{{"matchHost":"https://api.github.com/repos/House-Operator/bulsatcom-k8s/","token":"{0}"}},{{"hostType":"github","matchHost":"https://api.github.com/repos/House-Operator/FrigateLPRManagement.v2/","token":"{0}"}},{{"hostType":"github","matchHost":"https://api.github.com/repos/House-Operator/bulsatcom-k8s/","token":"{0}"}},{{"matchHost":"https://github.com/House-Operator/bulsatcom-k8s","token":"{0}"}},{{"matchHost":"https://github.com/House-Operator/FrigateLPRManagement.v2","token":"{0}"}}]', steps.read-token.outputs.token) }}
+
+      # The files are owned by the container user, so remove them from inside the
+      # (already pulled) image; always, so a failed run leaves nothing behind.
+      - name: Clean up the Renovate /tmp
+        if: always()
+        run: |
+          docker run --rm --user 0 --entrypoint sh -v "$RENOVATE_TMP:/t" ghcr.io/renovatebot/renovate:45 \
+            -c 'find /t -mindepth 1 -delete' || true
+          docker image prune -f || true
+        env:
+          RENOVATE_TMP: ${{ runner.temp }}/renovate-tmp
