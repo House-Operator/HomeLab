@@ -388,6 +388,7 @@ that lands.
      cd <runner-dir> && sudo ./svc.sh stop && sudo ./svc.sh start
      ```
      Optional `HOOK_ALLOWED_REPOS=owner/repo,...` in the same `.env` restricts which repos may use the runner.
+     A second, **job-completed hook** (`scripts/runner-job-completed-hook.sh`, `ACTIONS_RUNNER_HOOK_JOB_COMPLETED`, installed the same way by the bootstrap `runner` phase) runs after every job — also an OOM-killed one — and reclaims what it left: Renovate's container `/tmp` (`runner.temp/renovate-tmp`, plus the old tmpfs `/tmp/containerbase` and `/tmp/renovate`) and dangling Docker images. The runner LXC has 2 GB RAM and its `/tmp` is a tmpfs, so leftovers there are memory. Best effort; it never fails a job.
   3. Longer term: ephemeral runners and a dedicated runner group per repo (see the security remediation plan).
 - The SSH key reaches the PVE node as a powerful user. To tighten, use a dedicated PVE OS user
   with scoped `sudo` for `qm`/`pvesm` and set `proxmox_ssh_username` accordingly.
