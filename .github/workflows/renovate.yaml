@@ -36,6 +36,7 @@ jobs:
     # Self-hosted so it can reach Vault (vault.lan) for the GitHub App creds.
     # Needs Docker for renovatebot/github-action (installed on the runner).
     runs-on: [self-hosted, homelab]
+    timeout-minutes: 20 # a healthy run takes ~2 min; fail fast instead of hanging on a stuck container
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
