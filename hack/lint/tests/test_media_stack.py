@@ -608,15 +608,16 @@ def test_seerr_uses_the_arr_db_role_and_never_touches_the_media_volume() -> None
     assert "seerr" not in {n.split("/")[1] for n, _, _ in media_pods(docs)}
 
 
-def test_jellyfin_and_seerr_have_lan_routes_and_no_sso_proxy() -> None:
+def test_jellyfin_and_seerr_have_public_and_lan_routes_and_no_sso_proxy() -> None:
     root = CHART.parents[3]
     tools = yaml.safe_load((root / "access/access.yaml").read_text())["systems"]["tools"]
     registry = yaml.safe_load((root / "access/exposure.yaml").read_text())["entries"]
     for name, port in (("jellyfin", values()["jellyfin"]["port"]), ("seerr", values()["seerr"]["port"])):
         assert name not in tools, f"{name}: TV/phone apps cannot follow an SSO redirect; it keeps its own accounts"
-        assert (registry[name]["service"], registry[name]["port"], registry[name]["scope"], registry[name]["lan"]) == (name, port, "lan", f"{name}.lan")
+        assert (registry[name]["service"], registry[name]["port"], registry[name]["scope"], registry[name]["lan"]) == (name, port, "both", f"{name}.lan")
+        assert registry[name]["public"] == f"{name}.ogizhelev.com"
         route = yaml.safe_load((CHART / f"templates/httproute-{name}.yaml").read_text())
-        assert route["spec"]["hostnames"] == [f"{name}.lan"]
+        assert route["spec"]["hostnames"] == [f"{name}.ogizhelev.com", f"{name}.lan"]
 
 
 def test_bootstrap_hands_jellyfin_and_seerr_what_the_stack_decided() -> None:

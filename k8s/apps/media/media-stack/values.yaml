@@ -465,7 +465,7 @@ bootstrap:
   # `jellyfinExternalUrl` is where the browser reaches Jellyfin: the "Play on Jellyfin" button on a title links to it (without it the link is
   # the in-cluster http://jellyfin:8096 and the button seems to do nothing). Needs the scheme.
   seerr:
-    jellyfinExternalUrl: https://jellyfin.lan
+    jellyfinExternalUrl: https://jellyfin.ogizhelev.com
   # Cleanuparr: removes what stays stuck in qBittorrent, blocklists the release in Sonarr/Radarr and searches for another. A pass runs every
   # `cronExpression` (every 2 minutes); a torrent is removed after that many consecutive strikes: 6 = about 12 minutes. Only public
   # torrents; private trackers' torrents are never touched. Everything else (more rules, notifications, the slow-download rule) is yours to add in its UI.
