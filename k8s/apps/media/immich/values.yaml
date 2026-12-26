@@ -42,10 +42,24 @@ server:
                   key: password
           resources:
             requests:
-              cpu: 200m
+              # Under CPU contention Linux shares a node in proportion to the requests. The GPU node also runs the media
+              # stack and Frigate, and 200m made the server lose that contest during a bulk import (3.8 cores of ffmpeg).
+              cpu: 1000m
               memory: 512Mi
             limits:
               memory: 3Gi
+          # The chart's probes allow 1 s x 3 for /api/server/ping; a busy server missed that and was restarted
+          # (exit 143) mid-import. The chart's own startupProbe (30 x 10 s) is kept. Readiness is its own entry
+          # because the chart builds it from a YAML anchor, so overriding liveness alone does not change it.
+          probes:
+            liveness:
+              spec:
+                timeoutSeconds: 5
+                failureThreshold: 6
+            readiness:
+              spec:
+                timeoutSeconds: 5
+                failureThreshold: 6
       pod:
         # The RWO volume is a zvol on ONE node (see the header): same selector and toleration as media-stack's `placement`.
         # nodeSelector, not podAffinity: affinity deadlocks when the anchor pod is down.
