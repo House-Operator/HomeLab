@@ -110,7 +110,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/prowlarr
       # renovate: depName=ghcr.io/linuxserver/prowlarr
-      tag: "version-3.1.0.5799@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0"
+      tag: "version-3.2.1.5871@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f"
     port: 9696
     envPrefix: PROWLARR
     db: prowlarr
@@ -144,7 +144,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/radarr
       # renovate: depName=ghcr.io/linuxserver/radarr
-      tag: "version-7.0.3.10918@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994"
+      tag: "version-7.1.2.11103@sha256:70ac2568d013c5dbdd19c4d44096aa21bf6bd4f72df1c0acbb5a032074b3ca3d"
     port: 7878
     envPrefix: RADARR
     db: radarr
@@ -186,7 +186,7 @@ qbittorrent:
   image:
     repository: ghcr.io/linuxserver/qbittorrent
     # renovate: depName=ghcr.io/linuxserver/qbittorrent
-    tag: "5.3.1@sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc"
+    tag: "5.3.2@sha256:9bcd82a33cb07a1e22b132f3cc68bb3ac999442da8bed17728d5cf1f4b3eb5af"
   port: 8080
   configSize: 1Gi
   allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr, maintainerr]
@@ -645,7 +645,7 @@ cleanuparr:
   image:
     repository: ghcr.io/cleanuparr/cleanuparr
     # renovate: depName=ghcr.io/cleanuparr/cleanuparr
-    tag: "2.11.3@sha256:cdfeff21366be8a1018b90af9e98467f555ace2b738a5a50961546bdf673c1f5"
+    tag: "2.11.5@sha256:0280612b25c544389bd48e9c2ee638f5c64b4ee64d9670c43dc4f83b398c7cb8"
   port: 11011
   configSize: 1Gi
   allowFrom: [arr-bootstrap]
@@ -665,7 +665,7 @@ configarr:
   image:
     repository: ghcr.io/raydak-labs/configarr
     # renovate: depName=ghcr.io/raydak-labs/configarr
-    tag: "1.43.0@sha256:dbd8ae0be2f5a4caaaa0299297f12008adb26aa1ae32f4adbb5bcf06f4dee040"
+    tag: "1.44.3@sha256:81d7604f0114a662ab9a5184b76812d22ce421c537abb47b3966f9c2a0f0b96f"
   resources:
     requests: {cpu: 50m, memory: 256Mi}
     limits: {memory: 768Mi}
