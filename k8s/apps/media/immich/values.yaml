@@ -2,7 +2,10 @@
 # (hdd-photos, RWO, xfs; k8s/apps/media/immich/manifests-storage), mounted whole at /data by the server only; everything is
 # loaded through Immich's API (immich-go), so duplicates are caught on the way in. The volume is RWO = one NODE, so the server
 # is pinned to the node that holds it (the GPU node), like media-stack's pods. Postgres is CloudNativePG (manifests-db); Valkey
-# is a throw-away queue; the machine-learning pod does not mount the volume and runs on any worker.
+# is a throw-away queue; the machine-learning pods do not mount the volume and run on the two CPU workers.
+# Availability: the server has 2 replicas (rollouts and restarts without downtime, double the API capacity) but BOTH on the GPU
+# node, because the library is RWO: losing that node is an outage until the volume re-attaches elsewhere. Machine learning has
+# 2 replicas, one per CPU worker; the database is 2 CNPG instances, one per worker (manifests-db).
 # See README.md and docs/immich.md.
 
 immich:
@@ -17,6 +20,12 @@ valkey:
 server:
   controllers:
     main:
+      replicas: 2
+      # Each replica holds one of the node's 4 time-sliced GPU slots (frigate 1, jellyfin 1, immich 2 = all 4), so a surge pod
+      # during a rollout could never be scheduled: replace in place, one at a time.
+      rollingUpdate:
+        surge: 0
+        unavailable: 1
       containers:
         main:
           image:
@@ -40,13 +49,33 @@ server:
                 secretKeyRef:
                   name: immich-db-app
                   key: password
+            # NVENC/NVDEC video transcoding: the device plugin hands over the GPU, the runtime class (pod, below) injects the
+            # driver libraries, and "video" is the capability that carries the encoder (same value as jellyfin).
+            NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
           resources:
             requests:
-              cpu: 200m
+              # Under CPU contention Linux shares a node in proportion to the requests. The GPU node also runs the media
+              # stack and Frigate, and 200m made the server lose that contest during a bulk import (3.8 cores of ffmpeg).
+              cpu: 1000m
               memory: 512Mi
+              nvidia.com/gpu: "1"
             limits:
               memory: 3Gi
+              nvidia.com/gpu: "1"
+          # The chart's probes allow 1 s x 3 for /api/server/ping; a busy server missed that and was restarted
+          # (exit 143) mid-import. The chart's own startupProbe (30 x 10 s) is kept. Readiness is its own entry
+          # because the chart builds it from a YAML anchor, so overriding liveness alone does not change it.
+          probes:
+            liveness:
+              spec:
+                timeoutSeconds: 5
+                failureThreshold: 6
+            readiness:
+              spec:
+                timeoutSeconds: 5
+                failureThreshold: 6
       pod:
+        runtimeClassName: nvidia
         # The RWO volume is a zvol on ONE node (see the header): same selector and toleration as media-stack's `placement`.
         # nodeSelector, not podAffinity: affinity deadlocks when the anchor pod is down.
         nodeSelector:
@@ -68,6 +97,24 @@ server:
 machine-learning:
   controllers:
     main:
+      replicas: 2
+      pod:
+        affinity:
+          # Never on the GPU node (it already carries the server, frigate and jellyfin) ...
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: nvidia.com/gpu
+                      operator: DoesNotExist
+          # ... and one per worker: a node can be lost without losing the machine-learning service.
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              - topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: machine-learning
+                    app.kubernetes.io/instance: immich
       containers:
         main:
           image:
@@ -79,11 +126,5 @@ machine-learning:
               memory: 1Gi
             limits:
               memory: 4Gi
-  persistence:
-    # Model downloads (a few GB) survive restarts on NVMe instead of being fetched again.
-    cache:
-      enabled: true
-      type: persistentVolumeClaim
-      size: 10Gi
-      accessMode: ReadWriteOnce
-      storageClass: nvme
+  # The chart default for the model cache is an emptyDir: every replica downloads its models once per start. A shared or
+  # per-pod volume would pin the replicas to a node, which is what two replicas are meant to avoid.

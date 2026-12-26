@@ -17,7 +17,7 @@ Same pattern as `media-data` in `k8s/apps/media/media-stack`: a CSI zvol on its 
 
 Only the Immich server mounts `photos` (whole, at `/data`: `library/`, `upload/`, `thumbs/`, `encoded-video/`, `backups/`).
 Nothing else touches the library files: every source is loaded through Immich's API, so a downloader or an import can never
-delete or overwrite a photo that is already there. The machine-learning pod does not mount the volume and runs on any worker.
+delete or overwrite a photo that is already there. The machine-learning pods do not mount the volume and run on the two CPU workers.
 
 ## Protection against losing the library (outermost first)
 
@@ -85,6 +85,37 @@ Then, in Immich, clean up what is not byte-identical:
 - Administration -> Jobs: let *Smart Search* finish, then run *Duplicate Detection*; Immich groups the same photo at another size,
   quality or format (a HEIC next to its JPG). Settings -> Machine Learning -> Duplicate Detection sets how strict it is.
 - Utilities -> Review duplicates: keep the best, trash the rest, or keep all (trash is emptied after 30 days).
+
+## Availability and GPU transcoding
+
+| Part | Replicas | Where | Survives |
+|---|---|---|---|
+| Server | 2 | both on the GPU node (the RWO library volume is attached there) | a pod restart or a rollout; **not** the loss of the GPU node |
+| Machine learning | 2 | one per CPU worker (anti-affinity, never on the GPU node), model cache on `emptyDir` | the loss of one worker; each pod downloads its models on start |
+| Database | 2 CNPG instances | one per CPU worker | a primary failure (automatic failover) |
+| Valkey | 1 | any | a throw-away queue; jobs are re-queued from the database |
+
+The server needs no more nodes than one until the library is on a volume that more than one node can mount (RWX); that is a
+different storage design from the media-stack model used here.
+
+**GPU slots.** The GPU node advertises 4 time-sliced `nvidia.com/gpu` slots: frigate 1, jellyfin 1, immich server 2. All are in
+use, so the server rolls out with `maxSurge: 0` (a surge pod could never be scheduled) and a fifth GPU consumer needs the
+slots raised in the nvidia device plugin first.
+
+**Turning NVENC on (once, in the UI).** The pods get the GPU and the encoder libraries from the manifests, but Immich still
+transcodes on the CPU until Administration -> Settings -> Video Transcoding -> *Hardware acceleration* is set to
+*NVENC* (tick hardware decoding as well). It is not set from a config file on purpose: `IMMICH_CONFIG_FILE` makes the whole
+settings page read-only, which would also lock the job concurrency settings. The setting lives in the database.
+Check it works with `kubectl -n immich exec deploy/immich-server -- nvidia-smi` while a video is converting.
+
+**Missing thumbnails ("error loading image").** A restart or a database failover during an import can cut thumbnail and metadata
+jobs short, leaving assets with only the original. The original still opens, the grid does not. In Administration -> Jobs run
+*Extract Metadata* and *Generate Thumbnails* with **Missing**, then *Encode Videos* with **Missing**. A count of what is missing:
+
+```sql
+select count(*) from asset a where a."deletedAt" is null
+  and not exists (select 1 from asset_file f where f."assetId" = a.id and f.type = 'preview');
+```
 
 ## Deleting the old zvol, once everything needed is in Immich and checked
 
