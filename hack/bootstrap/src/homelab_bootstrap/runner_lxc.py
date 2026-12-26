@@ -23,6 +23,7 @@ RUNNER_USER = "runner"
 RUNNER_DIR = "/opt/runner"
 HOOK_DIR = "/opt/actions-runner-hooks"
 HOOK_PATH = f"{HOOK_DIR}/job-started.sh"
+COMPLETED_HOOK_PATH = f"{HOOK_DIR}/job-completed.sh"
 STATE_DIR = "/opt/homelab/state"
 LABELS = "self-hosted,homelab"
 PACKAGES = [
@@ -188,22 +189,30 @@ def install_runner_binaries(ctx: Context) -> None:
 
 
 def install_hook(ctx: Context) -> bool:
-    """Root-owned job-started hook (fork-PR guard; mandatory for a public repo)."""
-    source = (ctx.repo / "scripts" / "runner-job-started-hook.sh").read_text()
-    # Compare by content hash so an updated script is re-installed, an identical one is not.
-    digest = hashlib.sha256(source.encode()).hexdigest()
-    if not probe(ctx, f'test "$(sha256sum {HOOK_PATH} | cut -d" " -f1)" = {digest}'):
-        exec_in(
-            ctx,
-            f"install -d -o root -g root -m 0755 {HOOK_DIR}\n"
-            f"cat > {HOOK_PATH} <<'HOMELAB_HOOK_EOF'\n{source}\nHOMELAB_HOOK_EOF\n"
-            f"chown root:root {HOOK_PATH}; chmod 0755 {HOOK_PATH}\n",
-        )
-    env_line = f"ACTIONS_RUNNER_HOOK_JOB_STARTED={HOOK_PATH}"
+    """Root-owned runner hooks; True when a runner restart is needed to pick one up.
+
+    job-started: fork-PR guard (mandatory for a public repo).
+    job-completed: reclaims RAM/disk the job left behind (best effort, never fails a job).
+    """
     changed = False
-    if not probe(ctx, f"grep -qxF {shlex.quote(env_line)} {RUNNER_DIR}/.env"):
-        exec_in(ctx, f"echo {shlex.quote(env_line)} >> {RUNNER_DIR}/.env\n")
-        changed = True
+    for script, path, env_var in (
+        ("runner-job-started-hook.sh", HOOK_PATH, "ACTIONS_RUNNER_HOOK_JOB_STARTED"),
+        ("runner-job-completed-hook.sh", COMPLETED_HOOK_PATH, "ACTIONS_RUNNER_HOOK_JOB_COMPLETED"),
+    ):
+        source = (ctx.repo / "scripts" / script).read_text()
+        # Compare by content hash so an updated script is re-installed, an identical one is not.
+        digest = hashlib.sha256(source.encode()).hexdigest()
+        if not probe(ctx, f'test "$(sha256sum {path} | cut -d" " -f1)" = {digest}'):
+            exec_in(
+                ctx,
+                f"install -d -o root -g root -m 0755 {HOOK_DIR}\n"
+                f"cat > {path} <<'HOMELAB_HOOK_EOF'\n{source}\nHOMELAB_HOOK_EOF\n"
+                f"chown root:root {path}; chmod 0755 {path}\n",
+            )
+        env_line = f"{env_var}={path}"
+        if not probe(ctx, f"grep -qxF {shlex.quote(env_line)} {RUNNER_DIR}/.env"):
+            exec_in(ctx, f"echo {shlex.quote(env_line)} >> {RUNNER_DIR}/.env\n")
+            changed = True
     return changed
 
 

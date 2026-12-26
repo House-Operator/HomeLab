@@ -41,7 +41,11 @@ jobs:
     # THE PR, so a fork can drop this line. The real control is the runner-side
     # job-started hook (scripts/runner-job-started-hook.sh, see docs/ci.md) plus
     # never approving workflow runs for fork PRs.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Dependabot PRs (actions bumps that touch this workflow) are skipped: no Vault
+    # plan role is bound to that actor, so the login would only fail closed.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, homelab]
     defaults:
       run:
