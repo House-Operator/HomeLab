@@ -1,0 +1,40 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: immich
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # After the volume (immich-storage, wave 0) and the database (immich-db, wave 1).
+    argocd.argoproj.io/sync-wave: "2"
+    # Needs the hdd-photos volume and the vectorchord database; neither exists in the k3d replica.
+    k3d-validate.homelab/expect: degraded
+spec:
+  project: homelab
+  sources:
+    # OCI Helm chart. If Argo rejects it, register the repo once with
+    # `argocd repo add ghcr.io/immich-app/immich-charts --type helm --enable-oci`.
+    - repoURL: ghcr.io/immich-app/immich-charts
+      chart: immich
+      targetRevision: 0.14.0
+      helm:
+        releaseName: immich
+        valueFiles:
+          - $values/k8s/apps/media/immich/values.yaml
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/House-Operator/HomeLab.git
+      targetRevision: main
+      path: k8s/apps/media/immich/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: immich
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

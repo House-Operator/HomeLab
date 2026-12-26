@@ -1,0 +1,89 @@
+# Immich (https://immich.app) via the official chart: ONE clean, deduplicated library. The photos live on the claim `photos`
+# (hdd-photos, RWO, xfs; k8s/apps/media/immich/manifests-storage), mounted whole at /data by the server only; everything is
+# loaded through Immich's API (immich-go), so duplicates are caught on the way in. The volume is RWO = one NODE, so the server
+# is pinned to the node that holds it (the GPU node), like media-stack's pods. Postgres is CloudNativePG (manifests-db); Valkey
+# is a throw-away queue; the machine-learning pod does not mount the volume and runs on any worker.
+# See README.md and docs/immich.md.
+
+immich:
+  persistence:
+    library:
+      # The claim onto the hdd-photos volume (the chart cannot create the library volume itself).
+      existingClaim: photos
+
+valkey:
+  enabled: true
+
+server:
+  controllers:
+    main:
+      containers:
+        main:
+          image:
+            # renovate: datasource=docker depName=ghcr.io/immich-app/immich-server
+            tag: "v4.0.1@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907"
+          # The database credentials are for the server only (the machine-learning and valkey pods never see them).
+          env:
+            DB_HOSTNAME: immich-db-rw
+            DB_DATABASE_NAME:
+              valueFrom:
+                secretKeyRef:
+                  name: immich-db-app
+                  key: dbname
+            DB_USERNAME:
+              valueFrom:
+                secretKeyRef:
+                  name: immich-db-app
+                  key: username
+            DB_PASSWORD:
+              valueFrom:
+                secretKeyRef:
+                  name: immich-db-app
+                  key: password
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 3Gi
+      pod:
+        # The RWO volume is a zvol on ONE node (see the header): same selector and toleration as media-stack's `placement`.
+        # nodeSelector, not podAffinity: affinity deadlocks when the anchor pod is down.
+        nodeSelector:
+          nvidia.com/gpu: nvidia-rtx-4000
+        tolerations:
+          - key: nvidia.com/gpu.present
+            operator: Exists
+            effect: NoExecute
+        securityContext:
+          # One identity (uid/gid 1000) for everything that touches the volume, like media-stack's `identity`.
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          fsGroupChangePolicy: OnRootMismatch
+          seccompProfile:
+            type: RuntimeDefault
+
+machine-learning:
+  controllers:
+    main:
+      containers:
+        main:
+          image:
+            # renovate: datasource=docker depName=ghcr.io/immich-app/immich-machine-learning
+            tag: "v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1Gi
+            limits:
+              memory: 4Gi
+  persistence:
+    # Model downloads (a few GB) survive restarts on NVMe instead of being fetched again.
+    cache:
+      enabled: true
+      type: persistentVolumeClaim
+      size: 10Gi
+      accessMode: ReadWriteOnce
+      storageClass: nvme

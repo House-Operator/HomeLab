@@ -59,7 +59,7 @@ deschedulerPolicy:
             # Pods with a PVC may move (the volume re-attaches on the new node), EXCEPT a pod that mounts a volume of the hdd classes:
             # media-data (storage class hdd-media, ReadWriteOnce) is shared by Sonarr, Radarr, qBittorrent, Bazarr and Jellyfin, which
             # must all run on the one node that has it mounted (the GPU node) - nodeFit knows nothing about that, so a move would leave
-            # them in Multi-Attach errors. Frigate's recordings (hdd) likewise. The apps meant to float are the ones in media-stack
+            # them in Multi-Attach errors. Frigate's recordings (hdd) and the photo library (hdd-photos: Immich + the downloaders) likewise. The apps meant to float are the ones in media-stack
             # `placement.offGpu`; they only use nvme config volumes.
             podProtections:
               defaultDisabled:
@@ -70,6 +70,7 @@ deschedulerPolicy:
                 PodsWithPVC:
                   protectedStorageClasses:
                     - name: hdd-media
+                    - name: hdd-photos
                     - name: hdd
         - name: RemoveDuplicates
           args:

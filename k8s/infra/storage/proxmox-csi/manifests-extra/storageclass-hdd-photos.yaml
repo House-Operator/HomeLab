@@ -1,0 +1,22 @@
+# The photo library (k8s/apps/media/immich, docs/immich.md).
+# Own Proxmox storage `hdd-photos` = ZFS dataset hdd/photos on the HDD raidz1 pool, volblocksize 64k (large sequential photo/video
+# files; 16k blocks waste ~7% on this raidz1) and its own quota. Created by the owner on `hp`:
+#   zfs set quota=4T hdd/photos
+#   pvesm add zfspool hdd-photos --pool hdd/photos --content images,rootdir --sparse 1 --blocksize 64k --nodes hp
+# xfs: grows online. noatime: reads never write metadata.
+# reclaimPolicy RETAIN, unlike hdd and hdd-media: deleting the PVC must never delete the photos (the PV goes Released, the zvol stays).
+# Not the default; workloads opt in with storageClassName: hdd-photos.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hdd-photos
+provisioner: csi.proxmox.sinextra.dev
+parameters:
+  storage: hdd-photos
+  cache: none
+  csi.storage.k8s.io/fstype: xfs
+mountOptions:
+  - noatime
+reclaimPolicy: Retain
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer

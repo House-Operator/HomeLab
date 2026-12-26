@@ -74,6 +74,7 @@ spec:
     - frigate.lan
     - grafana.lan
     - hass.lan
+    - immich.lan
     - jellyfin.lan
     - lpr.lan
     - maintainerr.lan

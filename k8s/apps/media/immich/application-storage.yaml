@@ -1,0 +1,29 @@
+# The photo library volume (PVC on the hdd-photos storage class = Proxmox dataset hdd/photos) and the admission policy that protects it.
+# Family member of the immich unit: first (wave 0) so the namespace and the claim exist before the database and the app.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  name: immich-storage
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "0"
+    # The k3d replica has no hdd-photos storage class; the claim stays Pending there.
+    k3d-validate.homelab/expect: degraded
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/House-Operator/HomeLab.git
+    targetRevision: main
+    path: k8s/apps/media/immich/manifests-storage
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: immich
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
