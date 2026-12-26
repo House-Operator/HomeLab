@@ -26,7 +26,7 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | `jellyfin.yaml` | **Jellyfin** (player): NVENC on the GPU node, config + image cache on `nvme`, transcodes on an emptyDir, the library mounted **read-only** at `/data`, optional plain-HTTP LAN address |
 | `seerr.yaml` | **Seerr** (requests): Postgres role `seerr` in `arr-db`, settings on its own volume, users sign in with their Jellyfin account |
 | `jellyfin-admin.sealedsecret.yaml`, `media-credentials.sealedsecret.yaml` | optional: YOUR p2pbg / OpenSubtitles accounts (`scripts/media-credentials.py`) |
-| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr|cleanuparr|maintainerr.lan` behind the authentik login; `jellyfin.lan` and `seerr.lan` (own accounts, no proxy) |
+| `httproute-*.yaml` | **generated** (`python3 -I hack/lint/exposure.py`): `prowlarr|sonarr|radarr|qbittorrent|bazarr|cleanuparr|maintainerr.lan` behind the authentik login; `jellyfin.lan`/`jellyfin.ogizhelev.com` and `seerr.lan`/`seerr.ogizhelev.com` (own accounts, no proxy; public through the Cloudflare tunnel) |
 
 ## Dead downloads: Cleanuparr, slots and minimum seeders
 - qBittorrent counts a torrent that is still "downloading metadata" as active. Dead magnets (nobody seeds them) used to fill all
