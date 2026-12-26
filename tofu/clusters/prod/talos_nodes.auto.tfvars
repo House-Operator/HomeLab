@@ -26,8 +26,8 @@ talos_nodes = {
     mac_address  = "bc:24:11:04:11:00"
     vm_id        = 4110
     cpu          = 4
-    ram          = 8192
-    ram_floating = 4096 # balloon floor: it uses ~2.6 GiB
+    ram          = 6144
+    ram_floating = 0 # NO ballooning: with a 4 GiB floor the host (87 % used, no swap) shrank this VM to 3.7 GiB; it sat at 86 %, kube-apiserver was killed (137) and the API timed out against etcd, so every CNPG primary lost its lease and restarted (2026-12-26, twice). It uses ~2.8 GiB; 6 GiB is fixed headroom
     disk         = 40
   }
   "prod-work-00" = {
