@@ -55,12 +55,15 @@ def media_pods(docs: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any], li
     return out
 
 
-def test_the_volume_is_one_rwo_claim_on_the_media_class() -> None:
+def test_the_volume_is_one_rwx_claim_on_the_static_nfs_volume() -> None:
     docs = render()
     claim = values()["media"]["claimName"]
     (pvc,) = [d for d in docs if d["kind"] == "PersistentVolumeClaim" and d["metadata"]["name"] == claim]
-    assert pvc["spec"]["accessModes"] == ["ReadWriteOnce"]  # RWOP would forbid a second pod on the node
-    assert pvc["spec"]["storageClassName"] == "hdd-media"
+    assert pvc["spec"]["accessModes"] == ["ReadWriteMany"]
+    assert pvc["spec"]["storageClassName"] == "" and pvc["spec"]["volumeName"] == values()["media"]["pvName"]
+    (pv,) = [d for d in docs if d["kind"] == "PersistentVolume"]
+    assert pv["spec"]["csi"]["driver"] == "nfs.csi.k8s.io" and pv["spec"]["persistentVolumeReclaimPolicy"] == "Retain"
+    assert pv["spec"]["claimRef"]["name"] == claim and pv["spec"]["accessModes"] == ["ReadWriteMany"]
     assert "Prune=false" in pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
 
 
@@ -558,7 +561,7 @@ def test_jellyfin_only_reads_the_library_and_keeps_transcodes_off_the_hdd_volume
     assert volumes["transcodes"].get("emptyDir") and "persistentVolumeClaim" not in volumes["transcodes"]
     mounts = {m["name"]: m["mountPath"] for m in spec["containers"][0]["volumeMounts"]}
     assert mounts["transcodes"] == "/cache/transcodes" and mounts["config"] == "/config" and mounts["cache"] == "/cache"
-    assert {v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v} == {"media-data", "jellyfin-config", "jellyfin-cache", "jellyfin-recordings"}
+    assert {v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v} == {values()["media"]["claimName"], "jellyfin-config", "jellyfin-cache", "jellyfin-recordings"}
 
 
 def test_jellyfin_gets_one_time_sliced_gpu_through_cdi() -> None:

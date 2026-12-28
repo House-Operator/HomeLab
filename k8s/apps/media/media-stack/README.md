@@ -7,7 +7,7 @@ This chart is the foundation every media app is added to. Today it holds the fou
 | Template | What |
 |---|---|
 | `namespace.yaml` | `media-stack`, PodSecurity `baseline` enforced (no privileged namespace, no VPN) |
-| `pvc-media.yaml` | **`media-data`**: the ONE volume for downloads and library (`hdd-media`, 500 Gi, RWO, xfs) |
+| `pvc-media.yaml` | **`media-library`**: the ONE volume for downloads and library (static NFS PV on the `esxi` pool `jbod`, dataset `jbod/k8s/media-stack-downloads`, 2 Ti quota, RWX) |
 | `cronjob-selftest.yaml` | hourly: creates the folder layout and proves `torrents/` -> `media/` can hardlink (one mount, one device, link count 2) |
 | `cronjob-audit.yaml` | daily: finds files that were **copied** instead of hardlinked (same size, link count 1 in both trees); fails => alert |
 | `prometheusrule.yaml` | alerts: `MediaImportCopiedFiles`, `ArrBootstrapFailing`, `ConfigarrFailing`, `MediaHardlinkSelfTestFailing`, `MediaMetricsTargetDown`, `ArrHealthError`, `BazarrHealthIssue`, `QBittorrentApiUnreachable` |
@@ -110,7 +110,7 @@ A new component with metrics: expose a `metrics` port, add it to the `media-stac
 
 ## Rules for adding a component (enforced by `hack/lint/tests/test_media_stack.py`)
 
-- Mount the claim `media-data` **whole**, at `media.mountPath` (`/data`), **never with `subPath`** and never a second volume below `/data`:
+- Mount the claim `media-library` **whole**, at `media.mountPath` (`/data`), **never with `subPath`** and never a second volume below `/data`:
   separate mounts make `link(2)` fail with `EXDEV` and Sonarr/Radarr silently copy.
 - Use the helpers in `templates/_helpers.tpl` (`media-stack.podSpec`, `containerSecurity`, `volume`, `volumeMount`): same
   uid/gid/umask (`identity` in values; `fs.protected_hardlinks=1` on the nodes), `fsGroupChangePolicy: OnRootMismatch`, pinned to the
@@ -121,9 +121,9 @@ A new component with metrics: expose a `metrics` port, add it to the `media-stac
 
 ## Owner one-offs
 
-- Proxmox storage `hdd-media` (dataset `hdd/k8s/prod-media`, 16k volblocksize, quota 560G) — see
-  `k8s/infra/storage/proxmox-csi/manifests-extra/storageclass-hdd-media.yaml`.
-- Growing the volume: raise the zfs quota first, then `media.size` in `values.yaml`.
+- ZFS dataset `jbod/k8s/media-stack-downloads` on `esxi` (quota 2T, recordsize 1M), exported over NFSv4 to the node IPs (`/etc/exports.d/jbod.exports`).
+  The pool is a stripe without redundancy. The old Proxmox storage `hdd-media` (`hdd/k8s/prod-media`) is no longer used.
+- Growing the volume: raise the zfs quota on esxi first, then `media.size` in `values.yaml`.
 - Run the self-test right after the first sync: `kubectl -n media-stack create job --from=cronjob/media-selftest selftest-now`.
 
 ## qBittorrent without a VPN
