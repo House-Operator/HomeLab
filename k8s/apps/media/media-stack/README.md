@@ -113,10 +113,9 @@ A new component with metrics: expose a `metrics` port, add it to the `media-stac
 - Mount the claim `media-library` **whole**, at `media.mountPath` (`/data`), **never with `subPath`** and never a second volume below `/data`:
   separate mounts make `link(2)` fail with `EXDEV` and Sonarr/Radarr silently copy.
 - Use the helpers in `templates/_helpers.tpl` (`media-stack.podSpec`, `containerSecurity`, `volume`, `volumeMount`): same
-  uid/gid/umask (`identity` in values; `fs.protected_hardlinks=1` on the nodes), `fsGroupChangePolicy: OnRootMismatch`, pinned to the
-  node that holds the volume (the GPU node), hardened containers. Apps that never mount the volume (Seerr, Prowlarr, Maintainerr, Cleanuparr,
-  FlareSolverr, the qBittorrent exporter) are listed in `placement.offGpu` and run on the workers, which keeps the GPU node's RAM for Jellyfin,
-  Frigate and the five apps that need the volume.
+  uid/gid/umask (`identity` in values; `fs.protected_hardlinks=1` on the nodes), `fsGroupChangePolicy: OnRootMismatch`, hardened
+  containers. The volume is RWX NFS, so nothing is tied to a node: every app and CronJob is listed in `placement.offGpu` and runs on a
+  worker; only Jellyfin is pinned (GPU node, NVENC). That keeps the GPU node's RAM and its network path to esxi for Jellyfin and Frigate.
 - Sonarr/Radarr paths must equal qBittorrent's (`/data/torrents/<category>`): no Remote Path Mapping.
 
 ## Owner one-offs

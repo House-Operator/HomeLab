@@ -130,31 +130,30 @@ def test_no_other_volume_can_hold_downloads_or_library() -> None:
             assert not claim.startswith(("media", "download", "torrent", "library")), f"{name}: second media-like claim {claim}"
 
 
-def test_every_pod_uses_one_identity_group_write_umask_and_the_media_node() -> None:
+def test_every_pod_uses_one_identity_group_write_umask() -> None:
     v = values()
     for name, spec, _ in media_pods(render()):
         security = spec["securityContext"]
         assert (security["runAsUser"], security["runAsGroup"], security["fsGroup"]) == (v["identity"]["uid"],) + (v["identity"]["gid"],) * 2, name
         assert security["fsGroupChangePolicy"] == "OnRootMismatch", f"{name}: a recursive chown of the whole volume at every mount"
         assert security["runAsNonRoot"] is True, name
-        assert spec["nodeSelector"] == v["placement"]["nodeSelector"], f"{name}: must run on the node that holds the volume"
-        assert any(t.get("key") == "nvidia.com/gpu.present" for t in spec["tolerations"]), name
     assert v["identity"]["umask"] == "002"  # group-writable files: fs.protected_hardlinks=1 needs write access across users
 
 
-def test_apps_that_never_see_the_files_run_on_the_workers_and_the_rest_stay_with_the_volume() -> None:
+def test_only_jellyfin_is_pinned_to_the_gpu_node_everything_else_runs_on_the_workers() -> None:
+    """The media volume is RWX NFS: no app needs a particular node for it. Only the GPU transcoder does."""
     docs = render()
+    selector = values()["placement"]["nodeSelector"]
     off = set(values()["placement"]["offGpu"])
-    mounting = {n.split("/")[1] for n, _, _ in media_pods(docs) if n.startswith("Deployment/")}
-    assert not off & mounting, f"{off & mounting}: mount the media volume, which lives on one node"
+    pinned = {name for name, spec in pod_specs(docs) if spec.get("nodeSelector") == selector}
+    assert pinned == {"Deployment/jellyfin"}, f"{pinned}: only Jellyfin needs the GPU node"
     for name, spec in pod_specs(docs):
         app = name.split("/")[1]
-        if name.startswith("Deployment/") and app in off:
+        if app in off:
             assert "nodeSelector" not in spec and not any(t.get("key") == "nvidia.com/gpu.present" for t in spec.get("tolerations", [])), name
-        elif name.startswith("Deployment/") and app in mounting:
-            assert spec["nodeSelector"] == values()["placement"]["nodeSelector"], name
-    deployed = {n.split("/")[1] for n, _ in pod_specs(docs) if n.startswith("Deployment/")}
-    assert off <= deployed, f"{off - deployed}: not a deployment of this chart"
+    present = {n.split("/")[1] for n, _ in pod_specs(docs)}
+    assert off <= present, f"{off - present}: not a workload of this chart"
+    assert present - off == {"jellyfin"}, f"{present - off - {'jellyfin'}}: neither pinned nor listed in placement.offGpu"
 
 
 def test_flaresolverr_replicas_are_spread_over_the_workers() -> None:
