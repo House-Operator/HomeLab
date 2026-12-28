@@ -79,7 +79,7 @@ flowchart TB
 | Component | Role |
 |---|---|
 | **Cilium** | CNI (kube-proxy-less), L2 LoadBalancer (LB-IPAM pool `10.10.4.60–.90`), and **host firewall** protecting node APIs |
-| **Proxmox CSI** | PersistentVolumes on ZFS `rpool` (StorageClass `nvme`, default) and on the HDD pool `hdd` (StorageClass `hdd`, opt-in) |
+| **Proxmox CSI** | PersistentVolumes on ZFS `rpool` (StorageClass `nvme`, default); bulk/unimportant data is on NFS (`jbod-nfs`, below) |
 | **Argo CD** | GitOps engine; self-managed; one instance per cluster |
 | **Sealed Secrets** | Encrypted-in-Git app secrets; per-cluster key generated on first controller start; backed up daily by the `backup-cluster` workflow (restic→R2) and to the offline bundle, and restored into `kube-system` before the controller first starts during recovery (see `docs/disaster-recovery.md`) |
 | **cert-manager** | Internal CA / TLS for in-cluster services |
@@ -146,7 +146,7 @@ flowchart TB
 7. **dev cluster** (after RAM upgrade) — clone the prod pattern on VLAN 4 `.20–.22`.
 
 ## 9. Known follow-ups
-- 4×4 TB raidz1 pool `hdd` on `hp` (moved from the old host, imported and renamed); Proxmox storage `hdd-prod` = dataset `hdd/k8s/prod` (quota 2T; one child dataset + storage per cluster) → StorageClass `hdd` (Frigate recordings / bulk).
-- Pool `jbod` on `esxi` (no redundancy: stripe of 2×4 TB + 1 TB + 500 GB, ~8.5 TB) for write-heavy, unimportant data. Dataset `jbod/k8s` is exported over NFSv4 on VLAN 4 (esxi `vmbr0.4` = 10.10.4.3) to the k8s nodes → StorageClass `jbod-nfs` (csi-driver-nfs, `k8s/infra/storage/nfs-csi`). Losing one disk loses all of it; never put databases or irreplaceable data there. On it: Frigate recordings (static PV `jbod/k8s/frigate-recordings`, 1T), LPR snapshots (`jbod/k8s/lpr-snapshots`, 1G), Prometheus/Grafana, and the config/cache volumes of sonarr, radarr, prowlarr, cleanuparr, seerr, esphome (cache) and mqtt-explorer (dynamic `jbod-nfs`, capped by the 100G refquota of `jbod/k8s`). The media library (downloads + library, one dataset and one mount so hardlinks work) is the static PV `jbod/k8s/media-stack-downloads` (2T quota); the `hdd`/`hdd-media` classes on `hp` are no longer used.
+- 4×4 TB raidz1 pool `hdd` on `hp` (moved from the old host, imported and renamed); Proxmox storage `hdd-prod` = dataset `hdd/k8s/prod` (quota 2T; one child dataset + storage per cluster) — currently unused by Kubernetes (the `hdd`/`hdd-media` StorageClasses and their Proxmox storages are retired; Frigate and the media library moved to `jbod`).
+- Pool `jbod` on `esxi` (no redundancy: stripe of 2×4 TB + 1 TB + 500 GB, ~8.5 TB) for write-heavy, unimportant data. Dataset `jbod/k8s` is exported over NFSv4 on VLAN 4 (esxi `vmbr0.4` = 10.10.4.3) to the k8s nodes → StorageClass `jbod-nfs` (csi-driver-nfs, `k8s/infra/storage/nfs-csi`). Losing one disk loses all of it; never put databases or irreplaceable data there. On it: Frigate recordings (static PV `jbod/k8s/frigate-recordings`, 1T), LPR snapshots (`jbod/k8s/lpr-snapshots`, 1G), Prometheus/Grafana, and the config/cache volumes of sonarr, radarr, prowlarr, cleanuparr, seerr, esphome (cache) and mqtt-explorer (dynamic `jbod-nfs`, capped by the 100G refquota of `jbod/k8s`). The media library (downloads + library, one dataset and one mount so hardlinks work) is the static PV `jbod/k8s/media-stack-downloads` (2T quota). The `hdd`/`hdd-media` StorageClasses were removed; the raidz1 pool `hdd` on `hp` has no Kubernetes consumer.
 - Second GPU → dedicate to Ollama.
 - dev cluster deferred until the RAM upgrade.

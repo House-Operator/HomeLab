@@ -58,21 +58,11 @@ deschedulerPolicy:
             # (emptyDir) storage is switched OFF: almost every pod here mounts an emptyDir (tmp/shm/app scratch, because the root filesystems
             # are read-only), so with it on flaresolverr, seerr, prowlarr, maintainerr ... were never candidates and the node never balanced.
             # Nothing that lives only in an emptyDir matters across a restart; Frigate (cache) is excluded by namespace below.
-            # Pods with a PVC may move (the volume re-attaches on the new node), EXCEPT a pod that mounts a volume of the hdd classes:
-            # media-data (storage class hdd-media, ReadWriteOnce) is shared by Sonarr, Radarr, qBittorrent, Bazarr and Jellyfin, which
-            # must all run on the one node that has it mounted (the GPU node) - nodeFit knows nothing about that, so a move would leave
-            # them in Multi-Attach errors. Frigate's recordings (hdd) likewise. The apps meant to float are the ones in media-stack
-            # `placement.offGpu`; they only use nvme config volumes.
+            # Pods with a PVC may move: the volume re-attaches on the new node. The media apps share the static NFS volume (RWX), so
+            # they can run on any node; the GPU node is only where `placement` pins Jellyfin and the downloaders.
             podProtections:
               defaultDisabled:
                 - PodsWithLocalStorage
-              extraEnabled:
-                - PodsWithPVC
-              config:
-                PodsWithPVC:
-                  protectedStorageClasses:
-                    - name: hdd-media
-                    - name: hdd
         - name: RemoveDuplicates
           args:
             namespaces: &skip

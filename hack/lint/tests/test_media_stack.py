@@ -554,7 +554,7 @@ def media_mount(name: str) -> dict[str, Any]:
     return mount
 
 
-def test_jellyfin_only_reads_the_library_and_keeps_transcodes_off_the_hdd_volume() -> None:
+def test_jellyfin_only_reads_the_library_and_keeps_transcodes_off_the_media_volume() -> None:
     spec = deployments(render())["jellyfin"]["spec"]["template"]["spec"]
     assert media_mount("jellyfin")["readOnly"] is True, "the player never writes the library (subtitles come from Bazarr)"
     volumes = {v["name"]: v for v in spec["volumes"]}
@@ -668,7 +668,7 @@ def test_jellyfin_records_onto_its_own_volume_never_the_media_volume() -> None:
     assert mounts["/recordings"]["name"] == "recordings" and not mounts["/recordings"].get("readOnly")
     (volume,) = [v for v in spec["volumes"] if v["name"] == "recordings"]
     pvc = next(d for d in docs if d["kind"] == "PersistentVolumeClaim" and d["metadata"]["name"] == volume["persistentVolumeClaim"]["claimName"])
-    assert pvc["spec"]["storageClassName"] != "hdd-media" and "Prune=false" in pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
+    assert pvc["metadata"]["name"] != values()["media"]["claimName"] and "Prune=false" in pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
     cfg = json.loads(next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "arr-bootstrap")["data"]["bootstrap.json"])
     assert cfg["jellyfin"]["liveTv"]["recording"]["path"] == "/recordings", "Jellyfin must record where the writable volume is mounted"
 
