@@ -19,6 +19,13 @@ controller:
       # renovate: depName=ghcr.io/sergelogvinov/proxmox-csi-controller
       tag: "v0.23.0@sha256:11dcf6c087015b3df5db17fe47bd7a6e499a15471cdbbfdfd53ab52dab83399b"
   attacher:
+    # One attach/detach at a time. After a reboot ~20 volumes are hot-plugged onto the same worker VM within seconds; twice
+    # (2026-12-28) the guest kernel then dropped a neighbouring disk (LUN removed under a mounted filesystem, or never appeared) while
+    # Proxmox and the VolumeAttachment still said "attached", leaving the CNPG replica pod in Init forever. The default is 10 workers.
+    # `args` REPLACES the chart default list, so --default-fstype must stay.
+    args:
+      - --default-fstype=ext4
+      - --worker-threads=1
     image:
       # renovate: depName=registry.k8s.io/sig-storage/csi-attacher
       tag: "v4.13.1@sha256:b398d0f5a30202b5261412023b24057bc5a493d8b2b5dad25ebf5c89966e1559"
