@@ -1,0 +1,55 @@
+# Local DNS records only (dns.hosts + dns.cnameRecords, the records external-dns and the Pi-hole UI write) 10.10.6.6 -> 10.10.6.20, every
+# minute, so a new name resolves on the replica within ~1 minute. No gravity here (cronjob.yaml runs the full sync + gravity hourly).
+# Selective sync only applies with FULL_SYNC=false; the config keys are relative to the `dns` section and case sensitive.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nebula-sync-dns
+  namespace: nebula-sync
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: nvidia.com/gpu.present
+                        operator: DoesNotExist
+          containers:
+            - name: nebula-sync
+              image: ghcr.io/lovelaze/nebula-sync:v0.11.3@sha256:59c51378460f6dc8707cc91a16aa62dff5cd5dd8b39353658b45cb00d6bfddd8
+              env:
+                - name: FULL_SYNC
+                  value: "false"
+                - name: SYNC_CONFIG_DNS
+                  value: "true"
+                - name: SYNC_CONFIG_DNS_INCLUDE
+                  value: "hosts,cnameRecords"
+              envFrom:
+                - secretRef:
+                    name: nebula-sync-credentials
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
