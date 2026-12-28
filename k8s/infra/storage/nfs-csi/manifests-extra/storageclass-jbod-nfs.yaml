@@ -8,12 +8,17 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: jbod-nfs
+  annotations:
+    # StorageClass parameters are immutable: delete + create instead of a failing in-place patch (existing PVs are unaffected).
+    argocd.argoproj.io/sync-options: Replace=true
 provisioner: nfs.csi.k8s.io
 parameters:
   server: 10.10.4.3
   share: /jbod/k8s
   subDir: ${pvc.metadata.namespace}-${pvc.metadata.name}
   onDelete: delete
+  # The CSI creates each PVC directory as root:root 0755; without this non-root pods get "Permission denied" on the mount.
+  mountPermissions: "0777"
 reclaimPolicy: Delete
 volumeBindingMode: Immediate
 allowVolumeExpansion: false
