@@ -612,7 +612,7 @@ jellyfin:
     loadBalancerIP: 10.10.4.64
   # Live TV recordings: their own volume (NOT the media volume: that one is mounted whole, once, read-only for the player). Size it for
   # what you want to keep around: an hour of HD IPTV is roughly 3-6 GB. nvme = fast and proven here; it is node-local, so a bigger
-  # archive belongs on the hdd class (raise the zfs quota of hdd/k8s/prod-media first, as for the media volume).
+  # archive belongs on the NFS pool (`jbod-nfs`; no redundancy, so only recordings you can lose).
   # Replace the web client's tab icon and home-screen icons with files/favicon/ (an init container swaps them in a copy of the client). false = stock icons.
   favicon: true
   # Live TV (sidebar, home tile) opens on Channels (tab 2) instead of On Now: a small script injected into the web client copy (files/favicon/livetv-channels.js). false = stock behaviour.

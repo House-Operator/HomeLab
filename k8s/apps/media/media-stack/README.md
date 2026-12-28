@@ -122,7 +122,7 @@ A new component with metrics: expose a `metrics` port, add it to the `media-stac
 ## Owner one-offs
 
 - ZFS dataset `jbod/k8s/media-stack-downloads` on `esxi` (quota 2T, recordsize 1M), exported over NFSv4 to the node IPs (`/etc/exports.d/jbod.exports`).
-  The pool is a stripe without redundancy. The old Proxmox storage `hdd-media` (`hdd/k8s/prod-media`) is no longer used.
+  The pool is a stripe without redundancy.
 - Growing the volume: raise the zfs quota on esxi first, then `media.size` in `values.yaml`.
 - Run the self-test right after the first sync: `kubectl -n media-stack create job --from=cronjob/media-selftest selftest-now`.
 
