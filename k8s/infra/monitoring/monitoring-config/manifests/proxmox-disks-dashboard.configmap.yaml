@@ -142,7 +142,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "(count(smartmon_device_info{host=~\"$host\"}) or vector(0)) + (count(nvme_device_info{host=~\"$host\"}) or vector(0))",
+              "expr": "(count(smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"}) or vector(0)) + (count(nvme_device_info{host=~\"$host\"}) or vector(0))",
               "legendFormat": "",
               "refId": "A"
             }
@@ -448,7 +448,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_device_info{host=~\"$host\"}",
+              "expr": "max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "A",
               "format": "table",
@@ -460,7 +460,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_device_smart_healthy{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_device_smart_healthy{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "B",
               "format": "table",
@@ -472,7 +472,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_temperature_celsius_raw_value{host=~\"$host\"} or smartmon_airflow_temperature_cel_raw_value{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_temperature_celsius_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"} or smartmon_airflow_temperature_cel_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "C",
               "format": "table",
@@ -484,7 +484,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_power_on_hours_raw_value{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_power_on_hours_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "D",
               "format": "table",
@@ -496,7 +496,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_reallocated_sector_ct_raw_value{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_reallocated_sector_ct_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "E",
               "format": "table",
@@ -508,7 +508,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_current_pending_sector_raw_value{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_current_pending_sector_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "F",
               "format": "table",
@@ -520,7 +520,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_offline_uncorrectable_raw_value{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_offline_uncorrectable_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "G",
               "format": "table",
@@ -532,7 +532,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_udma_crc_error_count_raw_value{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_udma_crc_error_count_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "H",
               "format": "table",
@@ -544,7 +544,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_media_wearout_indicator_value{host=~\"$host\"}",
+              "expr": "max by (host, disk) (smartmon_media_wearout_indicator_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}) * on (host, disk) group_left (device_model, serial_number) max by (host, disk, device_model, serial_number) (smartmon_device_info{host=~\"$host\",disk!~\"/dev/nvme.*\"})",
               "legendFormat": "",
               "refId": "I",
               "format": "table",
@@ -895,7 +895,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_device_info{host=~\"$host\"}",
+              "expr": "max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "A",
               "format": "table",
@@ -907,7 +907,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_temperature_celsius{host=~\"$host\"}",
+              "expr": "max by (host, device) (nvme_temperature_celsius{host=~\"$host\"}) * on (host, device) group_left (model, serial) max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "B",
               "format": "table",
@@ -919,7 +919,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_percentage_used_ratio{host=~\"$host\"}",
+              "expr": "max by (host, device) (nvme_percentage_used_ratio{host=~\"$host\"}) * on (host, device) group_left (model, serial) max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "C",
               "format": "table",
@@ -931,7 +931,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_available_spare_ratio{host=~\"$host\"}",
+              "expr": "max by (host, device) (nvme_available_spare_ratio{host=~\"$host\"}) * on (host, device) group_left (model, serial) max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "D",
               "format": "table",
@@ -943,7 +943,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_critical_warning{host=~\"$host\"}",
+              "expr": "max by (host, device) (nvme_critical_warning{host=~\"$host\"}) * on (host, device) group_left (model, serial) max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "E",
               "format": "table",
@@ -955,7 +955,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_media_errors_total{host=~\"$host\"}",
+              "expr": "max by (host, device) (nvme_media_errors_total{host=~\"$host\"}) * on (host, device) group_left (model, serial) max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "F",
               "format": "table",
@@ -967,7 +967,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_power_on_hours_total{host=~\"$host\"}",
+              "expr": "max by (host, device) (nvme_power_on_hours_total{host=~\"$host\"}) * on (host, device) group_left (model, serial) max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "G",
               "format": "table",
@@ -979,7 +979,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "nvme_data_units_written_total{host=~\"$host\"} * 512000",
+              "expr": "max by (host, device) (nvme_data_units_written_total{host=~\"$host\"} * 512000) * on (host, device) group_left (model, serial) max by (host, device, model, serial) (nvme_device_info{host=~\"$host\"})",
               "legendFormat": "",
               "refId": "H",
               "format": "table",
@@ -1261,7 +1261,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_temperature_celsius_raw_value{host=~\"$host\"} or smartmon_airflow_temperature_cel_raw_value{host=~\"$host\"}",
+              "expr": "smartmon_temperature_celsius_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"} or smartmon_airflow_temperature_cel_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}",
               "legendFormat": "{{host}} {{disk}}",
               "refId": "A"
             }
@@ -1389,7 +1389,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_reallocated_sector_ct_raw_value{host=~\"$host\"}",
+              "expr": "smartmon_reallocated_sector_ct_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}",
               "legendFormat": "realloc {{host}} {{disk}}",
               "refId": "A"
             },
@@ -1398,7 +1398,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_current_pending_sector_raw_value{host=~\"$host\"}",
+              "expr": "smartmon_current_pending_sector_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}",
               "legendFormat": "pending {{host}} {{disk}}",
               "refId": "B"
             },
@@ -1407,7 +1407,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_offline_uncorrectable_raw_value{host=~\"$host\"}",
+              "expr": "smartmon_offline_uncorrectable_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}",
               "legendFormat": "uncorrectable {{host}} {{disk}}",
               "refId": "C"
             }
@@ -1467,7 +1467,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_udma_crc_error_count_raw_value{host=~\"$host\"}",
+              "expr": "smartmon_udma_crc_error_count_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}",
               "legendFormat": "{{host}} {{disk}}",
               "refId": "A"
             }
@@ -1587,7 +1587,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "smartmon_power_on_hours_raw_value{host=~\"$host\"}",
+              "expr": "smartmon_power_on_hours_raw_value{host=~\"$host\",disk!~\"/dev/nvme.*\"}",
               "legendFormat": "{{host}} {{disk}}",
               "refId": "A"
             }
