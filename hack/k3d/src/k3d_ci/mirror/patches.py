@@ -293,8 +293,9 @@ def default_patches(ci_ref: CiRef) -> tuple[MirrorPatch, ...]:
             ),
             "sealed-secrets: ServiceMonitor + dashboard off (their CRD/namespace come later)",
         ),
-        # Frigate is expect: degraded (Helm-templated, needs cameras). gpu-operator is too: with no GPU
-        # node its operands never schedule, and it creates the same `nvidia` RuntimeClass k3s ships.
+        # Frigate is expect: degraded (Helm-templated, needs cameras). gpu-operator is too: with no
+        # GPU node its operands never schedule, and it creates the same `nvidia` RuntimeClass k3s
+        # ships.
         DeleteKeys(
             "k8s/infra/monitoring/nvidia-gpu-exporter/manifests/daemonset.yaml",
             (("spec", "template", "spec", "nodeSelector", GPU_PRESENT_LABEL),),
