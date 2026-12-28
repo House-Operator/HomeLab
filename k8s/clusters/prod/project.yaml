@@ -23,7 +23,7 @@ spec:
     - https://kubernetes-sigs.github.io/external-dns
     - https://kubernetes-sigs.github.io/metrics-server
     - https://kubernetes-sigs.github.io/descheduler
-    - https://nvidia.github.io/k8s-device-plugin
+    - https://helm.ngc.nvidia.com/nvidia
     - https://charts.goauthentik.io
     - https://cloudnative-pg.github.io/charts
   destinations:

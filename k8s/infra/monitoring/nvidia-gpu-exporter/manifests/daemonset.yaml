@@ -1,7 +1,12 @@
 # GPU telemetry for the shared RTX 4000 via nvidia_gpu_exporter (nvidia-smi/NVML).
 # Runs on the GPU node WITHOUT requesting nvidia.com/gpu, so it reads the whole
-# device (NVIDIA_VISIBLE_DEVICES=all + runtimeClassName nvidia) without consuming
-# one of the time-sliced replicas. hostPID enables per-process VRAM/util
+# device without consuming one of the time-sliced replicas: the nvidia.cdi.k8s.io/container.<name>
+# annotation makes the GPU Operator's toolkit NRI plugin inject every GPU from the
+# `management.nvidia.com/gpu` CDI spec (device nodes + driver libraries, incl. libnvidia-ml), so
+# there is no runtime class and no device-plugin allocation. Only pods in the operator namespace
+# may ask for the management device unless the namespace is listed in the toolkit's
+# NRI_MANAGEMENT_CDI_DEVICE_NAMESPACES (k8s/infra/gpu/gpu-operator/values.yaml).
+# (The plain cdi.k8s.io/* annotation is ignored here: containerd injects nothing for it.) hostPID enables per-process VRAM/util
 # attribution (Frigate vs Ollama).
 apiVersion: apps/v1
 kind: DaemonSet
@@ -18,12 +23,13 @@ spec:
     metadata:
       labels:
         app: nvidia-gpu-exporter
+      annotations:
+        nvidia.cdi.k8s.io/container.nvidia-gpu-exporter: management.nvidia.com/gpu=all
     spec:
       enableServiceLinks: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-      runtimeClassName: nvidia
       hostPID: true
       nodeSelector:
         nvidia.com/gpu.present: "true"
@@ -41,11 +47,6 @@ spec:
             # systemd_unit labels from /proc/<pid>/cgroup for workload mapping.
             - --collect.compute-apps
             - --collect.compute-apps-identity
-          env:
-            - name: NVIDIA_VISIBLE_DEVICES
-              value: all
-            - name: NVIDIA_DRIVER_CAPABILITIES
-              value: utility
           ports:
             - name: metrics
               containerPort: 9835

@@ -1,0 +1,89 @@
+# NVIDIA GPU Operator — chart nvidia/gpu-operator v26.7.3 (Talos needs >= 26.3.1).
+#
+# Why this exists: since Talos 1.15 the nvidia-container-toolkit-production extension no
+# longer ships the NVIDIA Container Toolkit (only the driver userspace + persistenced), so the
+# node has no `nvidia` containerd runtime. The operator installs the toolkit onto the node and
+# registers it with containerd through NRI; GPUs reach pods as CDI devices (Talos' containerd
+# already has enable_cdi). No RuntimeClass: GPU pods just request nvidia.com/gpu.
+# The kernel modules + driver userspace still come from the Talos extensions, so the operator's
+# driver is off. https://docs.siderolabs.com/talos/v1.15/configure-your-talos-cluster/hardware-and-drivers/nvidia-gpu-proprietary
+
+driver:
+  enabled: false
+
+hostPaths:
+  # Where the Talos extension puts the driver libraries/binaries.
+  driverInstallDir: /usr/local
+
+cdi:
+  enabled: true
+  nriPluginEnabled: true
+
+toolkit:
+  enabled: true
+  # /usr/local/nvidia (default) is read-only on Talos; /var/lib is the writable persistent mount.
+  installDir: /var/lib/nvidia
+  env:
+    # Namespaces allowed to ask for the management CDI device (every GPU, no device-plugin
+    # allocation) with the nvidia.cdi.k8s.io/container.<name> annotation. Default: only this one.
+    - name: NRI_MANAGEMENT_CDI_DEVICE_NAMESPACES
+      value: gpu-operator,nvidia-gpu-exporter
+
+# Shares the single RTX 4000 via time-slicing: 4 nvidia.com/gpu replicas so Frigate, Jellyfin
+# and Ollama can each request 1 and share the 8 GB VRAM (no HW isolation on Turing — size Ollama
+# models to fit alongside Frigate).
+devicePlugin:
+  enabled: true
+  config:
+    create: true
+    name: nvidia-device-plugin-config
+    default: time-sliced
+    data:
+      time-sliced: |-
+        version: v1
+        flags:
+          migStrategy: none
+        sharing:
+          timeSlicing:
+            renameByDefault: false
+            failRequestsGreaterThanOne: false
+            resources:
+              - name: nvidia.com/gpu
+                replicas: 4
+
+# GPU telemetry stays with the standalone nvidia-gpu-exporter app (per-process VRAM/util for the
+# dashboards), so the operator's DCGM exporter stays off. Nothing here uses MIG, vGPU, VFIO,
+# confidential computing, Kata or GPUDirect.
+dcgmExporter:
+  enabled: false
+gfd:
+  enabled: false
+migManager:
+  enabled: false
+vgpuDeviceManager:
+  enabled: false
+vfioManager:
+  enabled: false
+ccManager:
+  enabled: false
+sandboxDevicePlugin:
+  enabled: false
+kataSandboxDevicePlugin:
+  enabled: false
+
+# Every operand is a DaemonSet that must land on the GPU node, which carries
+# nvidia.com/gpu.present:NoExecute (Talos KubeNodeConfig). This list REPLACES the chart default.
+daemonsets:
+  tolerations:
+    - key: nvidia.com/gpu.present
+      operator: Exists
+      effect: NoExecute
+
+# Node Feature Discovery labels the GPU node (pci-10de.present), which is how the operator finds
+# it. The worker has to tolerate the GPU taint too; master and gc stay off the GPU node.
+node-feature-discovery:
+  worker:
+    tolerations:
+      - key: nvidia.com/gpu.present
+        operator: Exists
+        effect: NoExecute
