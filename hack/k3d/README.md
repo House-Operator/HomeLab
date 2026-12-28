@@ -35,8 +35,8 @@ Everything is one typed Python package, `k3d_ci` (`hack/k3d/src/`), run with
    (replaces `curl … install.sh | bash`).
 3. **`k3d-ci bootstrap`** — creates the cluster and installs the pieces ArgoCD expects
    to pre-exist on this runner:
-   - an `nvme` StorageClass aliased to `local-path` (so every `storageClassName:
-     nvme` PVC binds unchanged),
+   - an `nvme` and a `jbod-nfs` StorageClass aliased to `local-path` (so every `storageClassName:
+     nvme` / `jbod-nfs` PVC binds unchanged),
    - **nginx-gateway-fabric** as the Gateway API controller (substitute for
      Cilium's gateway; Cilium itself is skipped — see below),
    - the **sealed-secrets** controller (chart version read from the repo's
@@ -138,7 +138,7 @@ annotations — never a roster inside the code.
 ## Current `expect` annotations
 - **skip** (removed from mirror): `cilium`, `cilium-config` (break k3d networking),
   `proxmox-csi`, `proxmox-csi-extra` (Proxmox-only; the latter also redefines the
-  `nvme` StorageClass).
+  `nvme` StorageClass), `nfs-csi`, `nfs-csi-extra` (NFS on the esxi host; the latter defines `jbod-nfs`).
 - **degraded** (synced, not gated): `frigate` (GPU + RTSP cameras),
   `zigbee2mqtt` (USB coordinator), `gpu-operator`, `nvidia-gpu-exporter`,
   `pve-exporter`, `cloudflared`, `external-dns*`, `nebula-sync`,
