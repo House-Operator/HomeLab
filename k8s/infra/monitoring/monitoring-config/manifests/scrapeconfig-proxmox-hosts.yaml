@@ -1,0 +1,24 @@
+# Host metrics of the three Proxmox hosts (node_exporter from the Debian package `prometheus-node-exporter`, port 9100, installed by hand on
+# each host, they are not in git): CPU/memory/network, ZFS pool state (node_zfs_zpool_state) and, through the textfile collectors
+# (`prometheus-node-exporter-collectors`, systemd timers every 15 min), SMART data of every disk: smartmon_* (SATA/SAS, pve has none) and
+# nvme_*. pve-exporter (k8s/infra/monitoring/pve-exporter) covers the Proxmox API (VMs, storage), not the disks.
+# Auto-discovered via scrapeConfigSelectorNilUsesHelmValues: false.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: proxmox-hosts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: proxmox-host-metrics
+spec:
+  jobName: proxmox-hosts
+  scrapeInterval: 60s
+  scrapeTimeout: 20s
+  metricsPath: /metrics
+  staticConfigs:
+    - targets: ["10.10.6.5:9100"]
+      labels: {host: hp, instance: hp}
+    - targets: ["10.10.6.2:9100"]
+      labels: {host: pve, instance: pve}
+    - targets: ["10.10.6.10:9100"]
+      labels: {host: esxi, instance: esxi}
