@@ -180,7 +180,7 @@ spec:
             name: frigate-config
         - name: media
           persistentVolumeClaim:
-            claimName: frigate-media
+            claimName: frigate-recordings
         - name: shm
           emptyDir:
             medium: Memory

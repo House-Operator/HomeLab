@@ -26,8 +26,8 @@ config:
   storageClassName: nvme
   size: 2Gi
 cache:
-  storageClassName: nvme
-  size: 8Gi
+  storageClassName: jbod-nfs # build cache (PlatformIO), rebuilt on demand
+  size: 4Gi
 
 # Namespace of the authentik server pods (k8s/apps/auth/authentik; their embedded outpost is the SSO front door):
 # the only client allowed in.

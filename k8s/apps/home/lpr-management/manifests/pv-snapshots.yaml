@@ -1,0 +1,42 @@
+# Recognition snapshots: ZFS dataset jbod/k8s/lpr-snapshots (quota 1G) on the Proxmox host `esxi`, NFSv4 over VLAN 4 (see
+# k8s/apps/media/frigate/templates/pv-recordings.yaml for the pool and its risks). Static PV so the quota is what the pod's `df` shows:
+# the chart's disk-pressure cleanup (snapshots.maxUsagePercent 80 / target 70) works on that percentage, which would be meaningless
+# on a share of a bigger dataset. RWX: two pods mount it. Retain: deleting the claim never deletes the files.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: lpr-snapshots
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+  claimRef:
+    namespace: lpr-management
+    name: lpr-snapshots-nfs
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: lpr-snapshots # unique in the cluster
+    volumeAttributes:
+      server: 10.10.4.3
+      share: /jbod/k8s/lpr-snapshots
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lpr-snapshots-nfs
+  namespace: lpr-management
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: lpr-snapshots
+  resources:
+    requests:
+      storage: 1Gi
