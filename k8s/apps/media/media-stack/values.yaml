@@ -1,7 +1,9 @@
 # Media stack foundation. Design and decisions: docs/media-architecture.md. Image pin = repo Renovate "Format 1".
 
-# Everything that shares the media volume runs on ONE node: the Proxmox CSI volume is a zvol attached to one VM, and
-# Jellyfin needs the GPU anyway. nodeSelector (not podAffinity: that deadlocks when the anchor pod is down).
+# Only Jellyfin needs a specific node: it transcodes on the GPU (nodeSelector + toleration; not podAffinity, which deadlocks when the
+# anchor pod is down). Everything else mounts the media volume over NFS (RWX), so it can run on any worker and is not pinned: that keeps the
+# GPU node's RAM and its one network path to the NFS server for Jellyfin and Frigate, and spreads the apps (and their NFS traffic, which
+# the router balances per source MAC) over the workers. A test fails if anything but Jellyfin selects the GPU node.
 placement:
   nodeSelector:
     nvidia.com/gpu: nvidia-rtx-4000
@@ -9,10 +11,10 @@ placement:
     - key: nvidia.com/gpu.present
       operator: Exists
       effect: NoExecute
-  # Apps that never mount the media volume run on the workers instead (no selector, no GPU toleration): the GPU node is the only one that
-  # can hold the volume, and it also runs Frigate and llama.cpp. A test fails if one of these mounts it. (Apps that DO mount it: sonarr,
-  # radarr, qbittorrent, bazarr, jellyfin; moving them needs a shared filesystem, not this list.)
-  offGpu: [seerr, maintainerr, cleanuparr, flaresolverr, qbittorrent-exporter, prowlarr]
+  # No selector and no GPU toleration: the scheduler picks a worker (the control plane and the GPU node are tainted). Names are the
+  # app names the templates pass to `media-stack.podSpec`.
+  offGpu: [seerr, maintainerr, cleanuparr, flaresolverr, qbittorrent-exporter, prowlarr, sonarr, radarr, qbittorrent, bazarr,
+           arr-bootstrap, configarr, season-packs, hardlink-audit, media-selftest]
 
 # One identity for every container that touches /data. fs.protected_hardlinks=1 on the nodes: a hardlink needs the file to
 # be OWNED by the caller or readable AND writable by it, so qBittorrent and Sonarr/Radarr must share uid/gid and the

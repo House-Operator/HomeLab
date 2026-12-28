@@ -72,7 +72,7 @@ spec:
         app.kubernetes.io/part-of: media-stack
         {{ .Values.db.clientLabel }}: "true"
     spec:
-      {{- include "media-stack.podSpec" . | nindent 6 }}
+      {{- include "media-stack.podSpec" (dict "ctx" . "app" "bazarr") | nindent 6 }}
       initContainers:
         {{- include "media-stack.chownRunInit" . | nindent 8 }}
         - name: seed-config

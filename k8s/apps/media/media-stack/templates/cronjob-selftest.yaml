@@ -20,7 +20,7 @@ spec:
             app: media-selftest
         spec:
           restartPolicy: Never
-          {{- include "media-stack.podSpec" . | nindent 10 }}
+          {{- include "media-stack.podSpec" (dict "ctx" . "app" "media-selftest") | nindent 10 }}
           containers:
             - name: selftest
               image: {{ .Values.image.repository }}:{{ .Values.image.tag }}

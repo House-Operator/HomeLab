@@ -1,8 +1,8 @@
 # The single media volume (downloads + library): ZFS dataset jbod/k8s/media-stack-downloads (quota 2T, recordsize 1M) on the Proxmox host
 # `esxi`, NFSv4 over VLAN 4 (10.10.4.3), static PV so the dataset quota is what `df` shows. ONE dataset and ONE mount: hardlinks
 # (torrents/ -> media/) work only inside one filesystem and one mount (see the self-test). The pool `jbod` is a stripe WITHOUT redundancy:
-# a dead disk loses the library, which can be downloaded again. RWX: every media pod mounts it whole at the same path (the pods are still
-# pinned to the GPU node by `placement`, Jellyfin needs it anyway). hard mount: pods hang (not fail) while esxi is down.
+# a dead disk loses the library, which can be downloaded again. RWX: every media pod mounts it whole at the same path (the pods run on any worker; only Jellyfin is
+# pinned, to the GPU node). hard mount: pods hang (not fail) while esxi is down.
 # Retain + the keep/no-prune guards below protect the data from an accidental app delete.
 apiVersion: v1
 kind: PersistentVolume
