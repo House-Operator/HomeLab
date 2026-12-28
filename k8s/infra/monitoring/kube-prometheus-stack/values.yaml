@@ -55,7 +55,10 @@ prometheus:
     storageSpec:
       volumeClaimTemplate:
         spec:
-          storageClassName: nvme
+          # jbod-nfs (esxi, no redundancy, NFS). The TSDB is not officially supported on NFS and the mount is `hard`: with esxi down
+          # Prometheus hangs, and a mount hiccup can corrupt a block (fix: delete the PVC and start empty). Accepted: the metrics are
+          # disposable. retentionSize above, not the PVC size, bounds the data (NFS does not enforce the request).
+          storageClassName: jbod-nfs
           accessModes: ["ReadWriteOnce"]
           resources:
             requests:
@@ -151,7 +154,8 @@ grafana:
   persistence:
     enabled: true
     type: pvc
-    storageClassName: nvme
+    # jbod-nfs (see prometheus above). grafana.db is SQLite; dashboards/datasources are provisioned from git, so an empty volume is a rebuild.
+    storageClassName: jbod-nfs
     accessModes: ["ReadWriteOnce"]
     size: 5Gi
   resources:
