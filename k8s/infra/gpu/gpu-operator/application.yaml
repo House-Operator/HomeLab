@@ -3,7 +3,7 @@ kind: Application
 metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
-  name: nvidia-device-plugin
+  name: gpu-operator
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
@@ -12,24 +12,26 @@ metadata:
 spec:
   project: homelab
   sources:
-    - repoURL: https://nvidia.github.io/k8s-device-plugin
-      chart: nvidia-device-plugin
-      targetRevision: 0.20.2
+    - repoURL: https://helm.ngc.nvidia.com/nvidia
+      chart: gpu-operator
+      targetRevision: v26.7.3
       helm:
         valueFiles:
-          - $values/k8s/infra/gpu/nvidia-device-plugin/values.yaml
+          - $values/k8s/infra/gpu/gpu-operator/values.yaml
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
       ref: values
     - repoURL: https://github.com/House-Operator/HomeLab.git
       targetRevision: main
-      path: k8s/infra/gpu/nvidia-device-plugin/manifests
+      path: k8s/infra/gpu/gpu-operator/manifests
   destination:
     server: https://kubernetes.default.svc
-    namespace: nvidia-device-plugin
+    namespace: gpu-operator
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      # The ClusterPolicy CRD is large; client-side apply overflows the last-applied annotation.
+      - ServerSideApply=true

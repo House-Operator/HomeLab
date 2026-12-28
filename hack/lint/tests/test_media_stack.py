@@ -561,9 +561,10 @@ def test_jellyfin_only_reads_the_library_and_keeps_transcodes_off_the_hdd_volume
     assert {v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v} == {"media-data", "jellyfin-config", "jellyfin-cache", "jellyfin-recordings"}
 
 
-def test_jellyfin_gets_one_time_sliced_gpu_through_the_nvidia_runtime() -> None:
+def test_jellyfin_gets_one_time_sliced_gpu_through_cdi() -> None:
     spec = deployments(render())["jellyfin"]["spec"]["template"]["spec"]
-    assert spec["runtimeClassName"] == "nvidia"
+    # The GPU Operator's CDI + NRI toolkit injects the device; a runtimeClassName would need a runtime Talos 1.15 no longer has.
+    assert "runtimeClassName" not in spec
     resources = spec["containers"][0]["resources"]
     assert resources["requests"]["nvidia.com/gpu"] == "1" and resources["limits"]["nvidia.com/gpu"] == "1"
     assert values()["bootstrap"]["jellyfin"]["encoding"]["HardwareAccelerationType"] == "nvenc"

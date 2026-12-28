@@ -30,7 +30,7 @@ flowchart TB
   subgraph K8S["Per-cluster Kubernetes platform"]
     CIL[Cilium CNI\nL2 LB-IPAM + host firewall]
     CSI[Proxmox CSI → rpool]
-    NVDP[NVIDIA device-plugin\ntime-slicing + RuntimeClass]
+    NVDP[NVIDIA GPU Operator\ntoolkit + CDI + time-slicing]
     ARGO[Argo CD — self-managed]
     SS[Sealed Secrets]
     CM[cert-manager]
@@ -90,7 +90,7 @@ flowchart TB
 | **Access model** | GitHub team → role for k8s RBAC, Argo CD, Vault and Grafana, defined once in `access/access.yaml` and rendered into each system's native config (`hack/lint/access.py`); see [access.md](access.md) |
 | **Gateway API** | North-south routing in front of apps |
 | **cloudflared** | Outbound tunnel for external access via your domain (migrated off the old LXC) |
-| **NVIDIA device plugin** | Advertises the RTX 4000 with **time-slicing** so Frigate + Ollama share it |
+| **NVIDIA GPU Operator** | Installs the container toolkit (CDI + NRI; Talos 1.15's extension no longer ships it) and the device plugin, which advertises the RTX 4000 with **time-slicing** so Frigate + Ollama share it |
 
 ## 5. Network & addressing
 
@@ -140,7 +140,7 @@ flowchart TB
 1. **CI** — self-hosted GitHub Actions runner (LXC on `hp`, VLAN 6; created + registered by `hack/bootstrap`); workflows + Renovate.
 2. **Provision prod** — `tofu apply`: 1 control-plane + 3 workers on VLAN 4; Cilium at bootstrap.
 3. **Seed Argo CD** — apply the seed; Argo CD adopts itself + Sealed Secrets + Proxmox CSI.
-4. **Platform** — cert-manager, Gateway API, cloudflared (migrate tunnel), NVIDIA device plugin, monitoring.
+4. **Platform** — cert-manager, Gateway API, cloudflared (migrate tunnel), NVIDIA GPU Operator, monitoring.
 5. **GPU workloads** — Frigate + Ollama on the GPU node.
 6. **Security hardening** — host firewall + bridge-filter, PSA, default-deny NetworkPolicies, CI gating.
 7. **dev cluster** (after RAM upgrade) — clone the prod pattern on VLAN 4 `.20–.22`.

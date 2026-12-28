@@ -30,7 +30,6 @@ spec:
         - key: nvidia.com/gpu.present
           operator: Exists
           effect: NoExecute
-      runtimeClassName: nvidia
       securityContext:
         seccompProfile:
           type: RuntimeDefault
