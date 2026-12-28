@@ -1,0 +1,89 @@
+# Disk and pool health of the three Proxmox hosts. Metrics: node_exporter textfile collectors (smartmon_*, nvme_*) and the zfs collector,
+# scraped by scrapeconfig-proxmox-hosts.yaml. Dashboard: proxmox-disks-dashboard.configmap.yaml.
+# Counters that never reset (reallocated sectors, CRC errors) alert on an INCREASE, not on the value: an old disk with one reallocated
+# sector since years (esxi sdd) is stable, a rising count is the signal. Alertmanager is not enabled yet: these show in Prometheus/Grafana.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: proxmox-disks
+  namespace: monitoring
+spec:
+  groups:
+    - name: proxmox-disks
+      rules:
+        - alert: ProxmoxHostExporterDown
+          expr: up{job="proxmox-hosts"} == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "node_exporter of {{ $labels.host }} is not scraped"
+            description: "The host is down or port 9100 is unreachable from the cluster (hp and esxi are scraped on their VLAN 4 address; see scrapeconfig-proxmox-hosts.yaml). No disk alerts can fire for it meanwhile."
+        - alert: DiskSmartFailing
+          expr: smartmon_device_smart_healthy == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "SMART health check FAILED: {{ $labels.host }} {{ $labels.disk }}"
+            description: "`smartctl -H` reports the drive as failing (or about to). Replace it; copy the data off first. `ssh {{ $labels.host }} smartctl -a {{ $labels.disk }}`."
+        - alert: DiskPendingOrUncorrectableSectors
+          expr: (smartmon_current_pending_sector_raw_value > 0) or (smartmon_offline_uncorrectable_raw_value > 0)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Unreadable sectors on {{ $labels.host }} {{ $labels.disk }}"
+            description: "The drive has sectors it cannot read (pending or offline-uncorrectable). It usually gets worse: check the backup/ZFS state of the data on it."
+        - alert: DiskReallocatedSectorsRising
+          expr: increase(smartmon_reallocated_sector_ct_raw_value[7d]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "Reallocated sectors are rising on {{ $labels.host }} {{ $labels.disk }}"
+            description: "The drive remapped sectors in the last 7 days (now {{ $value }} more). One-off remaps happen; a series of them means the drive is dying."
+        - alert: DiskCrcErrorsRising
+          expr: increase(smartmon_udma_crc_error_count_raw_value[1d]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "CRC errors on the link of {{ $labels.host }} {{ $labels.disk }}"
+            description: "Data got corrupted between drive and controller: reseat or replace the SATA/SAS cable, check the port. The drive itself is usually fine."
+        - alert: DiskTooHot
+          expr: (smartmon_temperature_celsius_raw_value or smartmon_airflow_temperature_cel_raw_value) > 55
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.disk }} runs at {{ $value }} °C"
+            description: "Above 55 °C for 15 minutes: check the fans / airflow of the host. Spinning disks live shorter when hot."
+        - alert: NvmeWearHigh
+          expr: nvme_percentage_used_ratio > 0.8
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.device }} used {{ $value | humanizePercentage }} of its endurance"
+            description: "The vendor's endurance estimate is above 80 %: plan the replacement."
+        - alert: NvmeCriticalWarning
+          expr: (nvme_critical_warning > 0) or (nvme_media_errors_total > 0 and increase(nvme_media_errors_total[1d]) > 0)
+          labels:
+            severity: critical
+          annotations:
+            summary: "NVMe {{ $labels.host }} {{ $labels.device }} reports a critical warning or media errors"
+            description: "`nvme smart-log /dev/{{ $labels.device }}` on the host. Back up and replace the drive."
+        - alert: NvmeTooHot
+          expr: nvme_temperature_celsius > 70
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} {{ $labels.device }} runs at {{ $value }} °C"
+            description: "The drive throttles itself above ~70 °C: check the airflow around the M.2 slot."
+        - alert: ZfsPoolNotOnline
+          expr: node_zfs_zpool_state{state="online"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "ZFS pool {{ $labels.zpool }} on {{ $labels.host }} is not ONLINE"
+            description: "`ssh {{ $labels.host }} zpool status -x`: degraded, faulted, offline or suspended. Note: the pool `jbod` on esxi has no redundancy, any fault there means data loss."
