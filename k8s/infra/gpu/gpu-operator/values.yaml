@@ -82,8 +82,16 @@ daemonsets:
 # Node Feature Discovery labels the GPU node (pci-10de.present), which is how the operator finds
 # it. The worker has to tolerate the GPU taint too; master and gc stay off the GPU node.
 node-feature-discovery:
+  master:
+    tolerations: []
   worker:
     tolerations:
       - key: nvidia.com/gpu.present
         operator: Exists
         effect: NoExecute
+
+# The operator and the NFD master are plain controllers: keep them off the control plane (small VM with etcd + apiserver, it was squeezed
+# into OOM kills). The chart default tolerates its taint; an empty list replaces it, so they schedule on a worker. The NFD worker keeps the
+# GPU toleration above (it has to run on the GPU node).
+operator:
+  tolerations: []

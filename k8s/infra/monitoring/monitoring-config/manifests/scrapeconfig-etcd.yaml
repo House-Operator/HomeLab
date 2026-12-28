@@ -1,0 +1,21 @@
+# etcd of the control plane (Talos: `cluster.etcd.extraArgs.listen-metrics-urls: http://0.0.0.0:2381`, tofu machine-config control-plane.yaml.tftpl).
+# kube-prometheus-stack's own kubeEtcd ServiceMonitor needs a Service with the label component=etcd, which Talos does not have (etcd is a
+# system service, not a static pod), so the node is scraped directly. The job name `etcd` is what the stack's default etcd alerts and
+# dashboard select on (etcdHighFsyncDurations, etcdMembersDown, ...): wal fsync / backend commit latency is the first thing to look at when
+# the API server stalls. One control-plane node today: add its IP here when more are added.
+# Auto-discovered via scrapeConfigSelectorNilUsesHelmValues: false.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: etcd
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: etcd-metrics
+spec:
+  jobName: etcd
+  scrapeInterval: 30s
+  scrapeTimeout: 15s
+  metricsPath: /metrics
+  staticConfigs:
+    - targets: ["10.10.4.11:2381"]
+      labels: {instance: prod-cp-00}
