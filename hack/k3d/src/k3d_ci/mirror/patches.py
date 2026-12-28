@@ -293,17 +293,12 @@ def default_patches(ci_ref: CiRef) -> tuple[MirrorPatch, ...]:
             ),
             "sealed-secrets: ServiceMonitor + dashboard off (their CRD/namespace come later)",
         ),
-        # The `nvidia` RuntimeClass is deliberately not patched: k3s ships an identical one and
-        # its `handler` is immutable. Frigate is expect: degraded (Helm-templated, needs cameras).
+        # Frigate is expect: degraded (Helm-templated, needs cameras). gpu-operator is too: with no GPU
+        # node its operands never schedule, and it creates the same `nvidia` RuntimeClass k3s ships.
         DeleteKeys(
             "k8s/infra/monitoring/nvidia-gpu-exporter/manifests/daemonset.yaml",
             (("spec", "template", "spec", "nodeSelector", GPU_PRESENT_LABEL),),
             "nvidia-gpu-exporter: GPU nodeSelector stripped",
-        ),
-        DeleteKeys(
-            "k8s/infra/gpu/nvidia-device-plugin/values.yaml",
-            (("nodeSelector", GPU_PRESENT_LABEL), ("runtimeClassName",)),
-            "nvidia-device-plugin: GPU nodeSelector and runtimeClassName stripped",
         ),
         ReplaceGatewayClass(),
         RemoveSkippedApplications(),

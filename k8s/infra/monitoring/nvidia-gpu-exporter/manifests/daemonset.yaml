@@ -1,7 +1,8 @@
 # GPU telemetry for the shared RTX 4000 via nvidia_gpu_exporter (nvidia-smi/NVML).
 # Runs on the GPU node WITHOUT requesting nvidia.com/gpu, so it reads the whole
-# device (NVIDIA_VISIBLE_DEVICES=all + runtimeClassName nvidia) without consuming
-# one of the time-sliced replicas. hostPID enables per-process VRAM/util
+# device without consuming one of the time-sliced replicas: the cdi.k8s.io annotation asks
+# containerd (CDI is on in Talos) to inject every GPU from the CDI spec the GPU Operator's
+# container toolkit writes, so there is no runtime class and no device-plugin allocation. hostPID enables per-process VRAM/util
 # attribution (Frigate vs Ollama).
 apiVersion: apps/v1
 kind: DaemonSet
@@ -18,12 +19,13 @@ spec:
     metadata:
       labels:
         app: nvidia-gpu-exporter
+      annotations:
+        cdi.k8s.io/gpu: nvidia.com/gpu=all
     spec:
       enableServiceLinks: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-      runtimeClassName: nvidia
       hostPID: true
       nodeSelector:
         nvidia.com/gpu.present: "true"
@@ -41,11 +43,6 @@ spec:
             # systemd_unit labels from /proc/<pid>/cgroup for workload mapping.
             - --collect.compute-apps
             - --collect.compute-apps-identity
-          env:
-            - name: NVIDIA_VISIBLE_DEVICES
-              value: all
-            - name: NVIDIA_DRIVER_CAPABILITIES
-              value: utility
           ports:
             - name: metrics
               containerPort: 9835

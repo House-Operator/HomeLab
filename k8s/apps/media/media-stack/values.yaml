@@ -586,8 +586,8 @@ metrics:
       requests: {cpu: 10m, memory: 48Mi}
       limits: {memory: 128Mi}
 
-# Jellyfin: the player. Official image (runs as any uid; no s6-overlay, so no root init), NVENC through the `nvidia` runtime class
-# and one time-sliced GPU replica (like Frigate). SQLite only: config + metadata and the image cache are `nvme` volumes; the transcode
+# Jellyfin: the player. Official image (runs as any uid; no s6-overlay, so no root init), NVENC through one time-sliced GPU replica
+# (CDI, no runtime class) (like Frigate). SQLite only: config + metadata and the image cache are `nvme` volumes; the transcode
 # directory is an emptyDir (node disk), never the HDD volume. /data is mounted READ-ONLY: it plays, it never writes the library
 # (no local metadata/NFO files; subtitles come from Bazarr). Keeps its own accounts (LAN only); Seerr and arr-bootstrap call its API.
 jellyfin:

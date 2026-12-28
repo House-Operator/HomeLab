@@ -137,7 +137,6 @@ spec:
         app.kubernetes.io/part-of: media-stack
     spec:
       {{- include "media-stack.podSpec" . | nindent 6 }}
-      runtimeClassName: nvidia
       {{- with $j.hostAliases }}
       hostAliases:
         {{- toYaml . | nindent 8 }}
