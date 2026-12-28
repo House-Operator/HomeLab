@@ -128,7 +128,9 @@ spec:
               memory: 2Gi
               nvidia.com/gpu: "1"
             limits:
-              memory: 8Gi
+              # 8Gi -> 10Gi: the in-memory /tmp/cache (up to 1Gi, ~100 MB in use) counts against the container;
+              # Frigate already sits at ~6.8Gi with /dev/shm.
+              memory: 10Gi
               nvidia.com/gpu: "1"
           volumeMounts:
             - name: config
@@ -137,6 +139,10 @@ spec:
               mountPath: /media/frigate
             - name: shm
               mountPath: /dev/shm
+            # Frigate writes every recording segment here before moving it to /media/frigate. On the
+            # container's overlay that is the node's NVMe (~100 GiB/day across ten cameras), so keep it in RAM.
+            - name: cache
+              mountPath: /tmp/cache
             {{- if eq $detector "coral" }}
             - name: usb
               mountPath: /dev/bus/usb
@@ -180,6 +186,10 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 2Gi
+        - name: cache
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
         {{- if eq $detector "coral" }}
         - name: usb
           hostPath:
