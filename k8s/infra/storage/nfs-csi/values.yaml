@@ -1,0 +1,9 @@
+# csi-driver-nfs 4.13.6 — dynamic NFS provisioning against the `jbod` pool on the Proxmox host `esxi`
+# (see manifests-extra/storageclass-jbod-nfs.yaml). Validated with helm template.
+
+controller:
+  # No VolumeSnapshot CRDs are installed and snapshots of throw-away recordings are pointless.
+  enableSnapshotter: false
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      effect: NoSchedule

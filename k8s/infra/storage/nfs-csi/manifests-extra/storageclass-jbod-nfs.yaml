@@ -1,0 +1,24 @@
+# Write-heavy, NOT-important data (Frigate recordings, caches): NFS from the Proxmox host `esxi`, ZFS pool `jbod`
+# = a plain 4-disk stripe (sda+sdb 4 TB, sdd 1 TB, sde 500 GB, ~8.5 TB, NO redundancy — one dead disk loses everything on it).
+# Dataset jbod/k8s (recordsize 1M, quota 8T) is exported over NFSv4 to the node IPs on VLAN 4; esxi has 10.10.4.3 on
+# vmbr0.4 so traffic stays in the VLAN. Each PVC becomes a sub-directory (quota is NOT enforced per PVC, the requested size is
+# only informational). RWX works. reclaimPolicy Delete removes the directory; archiveOnDelete=false.
+# Not the default; workloads opt in with storageClassName: jbod-nfs. Never put databases or anything irreplaceable here.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: jbod-nfs
+provisioner: nfs.csi.k8s.io
+parameters:
+  server: 10.10.4.3
+  share: /jbod/k8s
+  subDir: ${pvc.metadata.namespace}-${pvc.metadata.name}
+  onDelete: delete
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+allowVolumeExpansion: false
+mountOptions:
+  - nfsvers=4.2
+  - hard
+  - noatime
+  - nconnect=4

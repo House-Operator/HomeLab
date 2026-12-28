@@ -147,5 +147,6 @@ flowchart TB
 
 ## 9. Known follow-ups
 - 4×4 TB raidz1 pool `hdd` on `hp` (moved from the old host, imported and renamed); Proxmox storage `hdd-prod` = dataset `hdd/k8s/prod` (quota 2T; one child dataset + storage per cluster) → StorageClass `hdd` (Frigate recordings / bulk).
+- Pool `jbod` on `esxi` (no redundancy: stripe of 2×4 TB + 1 TB + 500 GB, ~8.5 TB) for write-heavy, unimportant data. Dataset `jbod/k8s` is exported over NFSv4 on VLAN 4 (esxi `vmbr0.4` = 10.10.4.3) to the k8s nodes → StorageClass `jbod-nfs` (csi-driver-nfs, `k8s/infra/storage/nfs-csi`). Losing one disk loses all of it; never put databases or irreplaceable data there.
 - Second GPU → dedicate to Ollama.
 - dev cluster deferred until the RAM upgrade.
