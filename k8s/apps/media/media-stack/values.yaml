@@ -25,9 +25,12 @@ identity:
 # The ONE volume. Mounted whole at `mountPath` in every pod, never with subPath: each subPath is its own bind mount and
 # link(2) fails with EXDEV between mounts, which makes Sonarr/Radarr silently copy (hack/lint/tests/test_media_stack.py).
 media:
-  claimName: media-data
-  storageClassName: hdd-media
-  size: 1Ti # grow online: raise the zfs quota of hdd/k8s/prod-media first, then this value
+  claimName: media-library
+  pvName: media-stack-downloads
+  size: 2Ti # = the zfs quota of jbod/k8s/media-stack-downloads on esxi (NFS ignores the request): raise the quota first, then this value
+  nfs:
+    server: 10.10.4.3
+    share: /jbod/k8s/media-stack-downloads
   mountPath: /data
 
 # Folder layout (TRaSH): categories are folders; Sonarr/Radarr root folders are under media/.
