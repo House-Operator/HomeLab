@@ -27,7 +27,7 @@ identity:
 media:
   claimName: media-data
   storageClassName: hdd-media
-  size: 500Gi # grow online: raise the zfs quota of hdd/k8s/prod-media first, then this value
+  size: 1Ti # grow online: raise the zfs quota of hdd/k8s/prod-media first, then this value
   mountPath: /data
 
 # Folder layout (TRaSH): categories are folders; Sonarr/Radarr root folders are under media/.
