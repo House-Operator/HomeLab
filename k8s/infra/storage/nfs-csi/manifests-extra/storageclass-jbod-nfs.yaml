@@ -9,8 +9,8 @@ kind: StorageClass
 metadata:
   name: jbod-nfs
   annotations:
-    # StorageClass parameters are immutable: delete + create instead of a failing in-place patch (existing PVs are unaffected).
-    argocd.argoproj.io/sync-options: Replace=true
+    # StorageClass parameters are immutable: Force=true makes Argo delete + create instead of a failing replace (existing PVs are unaffected).
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
 provisioner: nfs.csi.k8s.io
 parameters:
   server: 10.10.4.3
