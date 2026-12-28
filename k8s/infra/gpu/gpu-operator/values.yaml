@@ -23,6 +23,11 @@ toolkit:
   enabled: true
   # /usr/local/nvidia (default) is read-only on Talos; /var/lib is the writable persistent mount.
   installDir: /var/lib/nvidia
+  env:
+    # Namespaces allowed to ask for the management CDI device (every GPU, no device-plugin
+    # allocation) with the nvidia.cdi.k8s.io/container.<name> annotation. Default: only this one.
+    - name: NRI_MANAGEMENT_CDI_DEVICE_NAMESPACES
+      value: gpu-operator,nvidia-gpu-exporter
 
 # Shares the single RTX 4000 via time-slicing: 4 nvidia.com/gpu replicas so Frigate, Jellyfin
 # and Ollama can each request 1 and share the 8 GB VRAM (no HW isolation on Turing — size Ollama
