@@ -1,8 +1,11 @@
 # GPU telemetry for the shared RTX 4000 via nvidia_gpu_exporter (nvidia-smi/NVML).
 # Runs on the GPU node WITHOUT requesting nvidia.com/gpu, so it reads the whole
 # device without consuming one of the time-sliced replicas: the cdi.k8s.io annotation asks
-# containerd (CDI is on in Talos) to inject every GPU from the CDI spec the GPU Operator's
-# container toolkit writes, so there is no runtime class and no device-plugin allocation. hostPID enables per-process VRAM/util
+# containerd (CDI is on in Talos) to inject every GPU from the `management.nvidia.com/gpu` CDI
+# spec the GPU Operator writes for management containers (device nodes + driver libraries,
+# incl. libnvidia-ml), so there is no runtime class and no device-plugin allocation.
+# (`nvidia.com/gpu=all` is NOT a device here: the operator only publishes the management kind and
+# the device plugin's per-GPU `k8s.device-plugin.nvidia.com/gpu` kind.) hostPID enables per-process VRAM/util
 # attribution (Frigate vs Ollama).
 apiVersion: apps/v1
 kind: DaemonSet
@@ -20,7 +23,7 @@ spec:
       labels:
         app: nvidia-gpu-exporter
       annotations:
-        cdi.k8s.io/gpu: nvidia.com/gpu=all
+        cdi.k8s.io/gpu: management.nvidia.com/gpu=all
     spec:
       enableServiceLinks: false
       securityContext:
