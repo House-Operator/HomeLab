@@ -13,7 +13,7 @@ metadata:
     helm.sh/resource-policy: keep
 spec:
   accessModes: [ReadWriteOnce]
-  storageClassName: {{ $.Values.arrConfig.storageClassName }}
+  storageClassName: {{ $app.configStorageClassName | default $.Values.arrConfig.storageClassName }}
   resources:
     requests:
       storage: {{ $app.configSize }}

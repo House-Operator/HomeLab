@@ -116,7 +116,8 @@ arr:
     db: prowlarr
     customDefinitions: true # files/prowlarr/*.yml -> /config/Definitions/Custom (ConfigMap prowlarr-definitions)
     media: false
-    configSize: 1Gi
+    configSize: 500Mi
+    configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
     allowFrom: [sonarr, radarr, arr-bootstrap]
     resources:
       requests: {cpu: 20m, memory: 192Mi}
@@ -134,7 +135,8 @@ arr:
     envPrefix: SONARR
     db: sonarr
     media: true
-    configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
+    configSize: 1Gi # MediaCover (posters/banners) is the only thing that grows
+    configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
     allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr, season-packs]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
@@ -149,7 +151,8 @@ arr:
     envPrefix: RADARR
     db: radarr
     media: true
-    configSize: 2Gi
+    configSize: 1Gi
+    configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
     allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
@@ -157,7 +160,7 @@ arr:
 
 # Config volume of every arr app: small, random IO -> the fast pool (SQLite is not used, the databases are in arr-db).
 arrConfig:
-  storageClassName: nvme
+  storageClassName: nvme # default; an app with `configStorageClassName` (jbod-nfs: NFS on esxi, no SQLite, expendable) overrides it
 
 # Cloudflare challenge solver for public indexers. Only Prowlarr may call it. It is Chrome: needs /dev/shm and a writable
 # /app (undetected-chromedriver patches /app/chromedriver, so /app is copied into an emptyDir); rootfs stays read-only,
@@ -629,7 +632,8 @@ seerr:
     # renovate: depName=ghcr.io/seerr-team/seerr
     tag: "v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2"
   port: 5055
-  configSize: 1Gi
+  configSize: 50Mi
+  configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
   allowFrom: [arr-bootstrap, maintainerr]
   # Pods of OTHER namespaces that may call the API (in-cluster: http://seerr.media-stack.svc.cluster.local:5055). Home Assistant's
   # Overseerr/Seerr integration needs the URL and an API key (Seerr > Settings > General), which only you can copy: it is not in Git.
@@ -647,7 +651,8 @@ cleanuparr:
     # renovate: depName=ghcr.io/cleanuparr/cleanuparr
     tag: "2.11.3@sha256:cdfeff21366be8a1018b90af9e98467f555ace2b738a5a50961546bdf673c1f5"
   port: 11011
-  configSize: 1Gi
+  configSize: 100Mi
+  configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
   allowFrom: [arr-bootstrap]
   resources:
     requests: {cpu: 50m, memory: 192Mi}

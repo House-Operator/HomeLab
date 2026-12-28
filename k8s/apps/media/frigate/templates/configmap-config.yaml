@@ -603,11 +603,10 @@ data:
       track:
         - license_plate
 
-    # Retention is bounded by the frigate-media volume (pvc-media.yaml, 2Ti on the HDD pool): the ten
-    # cameras record ~6-10 GB/hour at full quality, so 7 days of motion footage is ~1.1 TB. If the
-    # volume fills first, Frigate deletes the oldest footage first. Raise the days only together
-    # with the volume (and the zfs quota on hdd/k8s/prod). Continuous (non-motion) recording would
-    # add ~0.5 TB for the same 7 days.
+    # Retention is bounded by the frigate-recordings volume (pv-recordings.yaml: 1T zfs quota of jbod/k8s/frigate-recordings on esxi,
+    # the pod's `df` shows it): the ten cameras record ~6-10 GB/hour at full quality, so 7 days of motion footage is ~1.1 TB, a bit
+    # more than the volume, and Frigate deletes the oldest footage first when it fills (about 6 days stay). Raise the days only together
+    # with the zfs quota on esxi (and the PV capacity). Continuous (non-motion) recording would add ~0.5 TB for the same 7 days.
     record:
       alerts:
         retain:
