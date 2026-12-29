@@ -43,6 +43,12 @@ options:
       - arg: --disable=traefik
         nodeFilters:
           - server:*
+      # Newer k3s installs its own Gateway API CRDs (helm chart `gateway-api-crd`, plus a
+      # ValidatingAdmissionPolicy). The bootstrap applies the repo-vendored bundle server-side,
+      # which then fails with field conflicts against manager "helm", and the versions could differ.
+      - arg: --disable=gateway-api-crd
+        nodeFilters:
+          - server:*
       # metrics-server is noise for this gate and eats resources.
       - arg: --disable=metrics-server
         nodeFilters:
