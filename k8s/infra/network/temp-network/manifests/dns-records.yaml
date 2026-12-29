@@ -69,11 +69,13 @@ spec:
       recordType: TXT
       targets:
         - "v=spf1 include:_spf.mx.cloudflare.net ~all"
+    # DMARC: reject mail that fails SPF/DKIM alignment (was p=none = monitor only). The domain only RECEIVES
+    # mail (Cloudflare Email Routing) and sends none, so nothing legitimate is lost; rua keeps the reports coming.
     - dnsName: _dmarc.ogizhelev.com
       recordTTL: 1
       recordType: TXT
       targets:
-        - "v=DMARC1; p=none; rua=mailto:a6abb9adf8324e92bb0b779dbb4faec7@dmarc-reports.cloudflare.net,mailto:ogizhelev@gmail.com"
+        - "v=DMARC1; p=reject; sp=reject; pct=100; rua=mailto:a6abb9adf8324e92bb0b779dbb4faec7@dmarc-reports.cloudflare.net,mailto:ogizhelev@gmail.com"
     - dnsName: cf2024-1._domainkey.ogizhelev.com
       recordTTL: 3600
       recordType: TXT
