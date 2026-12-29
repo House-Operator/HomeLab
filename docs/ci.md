@@ -247,6 +247,14 @@ markdown/@mentions, length) before they reach a log, an output or a comment.
 
 ## Renovate
 
+**One owner per dependency** (no duplicate PRs): Dependabot bumps the SHA-pinned GitHub Actions (Renovate's App has no `workflows`
+permission, deliberately), Renovate everything else — charts, images, providers, mise tools, `uv.lock`, Talos/Kubernetes and the k3d CI
+chart pins. The CI linters (`kubeconform`, `actionlint`, `trivy`) are mise tools in `.mise.toml` with checksums in `mise.lock`; they used to be
+unverified `curl | tar` downloads with no version tracking. Dependabot waits 3 days (`cooldown`) before it proposes a new action release.
+Not tracked by any bot: the k3d binary version in `hack/k3d/src/k3d_ci/config.py` (its SHA-256 digests must be updated together, by hand) and
+the `uv` version range in `pyproject.toml`. Bot PRs never merge by themselves: Renovate PRs need your approval of the exact commit
+(then the merge queue merges them), Dependabot PRs you merge by hand.
+
 Dependency bumps (providers, GitHub Actions pinned by SHA, mise tools) come via
 [renovate.json5](../.github/renovate.json5). Enable it by installing the
 **Mend Renovate GitHub App** on this repo (simplest), or run Renovate self-hosted on the

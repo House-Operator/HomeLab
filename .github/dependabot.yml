@@ -1,7 +1,11 @@
-# Dependabot keeps the SHA-pinned GitHub Actions in .github/workflows fresh.
-# Renovate owns everything else (Helm charts/images, OpenTofu providers, mise
-# tools); its github-actions manager is disabled in .github/renovate.json5 so
-# the two bots never open duplicate PRs for the same action bump.
+# WHO BUMPS WHAT (one owner per dependency, so the two bots do not open duplicate version-update PRs):
+#   Dependabot  GitHub Actions SHA pins in .github/workflows — and nothing else. Renovate's GitHub App has no
+#               `workflows` permission on purpose: a compromised App key must not be able to rewrite workflows.
+#   Renovate    everything else: Helm charts and images, OpenTofu providers, mise tools (including the CI linters
+#               kubeconform / actionlint / trivy), Python (uv.lock), Talos / Kubernetes, the k3d CI chart pins.
+#               Its github-actions manager is disabled in .github/renovate.json5.
+# Neither bot's PRs merge by themselves: Renovate PRs are approved by the owner and then merged by the queue
+# (automerge.yaml); Dependabot PRs are reviewed and merged by the owner by hand.
 version: 2
 updates:
   # Pinned GitHub Actions SHAs across .github/workflows (directory "/" is where
@@ -12,6 +16,10 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # Do not adopt a release in its first days: a hijacked or yanked action release is usually found within that time,
+    # and a PR runs the new action's code in CI before anyone has read the diff.
+    cooldown:
+      default-days: 3
     labels:
       - "dependencies"
     assignees:

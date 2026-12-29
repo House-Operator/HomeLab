@@ -131,6 +131,16 @@
     },
     {
       customType: "regex",
+      description: "Helm chart versions the k3d CI tooling installs (hack/k3d/src/k3d_ci/config.py); the k3d-validate check exercises each bump",
+      managerFilePatterns: ["/^hack/k3d/src/k3d_ci/config\\.py$/"],
+      matchStrings: [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?[ \\t]*\\n\\s+version=\"(?<currentValue>[^\"]+)\"",
+      ],
+      versioningTemplate: "semver-coerced",
+      depTypeTemplate: "ci-tooling",
+    },
+    {
+      customType: "regex",
       description: "Talos + Kubernetes versions in the cluster tfvars (Talos kept in lockstep with talosctl in .mise.toml)",
       managerFilePatterns: ["/^tofu/clusters/[^/]+/[^/]+\\.tfvars$/"],
       matchStrings: [
