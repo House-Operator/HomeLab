@@ -5,7 +5,9 @@ name: update-branch
 # The logic is hack/ci/update_branch.py:
 # it MERGES main into the branch (the PR is squash-merged, so the history is irrelevant), resolves
 # only the conflicts that have a safe rule (generated files such as uv.lock, regenerated), pushes
-# a fast-forward, and otherwise changes nothing and comments the conflicting files.
+# a fast-forward, and otherwise changes nothing and comments the conflicting files. A CLEAN merge is
+# made by GitHub itself ("update branch" API), so its commit is verified-signed (tofu-plan refuses an
+# unsigned PR head); only a merge that needed a conflict fix is made here and is unsigned.
 #
 # Renovate PRs are refused on purpose: a foreign commit makes Renovate stop updating its branch
 # (`/rebase` on such a PR starts Renovate instead, see rebase-command.yaml).
@@ -14,7 +16,7 @@ name: update-branch
 # (scripts/runner-job-started-hook.sh), so the comment is handled on a GitHub-hosted runner and
 # only dispatches this workflow. Like enqueue.yaml it reads the GitHub App from Vault (role
 # house-operator, bound to refs/heads/main), pushes with an App token, and the App token is only
-# fetched for a PR that passed the checks below. Commits are not signed (only main requires it).
+# fetched for a PR that passed the checks below. A merge made here (conflict fix) is not signed (only main requires it).
 on:
   workflow_dispatch:
     inputs:
@@ -93,6 +95,7 @@ jobs:
           private-key: ${{ steps.secrets.outputs.APP_PRIVATE_KEY }}
           repositories: HomeLab
           permission-contents: write
+          permission-pull-requests: write # "update branch" through the API: GitHub signs the merge commit
 
       - name: Install uv
         if: steps.check.outputs.go == 'true'
@@ -108,6 +111,8 @@ jobs:
           REPO_URL: https://github.com/${{ github.repository }}.git
           BRANCH: ${{ steps.check.outputs.ref }}
           EXPECTED_HEAD: ${{ steps.check.outputs.head }}
+          PR: ${{ inputs.pr }}
+          GH_REPO: ${{ github.repository }}
         run: python3 hack/ci/update_branch.py
 
       - name: Report on the PR

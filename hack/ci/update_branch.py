@@ -29,6 +29,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from gitcli import NAME_CHARS, Git, GitError, child_environment, is_branch_name, is_commit_id
+from github import GitHubClient, GitHubError, UrllibTransport, pull_request_number
 from report import Sanitizer, WorkflowOutput
 
 BASE = "main"
@@ -169,6 +170,14 @@ class UvLockRule:
             raise UpdateError(f"{self.command[0]} lock failed: {detail}")
 
 
+class BranchApi(Protocol):
+    """GitHub's own "update branch": it makes the merge commit itself, so the commit is signed."""
+
+    def update_branch(self, number: int, expected_head: str) -> None:
+        """Merge the base into the PR branch; raises GitHubError (422 on a conflict)."""
+        raise NotImplementedError
+
+
 class BranchUpdater:
     """Merges main into one branch of one request and pushes the result."""
 
@@ -178,8 +187,13 @@ class BranchUpdater:
         sanitizer: Sanitizer,
         rules: Sequence[ConflictRule] = (UvLockRule(),),
         base: str = BASE,
+        *,
         strategies: Sequence[str] = STRATEGIES,
+        api: BranchApi | None = None,
+        pr: int | None = None,
     ) -> None:
+        self._api = api
+        self._pr = pr
         self._git = git
         self._sanitizer = sanitizer
         self._rules = {rule.path: rule for rule in rules}
@@ -198,6 +212,9 @@ class BranchUpdater:
             )
         if self._contains_base(head):
             return Outcome("up-to-date", f"`{branch}` already contains `{self._base}`.")
+        return self._via_github(branch, head) or self._merge_locally(branch, head)
+
+    def _merge_locally(self, branch: str, head: str) -> Outcome:
         self._git.run("checkout", "-q", "-B", "work", head)
         merged = self._git.run(
             "merge", "--no-ff", "--no-commit", f"origin/{self._base}", check=False
@@ -222,6 +239,22 @@ class BranchUpdater:
                 self._abort()
                 return self._conflicts(branch, conflicted, (), str(error))
         return self._publish(branch, resolved)
+
+    def _via_github(self, branch: str, head: str) -> Outcome | None:
+        """A clean merge is made by GitHub itself: its merge commit is verified-signed, which the
+        signature gate of tofu-plan needs on a PR head. A conflict (422) or any refusal returns None
+        and the local merge decides; the commit made there is NOT signed."""
+        if self._api is None or self._pr is None:
+            return None
+        try:
+            self._api.update_branch(self._pr, head)
+        except GitHubError:
+            return None
+        return Outcome(
+            "updated",
+            f"Merged `{self._base}` into `{branch}` through GitHub (signed merge commit)."
+            " CI runs again.",
+        )
 
     def _fetch(self, branch: str) -> None:
         self._git.run(
@@ -326,11 +359,19 @@ def run(env: Mapping[str, str], sanitizer: Sanitizer) -> Outcome:
     credentials = Credentials(env.get("GH_TOKEN", ""))
     sanitizer.register(*credentials.secrets())
     request = UpdateRequest.from_environment(env)
+    api: BranchApi | None = None
+    pr: int | None = None
+    if env.get("PR") and env.get("GH_REPO"):
+        try:
+            pr = pull_request_number(env["PR"])
+            api = GitHubClient(UrllibTransport(credentials.token), env["GH_REPO"])
+        except GitHubError as error:
+            raise UpdateError(f"PR/GH_REPO not acceptable: {error}") from None
     with tempfile.TemporaryDirectory(prefix="update-branch-") as work:
         git = Git(Path(work), credentials.environment())
         git.run("init", "-q")
         git.run("remote", "add", "origin", request.repo_url)
-        return BranchUpdater(git, sanitizer).update(request)
+        return BranchUpdater(git, sanitizer, api=api, pr=pr).update(request)
 
 
 def main(env: Mapping[str, str] | None = None) -> int:
