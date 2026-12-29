@@ -115,7 +115,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/prowlarr
       # renovate: depName=ghcr.io/linuxserver/prowlarr
-      tag: "version-3.1.0.5799@sha256:1aa1afd6c10534389d0659d61108d9a5a983dff0e7e03e39c93b53a64c2df0e0"
+      tag: "version-3.2.1.5871@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f"
     port: 9696
     envPrefix: PROWLARR
     db: prowlarr
@@ -151,7 +151,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/radarr
       # renovate: depName=ghcr.io/linuxserver/radarr
-      tag: "version-7.0.3.10918@sha256:07d984c203ea7f124d7382cf8155b3a84737f2d7877447259c9d20b69702d994"
+      tag: "version-7.1.2.11103@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a"
     port: 7878
     envPrefix: RADARR
     db: radarr
@@ -194,7 +194,7 @@ qbittorrent:
   image:
     repository: ghcr.io/linuxserver/qbittorrent
     # renovate: depName=ghcr.io/linuxserver/qbittorrent
-    tag: "5.3.1@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e"
+    tag: "5.3.2@sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7"
   port: 8080
   configSize: 1Gi
   allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr, maintainerr]
@@ -666,7 +666,7 @@ cleanuparr:
   image:
     repository: ghcr.io/cleanuparr/cleanuparr
     # renovate: depName=ghcr.io/cleanuparr/cleanuparr
-    tag: "2.11.3@sha256:cdfeff21366be8a1018b90af9e98467f555ace2b738a5a50961546bdf673c1f5"
+    tag: "2.11.5@sha256:0280612b25c544389bd48e9c2ee638f5c64b4ee64d9670c43dc4f83b398c7cb8"
   port: 11011
   configSize: 100Mi
   configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
@@ -687,7 +687,7 @@ configarr:
   image:
     repository: ghcr.io/raydak-labs/configarr
     # renovate: depName=ghcr.io/raydak-labs/configarr
-    tag: "1.43.0@sha256:dbd8ae0be2f5a4caaaa0299297f12008adb26aa1ae32f4adbb5bcf06f4dee040"
+    tag: "1.45.1@sha256:92d7a73661c44c3a44f07927fec4ede1662a20045eb0195ed7eec4342395690f"
   resources:
     requests: {cpu: 50m, memory: 256Mi}
     limits: {memory: 768Mi}
@@ -786,7 +786,7 @@ maintainerr:
   image:
     repository: ghcr.io/maintainerr/maintainerr
     # renovate: depName=ghcr.io/maintainerr/maintainerr
-    tag: "3.34.0@sha256:89dc965ed21a531b30580219ba3b9903bcc201427f8abf2efc5ff2b2ffec4e2f"
+    tag: "3.36.0@sha256:ed961c3beeaffe85a5863f18deee58a73ab9877041f6724770aca10efe054b56"
   port: 6246
   configSize: 2Gi
   allowFrom: [arr-bootstrap]
