@@ -183,6 +183,18 @@ class GitHubClient:
             {"ref": ref, "inputs": dict(inputs or {})},
         )
 
+    def update_branch(self, number: int, expected_head: str) -> None:
+        """Ask GitHub to merge the base branch into the PR branch (422 = merge conflict).
+
+        GitHub creates the merge commit itself, so it is verified-signed (a pushed one is not)."""
+        if not is_commit_id(expected_head):
+            raise GitHubError("the commit id is not a full 40-hex sha")
+        self._transport.request(
+            "PUT",
+            f"/repos/{self._repository}/pulls/{number}/update-branch",
+            {"expected_head_sha": expected_head},
+        )
+
     def has_comment(self, number: int, marker: str) -> bool:
         """Does one of the last 100 comments contain `marker`? (no pile-up of repeated reports)"""
         raw = self._transport.request(

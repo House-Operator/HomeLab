@@ -64,8 +64,20 @@ def world(tmp_path: Path):
     return origin, dev
 
 
+class FakeApi:
+    """GitHub's update-branch endpoint: succeeds, or raises like a 422 conflict."""
+
+    def __init__(self, fail=False):
+        self.fail, self.calls = fail, []
+
+    def update_branch(self, number, expected_head):
+        self.calls.append((number, expected_head))
+        if self.fail:
+            raise ub.GitHubError("PUT /pulls/7/update-branch -> HTTP 422")
+
+
 def updater(
-    tmp_path: Path, origin: Path, *rules, sanitizer=None, strategies=None
+    tmp_path: Path, origin: Path, *rules, sanitizer=None, strategies=None, api=None
 ) -> ub.BranchUpdater:
     work = tmp_path / "work"
     work.mkdir()
@@ -73,6 +85,8 @@ def updater(
     git.run("init", "-q")
     git.run("remote", "add", "origin", str(origin))
     extra = {} if strategies is None else {"strategies": strategies}
+    if api is not None:
+        extra.update(api=api, pr=7)
     return ub.BranchUpdater(git, sanitizer or Sanitizer(), rules, **extra)
 
 
@@ -84,11 +98,12 @@ def head_of(origin: Path, branch: str) -> str:
     return sh(origin, "rev-parse", f"refs/heads/{branch}")
 
 
-def update(tmp_path, origin, *rules, branch="feature", head=None, sanitizer=None, strategies=None):
+def update(
+    tmp_path, origin, *rules, branch="feature", head=None, sanitizer=None, strategies=None, api=None
+):
     head = head or head_of(origin, branch)
-    return updater(tmp_path, origin, *rules, sanitizer=sanitizer, strategies=strategies).update(
-        request(origin, branch, head)
-    )
+    built = updater(tmp_path, origin, *rules, sanitizer=sanitizer, strategies=strategies, api=api)
+    return built.update(request(origin, branch, head))
 
 
 def conflicting(world, name: str):
@@ -122,6 +137,39 @@ def test_a_clean_branch_gets_main_merged_and_pushed(world, tmp_path):
     assert after != before
     sh(origin, "merge-base", "--is-ancestor", "refs/heads/main", after)
     assert sh(origin, "log", "-1", "--format=%an", after) == "houseoperatorapp[bot]"
+
+
+def test_a_clean_merge_is_made_by_github_so_the_commit_is_signed(world, tmp_path):
+    origin, dev = world
+    commit(dev, "other.txt", "o\n", "main moves")
+    sh(dev, "push", "-q", "origin", "HEAD:main")
+    before, api = head_of(origin, "feature"), FakeApi()
+    out = update(tmp_path, origin, api=api)
+    assert out.status == "updated" and "signed merge commit" in out.message
+    assert api.calls == [(7, before)], "the validated head is the expected head"
+    assert head_of(origin, "feature") == before, "nothing is pushed from here"
+
+
+def test_when_github_refuses_the_local_merge_decides(world, tmp_path):
+    origin, dev = world
+    commit(dev, "other.txt", "o\n", "main moves")
+    sh(dev, "push", "-q", "origin", "HEAD:main")
+    before, api = head_of(origin, "feature"), FakeApi(fail=True)
+    assert update(tmp_path, origin, api=api).status == "updated"
+    assert api.calls and head_of(origin, "feature") != before
+
+
+def test_a_conflict_is_still_reported_after_github_refused(world, tmp_path):
+    origin = conflicting(world, "base.txt")
+    before, api = head_of(origin, "feature"), FakeApi(fail=True)
+    out = update(tmp_path, origin, FakeRule(), api=api)
+    assert out.status == "conflicts" and head_of(origin, "feature") == before
+
+
+def test_an_up_to_date_branch_never_calls_the_api(world, tmp_path):
+    origin, _ = world
+    api = FakeApi()
+    assert update(tmp_path, origin, api=api).status == "up-to-date" and api.calls == []
 
 
 def test_an_unsafe_conflict_changes_nothing_and_names_the_files(world, tmp_path):
