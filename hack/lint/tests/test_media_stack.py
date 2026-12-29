@@ -1101,5 +1101,5 @@ def test_missing_search_job_reaches_both_arr_apis_and_runs_on_a_worker() -> None
 def test_dead_or_cloudflare_blocked_indexers_are_handled() -> None:
     v = values()["bootstrap"]
     by_name = {i["definition"]: i for i in v["indexers"]}
-    assert "eztv" not in by_name and "eztv" in v["disableIndexers"], "Prowlarr no longer ships the definition: switched off, never re-created"
+    assert "eztv" not in by_name and "eztv" in v["removeIndexers"], "Prowlarr no longer ships the definition: it cannot be saved, so it is deleted and never re-created"
     assert by_name["tokyotosho"]["flaresolverr"] and by_name["torrentdownload"]["flaresolverr"], "both answer with a Cloudflare challenge"
