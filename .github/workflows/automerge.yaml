@@ -23,6 +23,10 @@ name: automerge
 #                     it queued for pushes by writers like the bot, and approvals
 #                     aren't required by the ruleset — so only an approved head
 #                     ever merges. Re-approve the new commit to re-queue it.
+#  owner-requeue     The merge queue removed an owner PR (its merge_group checks failed or
+#                     timed out — a flaky k3d run, say): enqueue it again, at most twice
+#                     per head commit, then leave it for a human. Skips PRs that are
+#                     draft / `no-automerge` (enqueue.yaml re-checks that).
 #  renovate-rerun     Owner ticks OR unticks Renovate's "rebase/retry" box -> dispatch
 #                     renovate.yaml on main now instead of at the next 6h run.
 
@@ -35,7 +39,7 @@ name: automerge
 # event text reaches the shell only via env.
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited, synchronize]
+    types: [opened, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited, synchronize, dequeued]
     branches: [main]
   pull_request_review:
     types: [submitted]
@@ -127,6 +131,58 @@ jobs:
           gh workflow run enqueue.yaml --ref main -f pr="$PR"
           label_add
           echo "Dispatched enqueue.yaml for PR #$PR (auto-merge as the App, after all required checks)."
+
+  owner-requeue:
+    name: owner re-queue (removed from the merge queue)
+    # `dequeued` is sent when the merge queue drops the PR (failed/timed-out checks) and
+    # also when automerge.yaml dequeues a draft/no-automerge PR; enqueue.yaml re-checks the
+    # PR, so the latter ends as a no-op. The actor is the queue, not the owner.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'dequeued' &&
+      github.event.pull_request.user.id == 20031065 &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: automerge-owner-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      pull-requests: write # comment, label
+      issues: write # create the label
+      actions: write # gh workflow run enqueue.yaml
+    steps:
+      - name: Enqueue again (bounded)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REASON: ${{ github.event.reason }}
+        run: |
+          set -euo pipefail
+          max_retries=2
+          info=$(gh pr view "$PR" --json state,isDraft,headRefOid,labels \
+            --jq '{open: (.state == "OPEN"), draft: .isDraft, sha: .headRefOid, optout: ([.labels[].name] | index("no-automerge") != null)}')
+          echo "PR #$PR dequeued (reason: ${REASON:-unknown}): $info"
+          [ "$(jq -r .open <<<"$info")" = "true" ] || { echo "PR is not open — nothing to do."; exit 0; }
+          if [ "$(jq -r .draft <<<"$info")" = "true" ] || [ "$(jq -r .optout <<<"$info")" = "true" ]; then
+            echo "Draft or no-automerge — not re-queuing."; exit 0
+          fi
+          sha=$(jq -r .sha <<<"$info")
+          marker="<!-- requeue:$sha -->"
+          used=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq '.[].body' | grep -cF -- "$marker" || true)
+          gh label create queue-retry --color fbca04 --description "re-queued after the merge queue removed it" >/dev/null 2>&1 || true
+          if [ "$used" -ge "$max_retries" ]; then
+            gh pr comment "$PR" --body "$marker
+          Removed from the merge queue again (reason: ${REASON:-unknown}); already re-queued $used times for ${sha:0:12}. Not retrying — check the merge_group run, then push a fix or run \`enqueue\` by hand." >/dev/null
+            echo "Retry budget used up ($used/$max_retries) — leaving the PR for a human."; exit 0
+          fi
+          gh pr comment "$PR" --body "$marker
+          Removed from the merge queue (reason: ${REASON:-unknown}); re-queuing, attempt $((used + 1))/$max_retries for ${sha:0:12}." >/dev/null
+          gh pr edit "$PR" --add-label queue-retry >/dev/null || echo "::warning::could not label PR #$PR"
+          gh workflow run enqueue.yaml --ref main -f pr="$PR"
+          echo "Dispatched enqueue.yaml for PR #$PR."
 
   renovate-approved:
     name: renovate auto-merge (owner-approved)
