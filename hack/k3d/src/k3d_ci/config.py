@@ -97,9 +97,9 @@ class HelmChart(_Frozen):
     values_files: tuple[Path, ...] = ()
     set_values: tuple[str, ...] = ()
     create_namespace: bool = True
-    # helm --wait: a cold runner (images pruned, every pull from scratch) needs more than
-    # 5 min for argocd-redis
-    timeout: str = "15m0s"
+    # helm --wait: a cold runner pulls every image from scratch. A pull that is rate limited
+    # fails the install at the pods' own 10 min progress deadline whatever this is set to.
+    timeout: str = "10m0s"
 
 
 # CI-only substitutes with no equivalent in k8s/, so they are pinned here. Components the
