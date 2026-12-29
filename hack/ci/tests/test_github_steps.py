@@ -27,6 +27,8 @@ class FakeTransport:
         self.calls.append((method, path, payload))
         if self.error:
             raise self.error
+        if (method, path) not in self.responses:
+            raise gh.GitHubError(f"{method} {path} -> HTTP 404")
         return self.responses[(method, path)]
 
 
@@ -181,7 +183,7 @@ ENV = {
 def posted(extra):
     transport = FakeTransport({("POST", f"/repos/{REPO}/issues/7/comments"): {}})
     code = pr_report.main({**ENV, **extra}, client(transport))
-    return code, transport.calls
+    return code, [c for c in transport.calls if c[1].endswith("/comments")]
 
 
 def test_the_comment_has_status_text_and_a_run_link():
@@ -260,7 +262,7 @@ def auto(extra, comments=()):
         }
     )
     code = pr_report.main({**ENV, "AUTO": "true", **extra}, client(transport))
-    return code, [c for c in transport.calls if c[0] == "POST"]
+    return code, [c for c in transport.calls if c[0] == "POST" and c[1].endswith("/comments")]
 
 
 @pytest.mark.parametrize("status", ["updated", "up-to-date", "skipped"])
@@ -290,3 +292,49 @@ def test_an_automatic_conflict_is_reported_once_per_distinct_text():
 
 def test_a_manual_rebase_still_always_comments():
     assert len(posted({"STATUS": "updated", "MESSAGE": "m"})[1]) == 1
+
+
+# ── labels ───────────────────────────────────────────────────────────────────────────────
+
+
+def labelled(extra, existing=None):
+    base = f"/repos/{REPO}"
+    transport = FakeTransport(
+        {
+            ("POST", f"{base}/labels"): {},
+            ("POST", f"{base}/issues/7/labels"): [],
+            ("DELETE", f"{base}/issues/7/labels/merge-conflict"): [],
+            ("POST", f"{base}/issues/7/comments"): {},
+            ("GET", f"{base}/issues/7/comments?per_page=100"): [],
+        }
+    )
+    code = pr_report.main({**ENV, **extra}, client(transport))
+    return code, [(m, p, b) for m, p, b in transport.calls if "labels" in p]
+
+
+def test_an_updated_branch_gets_branch_updated_and_loses_merge_conflict():
+    code, calls = labelled({"STATUS": "updated", "MESSAGE": "m"})
+    base = f"/repos/{REPO}"
+    assert code == 0
+    assert ("POST", f"{base}/issues/7/labels", {"labels": ["branch-updated"]}) in calls
+    assert ("DELETE", f"{base}/issues/7/labels/merge-conflict", None) in calls
+
+
+def test_a_conflict_gets_merge_conflict_and_up_to_date_clears_it():
+    base = f"/repos/{REPO}"
+    _, calls = labelled({"STATUS": "conflicts", "MESSAGE": "m"})
+    assert ("POST", f"{base}/issues/7/labels", {"labels": ["merge-conflict"]}) in calls
+    _, calls = labelled({"STATUS": "up-to-date", "MESSAGE": "m", "AUTO": "true"})
+    assert [c[0] for c in calls] == ["DELETE"]
+
+
+def test_skipped_and_failed_runs_touch_no_labels():
+    assert labelled({"STATUS": "skipped"})[1] == []
+    assert labelled({"STATUS": "failed", "MESSAGE": "m"})[1] == []
+
+
+def test_a_label_error_never_fails_the_report(capsys):
+    transport = FakeTransport({("POST", f"/repos/{REPO}/issues/7/comments"): {}})
+    code = pr_report.main({**ENV, "STATUS": "conflicts", "MESSAGE": "m"}, client(transport))
+    assert code == 0 and "labels not updated" in capsys.readouterr().out
+    assert any(c[1].endswith("/comments") for c in transport.calls)

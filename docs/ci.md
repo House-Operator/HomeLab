@@ -230,6 +230,11 @@ commit message and the CI still has to pass. A real conflict still changes nothi
 after the next merge while the text is the same); successful updates are silent. Renovate keeps rebasing only conflicted PRs on its own
 (`rebaseWhen: conflicted`), so approvals are not revoked by an unneeded commit.
 
+**Labels** (created on first use, set by the automation, all best effort): `auto-merge` (auto-merge was requested for the PR; removed when it is
+turned off: draft, `no-automerge`, new Renovate commit), `branch-updated` (main was merged into the branch by `update-branch`), `merge-conflict`
+(the merge needs a human; removed after a later update, or by `update-open-prs` once the branch contains main) and `runs-cancelled`
+(`cancel-on-close` cancelled runs of the closed PR).
+
 No step of that workflow is inline shell: the signature gate
 ([`signed_commit.py`](../hack/ci/signed_commit.py)), the PR eligibility check
 ([`pr_gate.py`](../hack/ci/pr_gate.py)), the merge and the result comment

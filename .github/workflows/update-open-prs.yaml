@@ -20,7 +20,7 @@ on:
 permissions:
   actions: write # dispatch update-branch
   contents: read
-  pull-requests: read
+  pull-requests: write # remove a stale merge-conflict label
 
 concurrency:
   group: update-open-prs
@@ -44,19 +44,23 @@ jobs:
           QUERY: >-
             query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
             pullRequests(states: OPEN, baseRefName: "main", first: 50) { nodes {
-            number isInMergeQueue isCrossRepository headRefOid author { login } } } } }
+            number isInMergeQueue isCrossRepository headRefOid author { login } labels(first: 20) { nodes { name } } } } } }
         run: |
           set -euo pipefail
           prs=$(gh api graphql -f query="$QUERY" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" \
-            --jq ".data.repository.pullRequests.nodes[] | select(.author.login == \"$OWNER_LOGIN\" and (.isCrossRepository | not)) | [.number, .isInMergeQueue, .headRefOid] | @tsv")
+            --jq ".data.repository.pullRequests.nodes[] | select(.author.login == \"$OWNER_LOGIN\" and (.isCrossRepository | not)) | [.number, .isInMergeQueue, .headRefOid, ([.labels.nodes[].name] | index(\"merge-conflict\") != null)] | @tsv")
           [ -n "$prs" ] || { echo "No open PRs of the owner."; exit 0; }
-          while IFS=$'\t' read -r number queued head; do
+          while IFS=$'\t' read -r number queued head conflict; do
             if [ "$queued" = "true" ]; then
               echo "#$number: in the merge queue, left alone"; continue
             fi
             behind=$(gh api "repos/$GH_REPO/compare/main...$head" --jq .behind_by)
             if [ "$behind" = "0" ]; then
-              echo "#$number: already contains main"; continue
+              echo "#$number: already contains main"
+              if [ "$conflict" = "true" ]; then
+                gh pr edit "$number" --remove-label merge-conflict >/dev/null && echo "#$number: stale merge-conflict label removed"
+              fi
+              continue
             fi
             gh workflow run update-branch.yaml --ref main -f pr="$number" -f auto=true
             echo "#$number: $behind commit(s) behind main, update-branch dispatched"
