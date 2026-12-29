@@ -27,6 +27,12 @@ configs:
     # are host-scoped, so each host must own its own callback). Both callbacks
     # are registered on the authentik argocd client (k8s/apps/auth/authentik blueprint).
     url: https://argocd.ogizhelev.com
+    # Fallback poll for when a webhook is missed or races the push (GitHub's read replicas can still answer ls-remote with the OLD commit for
+    # a second or two). The repo-server also caches the resolved branch revision for this long (--revision-cache-expiration defaults to the
+    # reconciliation timeout), so it is the longest an app can stay on an old commit: 120 s + up to 60 s jitter (3 min) before, 60 s + 20 s now.
+    # The controller idles at ~3 m CPU, and one repo-server fetch serves all apps, so the extra polls cost nothing noticeable.
+    timeout.reconciliation: 60s
+    timeout.reconciliation.jitter: 20s
     # Login session (the Argo CD JWT) lives 3 h, then SSO again: authentik redirects straight to GitHub, so a user
     # removed from a team/org loses access within hours. Default is 24 h.
     users.session.duration: 3h
