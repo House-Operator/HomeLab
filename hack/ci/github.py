@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Protocol, cast
 
 from gitcli import NAME_CHARS, is_branch_name, is_commit_id
 
@@ -189,7 +189,8 @@ class GitHubClient:
         )
         if not isinstance(raw, list):
             raise GitHubError("unexpected comments in the API response")
-        return any(marker in _text(_mapping(item, "comment").get("body")) for item in raw)
+        items = cast("list[object]", raw)
+        return any(marker in _text(_mapping(item, "comment").get("body")) for item in items)
 
     def comment(self, number: int, body: str) -> None:
         self._transport.request(
