@@ -4,6 +4,7 @@ name: cancel-on-close
 # still running or waiting for it: the PR's own workflow runs (pr-validate, security, k3d, tofu-plan,
 # CodeQL ...) and the runs of its merge-queue entry (branch gh-readonly-queue/main/pr-<N>-<sha>), so no
 # runner minutes, k3d clusters or the tofu-prod lock are held for a PR that no longer matters.
+# Labels the PR `runs-cancelled` when it cancelled something.
 # Hosted runner, no checkout, no secrets, no third-party actions; event data reaches the shell via env.
 # Same-repo PRs only (a fork's branch name could collide with a branch of this repo).
 on:
@@ -13,6 +14,8 @@ on:
 
 permissions:
   actions: write # cancel runs
+  pull-requests: write # label
+  issues: write # create the label
 
 jobs:
   cancel:
@@ -44,3 +47,7 @@ jobs:
             done
           done
           echo "PR #$PR closed: $cancelled run(s) cancelled."
+          if [ "$cancelled" -gt 0 ]; then
+            gh label create runs-cancelled --color cfd3d7 --description "workflow runs were cancelled when the PR was closed or merged" >/dev/null 2>&1 || true
+            gh pr edit "$PR" --add-label runs-cancelled >/dev/null || echo "::warning::could not label PR #$PR"
+          fi
