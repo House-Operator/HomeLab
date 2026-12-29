@@ -338,3 +338,12 @@ def test_a_label_error_never_fails_the_report(capsys):
     code = pr_report.main({**ENV, "STATUS": "conflicts", "MESSAGE": "m"}, client(transport))
     assert code == 0 and "labels not updated" in capsys.readouterr().out
     assert any(c[1].endswith("/comments") for c in transport.calls)
+
+
+def test_update_branch_puts_the_expected_head_and_refuses_a_bad_sha():
+    path = f"/repos/{REPO}/pulls/7/update-branch"
+    transport = FakeTransport({("PUT", path): {}})
+    client(transport).update_branch(7, SHA)
+    assert transport.calls == [("PUT", path, {"expected_head_sha": SHA})]
+    with pytest.raises(gh.GitHubError):
+        client(transport).update_branch(7, "main; rm -rf")
