@@ -6,7 +6,7 @@ metadata:
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: nvme
+  storageClassName: jbod-nfs
   resources:
     requests:
       storage: 2Gi

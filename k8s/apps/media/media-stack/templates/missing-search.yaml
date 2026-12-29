@@ -1,0 +1,74 @@
+# missing-search: searches Sonarr/Radarr for the missing items, a few per run (files/missing_search.py, see `missingSearch` in values.yaml).
+{{- $s := .Values.missingSearch }}
+{{- $b := .Values.bootstrap }}
+{{- $ns := .Release.Namespace }}
+{{- $cfg := dict "sonarrUrl" (printf "http://sonarr:%v" .Values.arr.sonarr.port) "radarrUrl" (printf "http://radarr:%v" .Values.arr.radarr.port) "dryRun" $s.dryRun "perRun" $s.perRun "minHoursBetween" $s.minHoursBetween }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: missing-search
+  namespace: {{ $ns }}
+data:
+  missing-search.json: |
+    {{- $cfg | toPrettyJson | nindent 4 }}
+  missing_search.py: |
+    {{- .Files.Get "files/missing_search.py" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: missing-search
+  namespace: {{ $ns }}
+spec:
+  schedule: {{ $s.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: missing-search
+        spec:
+          restartPolicy: Never
+          {{- include "media-stack.podSpec" (dict "ctx" . "app" "missing-search") | nindent 10 }}
+          containers:
+            - name: missing-search
+              image: {{ $b.image.repository }}:{{ $b.image.tag }}
+              command: ["python", "-I", "/scripts/missing_search.py"]
+              securityContext:
+                {{- include "media-stack.containerSecurity" . | nindent 16 }}
+              env:
+                - name: MISSING_SEARCH_CONFIG
+                  value: /scripts/missing-search.json
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+                - name: SONARR_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: arr-api-keys
+                      key: SONARR_API_KEY
+                - name: RADARR_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: arr-api-keys
+                      key: RADARR_API_KEY
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: missing-search

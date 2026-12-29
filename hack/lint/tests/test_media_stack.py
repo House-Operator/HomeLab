@@ -130,31 +130,30 @@ def test_no_other_volume_can_hold_downloads_or_library() -> None:
             assert not claim.startswith(("media", "download", "torrent", "library")), f"{name}: second media-like claim {claim}"
 
 
-def test_every_pod_uses_one_identity_group_write_umask_and_the_media_node() -> None:
+def test_every_pod_uses_one_identity_group_write_umask() -> None:
     v = values()
     for name, spec, _ in media_pods(render()):
         security = spec["securityContext"]
         assert (security["runAsUser"], security["runAsGroup"], security["fsGroup"]) == (v["identity"]["uid"],) + (v["identity"]["gid"],) * 2, name
         assert security["fsGroupChangePolicy"] == "OnRootMismatch", f"{name}: a recursive chown of the whole volume at every mount"
         assert security["runAsNonRoot"] is True, name
-        assert spec["nodeSelector"] == v["placement"]["nodeSelector"], f"{name}: must run on the node that holds the volume"
-        assert any(t.get("key") == "nvidia.com/gpu.present" for t in spec["tolerations"]), name
     assert v["identity"]["umask"] == "002"  # group-writable files: fs.protected_hardlinks=1 needs write access across users
 
 
-def test_apps_that_never_see_the_files_run_on_the_workers_and_the_rest_stay_with_the_volume() -> None:
+def test_only_jellyfin_is_pinned_to_the_gpu_node_everything_else_runs_on_the_workers() -> None:
+    """The media volume is RWX NFS: no app needs a particular node for it. Only the GPU transcoder does."""
     docs = render()
+    selector = values()["placement"]["nodeSelector"]
     off = set(values()["placement"]["offGpu"])
-    mounting = {n.split("/")[1] for n, _, _ in media_pods(docs) if n.startswith("Deployment/")}
-    assert not off & mounting, f"{off & mounting}: mount the media volume, which lives on one node"
+    pinned = {name for name, spec in pod_specs(docs) if spec.get("nodeSelector") == selector}
+    assert pinned == {"Deployment/jellyfin"}, f"{pinned}: only Jellyfin needs the GPU node"
     for name, spec in pod_specs(docs):
         app = name.split("/")[1]
-        if name.startswith("Deployment/") and app in off:
+        if app in off:
             assert "nodeSelector" not in spec and not any(t.get("key") == "nvidia.com/gpu.present" for t in spec.get("tolerations", [])), name
-        elif name.startswith("Deployment/") and app in mounting:
-            assert spec["nodeSelector"] == values()["placement"]["nodeSelector"], name
-    deployed = {n.split("/")[1] for n, _ in pod_specs(docs) if n.startswith("Deployment/")}
-    assert off <= deployed, f"{off - deployed}: not a deployment of this chart"
+    present = {n.split("/")[1] for n, _ in pod_specs(docs)}
+    assert off <= present, f"{off - present}: not a workload of this chart"
+    assert present - off == {"jellyfin"}, f"{present - off - {'jellyfin'}}: neither pinned nor listed in placement.offGpu"
 
 
 def test_flaresolverr_replicas_are_spread_over_the_workers() -> None:
@@ -928,7 +927,7 @@ def test_open_indexers_are_unique_need_no_account_and_foreign_ones_rank_behind_t
             assert all(re.fullmatch(r"[A-Z0-9_]+", var) for var in entry["credentials"].values()), entry
     open_entries = [e for e in entries if "credentials" not in e]
     through_flaresolverr = {e["definition"] for e in open_entries if e.get("flaresolverr")}
-    assert {"eztv", "uindex", "xxxclub"} <= through_flaresolverr and "1337x" not in through_flaresolverr and len(through_flaresolverr) == 13, "the Cloudflare-challenged sites only: FlareSolverr is one Chrome, not a default"
+    assert {"tokyotosho", "torrentdownload", "uindex", "xxxclub"} <= through_flaresolverr and "eztv" not in through_flaresolverr and "1337x" not in through_flaresolverr and len(through_flaresolverr) == 14, "the Cloudflare-challenged sites only: FlareSolverr is one Chrome, not a default"
     foreign = [e for e in open_entries if e.get("priority") == 40]
     assert {"rutor", "torrent9", "mikan", "torrentsome"} <= {e["definition"] for e in foreign}, "non-English trackers sit behind the English and Bulgarian ones (priority is compared before seeders)"
     assert {e["definition"]: e["priority"] for e in open_entries if e.get("priority", 25) < 25} == {"zamundalife": 15}, "only the Bulgarian tracker is ahead of the default 25"
@@ -1079,3 +1078,28 @@ def test_season_packs_job_is_wired_to_sonarr_only_and_starts_as_a_dry_run() -> N
     assert cfg["dryRun"] is False and cfg["maxSeasonSearches"] >= 1, "switched on after the dry run picked the Bulgarian Boston Legal pack"
     assert cfg["multiSeasonScore"] == values()["configarr"]["multiSeason"]["blockScore"] and cfg["url"] == "http://sonarr:8989"
     assert "def run(" in cm["data"]["season_packs.py"]
+
+
+def test_missing_search_job_reaches_both_arr_apis_and_runs_on_a_worker() -> None:
+    docs = render()
+    job = next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"] == "missing-search")
+    assert job["spec"]["schedule"] == "0 * * * *", "hourly"
+    spec = job["spec"]["jobTemplate"]["spec"]["template"]
+    assert spec["metadata"]["labels"]["app"] == "missing-search"
+    for app in ("sonarr", "radarr"):
+        assert "missing-search" in values()["arr"][app]["allowFrom"], f"the NetworkPolicy of {app} must admit the job"
+    assert "missing-search" not in values()["arr"]["prowlarr"]["allowFrom"]
+    env = {e["name"]: e["valueFrom"]["secretKeyRef"] for e in spec["spec"]["containers"][0]["env"] if "valueFrom" in e}
+    assert env["SONARR_API_KEY"]["key"] == "SONARR_API_KEY" and env["RADARR_API_KEY"]["key"] == "RADARR_API_KEY"
+    cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "missing-search")
+    cfg = json.loads(cm["data"]["missing-search.json"])
+    assert cfg["sonarrUrl"] == "http://sonarr:8989" and cfg["radarrUrl"] == "http://radarr:7878"
+    assert cfg["dryRun"] is False and cfg["perRun"] >= 1 and cfg["minHoursBetween"] >= 1
+    assert "def run(" in cm["data"]["missing_search.py"]
+
+
+def test_dead_or_cloudflare_blocked_indexers_are_handled() -> None:
+    v = values()["bootstrap"]
+    by_name = {i["definition"]: i for i in v["indexers"]}
+    assert "eztv" not in by_name and "eztv" in v["disableIndexers"], "Prowlarr no longer ships the definition: switched off, never re-created"
+    assert by_name["tokyotosho"]["flaresolverr"] and by_name["torrentdownload"]["flaresolverr"], "both answer with a Cloudflare challenge"

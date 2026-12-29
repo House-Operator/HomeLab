@@ -113,10 +113,9 @@ A new component with metrics: expose a `metrics` port, add it to the `media-stac
 - Mount the claim `media-library` **whole**, at `media.mountPath` (`/data`), **never with `subPath`** and never a second volume below `/data`:
   separate mounts make `link(2)` fail with `EXDEV` and Sonarr/Radarr silently copy.
 - Use the helpers in `templates/_helpers.tpl` (`media-stack.podSpec`, `containerSecurity`, `volume`, `volumeMount`): same
-  uid/gid/umask (`identity` in values; `fs.protected_hardlinks=1` on the nodes), `fsGroupChangePolicy: OnRootMismatch`, pinned to the
-  node that holds the volume (the GPU node), hardened containers. Apps that never mount the volume (Seerr, Prowlarr, Maintainerr, Cleanuparr,
-  FlareSolverr, the qBittorrent exporter) are listed in `placement.offGpu` and run on the workers, which keeps the GPU node's RAM for Jellyfin,
-  Frigate and the five apps that need the volume.
+  uid/gid/umask (`identity` in values; `fs.protected_hardlinks=1` on the nodes), `fsGroupChangePolicy: OnRootMismatch`, hardened
+  containers. The volume is RWX NFS, so nothing is tied to a node: every app and CronJob is listed in `placement.offGpu` and runs on a
+  worker; only Jellyfin is pinned (GPU node, NVENC). That keeps the GPU node's RAM and its network path to esxi for Jellyfin and Frigate.
 - Sonarr/Radarr paths must equal qBittorrent's (`/data/torrents/<category>`): no Remote Path Mapping.
 
 ## Owner one-offs
@@ -179,6 +178,7 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   own searches: single episodes, season packs, other multi-season packs. **It started as a dry run and is live now** (`seasonPacks.dryRun: false`; true = the log only says what it
   would grab). The mis-parsed bundles ("S01 to 5" read as season 1) are still blocked for Sonarr
   by the `Multi-season pack` format; this job judges them itself and sees that they hold several seasons.
+- **Missing items** (`missing-search` CronJob, hourly, `files/missing_search.py`, `missingSearch` in `values.yaml`): Sonarr and Radarr search an item once when it is added and afterwards only read the RSS feeds (new uploads), so an episode or movie that was not available then is never looked for again. The job searches the `perRun` (10) least recently searched missing items of each app (movies only once released) and skips any searched within `minHoursBetween` (24 h), so every missing item is tried about once a day without a burst against the ~60 indexers. `dryRun: true` only logs.
 - **What gets downloaded automatically (profile rules, `values.yaml` -> `configarr`)**, the same for Sonarr and Radarr: any English or Bulgarian release is acceptable
   unless TRaSH marks it unusable (LQ groups, BR-DISK, upscales, ...: -10000). Deliberately NOT refused any more, because old series were left with nothing
   to download (Boston Legal: every 70-127-seed season pack is x265; Elementary: RARBG/ZMNT x265 packs): **x265 (HD)** scores 0 (was -10000, so x264 and

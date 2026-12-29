@@ -4,6 +4,5 @@
 controller:
   # No VolumeSnapshot CRDs are installed and snapshots of throw-away recordings are pointless.
   enableSnapshotter: false
-  tolerations:
-    - key: node-role.kubernetes.io/control-plane
-      effect: NoSchedule
+  # Not on the control plane (a 4 GiB-class VM that also runs etcd and the apiserver): no toleration of its taint, so it runs on a worker.
+  tolerations: []
