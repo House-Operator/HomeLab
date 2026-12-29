@@ -207,15 +207,17 @@
       separateMultipleMajor: false,
       separateMinorPatch: false,
     },
-    // Digest drift on an UNCHANGED tag gets its own per-unit branch: version bumps and
-    // digest refreshes rewrite the same pinned line, and sharing a branch caused upgrade
-    // collisions before.
-    {
-      matchFileNames: ["k8s/**"],
-      matchUpdateTypes: ["digest", "pinDigest"],
-      groupName: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}} digests",
-      groupSlug: "{{{replace '^k8s/[^/]+/[^/]+/([^/]+)(?:/.*)?$' '$1' packageFileDir}}}-digests",
-    },
+    // LABELS (on top of `dependencies` and `cluster-upgrade`): what kind of update the PR holds.
+    // A grouped PR carries the union of its updates' labels.
+    { matchUpdateTypes: ["major"], addLabels: ["major"] },
+    { matchUpdateTypes: ["minor"], addLabels: ["minor"] },
+    { matchUpdateTypes: ["patch"], addLabels: ["patch"] },
+    { matchUpdateTypes: ["digest", "pinDigest"], addLabels: ["digest"] },
+    { matchDatasources: ["docker"], addLabels: ["docker"] },
+    { matchDatasources: ["helm"], addLabels: ["helm"] },
+    { matchManagers: ["terraform"], addLabels: ["opentofu"] },
+    { matchManagers: ["mise"], addLabels: ["mise"] },
+    { matchUpdateTypes: ["lockFileMaintenance"], addLabels: ["lockfile"] },
     // tag@sha256 everywhere: raw manifests and values pins get digests pinned + kept current.
     {
       matchManagers: ["kubernetes", "custom.regex"],
