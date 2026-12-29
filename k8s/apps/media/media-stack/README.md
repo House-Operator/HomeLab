@@ -178,6 +178,7 @@ Tested in `hack/lint/tests/test_arr_bootstrap.py` against an in-process fake and
   own searches: single episodes, season packs, other multi-season packs. **It started as a dry run and is live now** (`seasonPacks.dryRun: false`; true = the log only says what it
   would grab). The mis-parsed bundles ("S01 to 5" read as season 1) are still blocked for Sonarr
   by the `Multi-season pack` format; this job judges them itself and sees that they hold several seasons.
+- **Missing items** (`missing-search` CronJob, hourly, `files/missing_search.py`, `missingSearch` in `values.yaml`): Sonarr and Radarr search an item once when it is added and afterwards only read the RSS feeds (new uploads), so an episode or movie that was not available then is never looked for again. The job searches the `perRun` (10) least recently searched missing items of each app (movies only once released) and skips any searched within `minHoursBetween` (24 h), so every missing item is tried about once a day without a burst against the ~60 indexers. `dryRun: true` only logs.
 - **What gets downloaded automatically (profile rules, `values.yaml` -> `configarr`)**, the same for Sonarr and Radarr: any English or Bulgarian release is acceptable
   unless TRaSH marks it unusable (LQ groups, BR-DISK, upscales, ...: -10000). Deliberately NOT refused any more, because old series were left with nothing
   to download (Boston Legal: every 70-127-seed season pack is x265; Elementary: RARBG/ZMNT x265 packs): **x265 (HD)** scores 0 (was -10000, so x264 and
