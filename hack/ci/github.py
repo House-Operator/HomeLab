@@ -124,6 +124,9 @@ class PullRequest:
     base_ref: str
 
 
+COMPARE_PAGE = 100
+
+
 @dataclass(frozen=True)
 class Review:
     user_id: int
@@ -200,6 +203,18 @@ class GitHubClient:
                     )
                 )
         return found
+
+    def compare_files(self, base: str, head: str) -> list[Mapping[str, object]] | None:
+        """The files `base...head` changes (what a PR with that head would merge), or None when the
+        list may be incomplete (a full first page: the API pages and caps it)."""
+        raw = self._transport.request(
+            "GET", f"/repos/{self._repository}/compare/{base}...{head}?per_page=100"
+        )
+        files = _mapping(raw, "comparison").get("files")
+        if not isinstance(files, list):
+            raise GitHubError("unexpected comparison in the API response")
+        items = [_mapping(item, "file") for item in cast("list[object]", files)]
+        return None if len(items) >= COMPARE_PAGE else items
 
     def labels(self, number: int) -> set[str]:
         raw = self._transport.request(

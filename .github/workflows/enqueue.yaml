@@ -15,8 +15,10 @@ name: enqueue
 #
 # Merge rules (same as automerge.yaml):
 #   owner PR    (user id 20031065)          open, non-draft, same-repo, no `no-automerge` label
-#   Renovate PR (houseoperatorapp[bot] 364831651, renovate/*)  the owner's latest
-#               approval is on the current head == approved_sha (--match-head-commit)
+#   Renovate PR (houseoperatorapp[bot] 364831651, renovate/*)  the owner's latest approval is
+#               approved_sha and covers the current head: it is on that commit, or on an earlier one
+#               that made the same change (a rebase; hack/ci/approval_carry.py). The head seen here
+#               is pinned with --match-head-commit.
 on:
   workflow_dispatch:
     inputs:
@@ -64,6 +66,15 @@ jobs:
 
       # Decide with GITHUB_TOKEN (read-only) BEFORE touching Vault: an ineligible
       # PR never gets the App key fetched.
+      - name: Does the owner's approval cover the head?
+        continue-on-error: true # a failure leaves covered empty: the safe answer, no approval
+        id: carry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+        run: python3 hack/ci/approval_carry.py
+
       - name: Check the PR may merge
         id: check
         env:
@@ -71,6 +82,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ inputs.pr }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
+          COVERED: ${{ steps.carry.outputs.covered }}
+          APPROVED: ${{ steps.carry.outputs.approved }}
         run: |
           set -euo pipefail
           [[ "$PR" =~ ^[0-9]{1,7}$ ]] || { echo "::error::pr must be a number"; exit 1; }
@@ -85,11 +98,10 @@ jobs:
               echo "::notice::PR #$PR has no-automerge — nothing to do."; echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
             fi
           elif [ "$author" = "364831651" ] && [[ "$ref" == renovate/* ]]; then
-            # Owner's most recent approval (one page: a PR won't have >100 reviews).
-            approved=$(gh api "repos/$GH_REPO/pulls/$PR/reviews?per_page=100" \
-              --jq '[.[] | select(.user.id == 20031065 and .state == "APPROVED") | .commit_id] | last // ""')
-            if [ -z "$APPROVED_SHA" ] || [ "$approved" != "$APPROVED_SHA" ] || [ "$head" != "$APPROVED_SHA" ]; then
-              echo "::notice::PR #$PR head $head, owner approved ${approved:-nothing}, requested ${APPROVED_SHA:-nothing} — not enqueuing."
+            # approval_carry.py (step above): the owner's latest review approved the head or an earlier
+            # commit that made the same change, and it is the approval the dispatcher saw.
+            if [ -z "$APPROVED_SHA" ] || [ "$COVERED" != "true" ] || [ "$APPROVED" != "$APPROVED_SHA" ]; then
+              echo "::notice::PR #$PR head $head, approval covers it=$COVERED (approved ${APPROVED:-nothing}), requested ${APPROVED_SHA:-nothing} — not enqueuing."
               echo "go=false" >>"$GITHUB_OUTPUT"; exit 0
             fi
           else
