@@ -64,11 +64,15 @@ spec:
         - "99 route2.mx.cloudflare.net"
 
     # ── TXT Records ────────────────────────────────────────────────────────────
+    # The TXT records below are DOCUMENTATION of what is live, not what applies them: external-dns only changes
+    # records it owns (a companion registry TXT), and these were created by hand in Cloudflare, so an edit here
+    # is silently ignored (the DMARC change of #490 never took effect by itself). Change them in Cloudflare
+    # (dashboard, or the API with the external-dns/cloudflare-api-token secret) and keep this file in step.
     - dnsName: ogizhelev.com
       recordTTL: 1
       recordType: TXT
       targets:
-        - "v=spf1 include:_spf.mx.cloudflare.net ~all"
+        - "v=spf1 include:icloud.com include:_spf.mx.cloudflare.net -all"
     # DMARC: reject mail that fails SPF/DKIM alignment (was p=none = monitor only). The domain only RECEIVES
     # mail (Cloudflare Email Routing) and sends none, so nothing legitimate is lost; rua keeps the reports coming.
     - dnsName: _dmarc.ogizhelev.com
