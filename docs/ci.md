@@ -238,9 +238,13 @@ turned off: draft, `no-automerge`, new Renovate commit), `branch-updated` (main 
 
 **Approval labels** ([`approval-labels.yaml`](../.github/workflows/approval-labels.yaml), [`approval_labels.py`](../hack/ci/approval_labels.py);
 on every PR push and review, after each push to `main` and every 20 minutes): a Renovate or Dependabot PR merges only after **you** approve its
-*current* head commit, and any new commit (a rebase, main merged in) voids an earlier approval. The labels say what is going on:
+head commit; an approval **survives a rebase or an update with main** (the PR still makes the same change: same files, same added/removed
+lines, [`approval_carry.py`](../hack/ci/approval_carry.py)) and is void for anything else (another version, another file, a conflict fix,
+a diff too big to compare). The ruleset has `dismiss_stale_reviews_on_push: false` so GitHub does not drop the approval on a push; the
+check above is what keeps a changed PR from merging on an old approval (`automerge.yaml` revokes auto-merge, `enqueue.yaml` refuses).
+The labels say what is going on:
 `approval/required` (**action: review and approve**), `approval/granted` + `approved-by/<login>` (done, the latest commit is approved),
-`approval/outdated` (**action: approve again**, a commit was pushed after your approval); your own PRs carry `approval/not-needed`.
+`approval/outdated` (**action: approve again**, the PR changed after your approval; a mere rebase does not count); your own PRs carry `approval/not-needed`.
 A merged PR keeps its labels as the record. Dependabot's own runs have a read-only token, so its PRs are labelled by the scheduled sweep.
 
 No step of that workflow is inline shell: the signature gate

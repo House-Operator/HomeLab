@@ -18,11 +18,12 @@ name: automerge
 #  renovate-approved  Renovate PRs (houseoperatorapp[bot], renovate/* -> main):
 #                     auto-merge only after the OWNER approves that exact commit.
 #  (owner-automerge and renovate-approved hand off to enqueue.yaml.)
-#  renovate-new-commit  Any new commit on a Renovate PR (new version, rebase,
-#                     lockfile refresh) turns auto-merge OFF again — GitHub keeps
+#  renovate-new-commit  A new commit on a Renovate PR turns auto-merge OFF again — GitHub keeps
 #                     it queued for pushes by writers like the bot, and approvals
-#                     aren't required by the ruleset — so only an approved head
-#                     ever merges. Re-approve the new commit to re-queue it.
+#                     aren't required by the ruleset — UNLESS the owner's approval still
+#                     covers it: a rebase / update with main makes the same change as the
+#                     approved commit (hack/ci/approval_carry.py). A new version or any
+#                     other change needs a new approval.
 #  owner-requeue     The merge queue removed an owner PR (its merge_group checks failed or
 #                     timed out — a flaky k3d run, say): enqueue it again, at most twice
 #                     per head commit, then leave it for a human. Skips PRs that are
@@ -227,7 +228,7 @@ jobs:
           echo "PR #$PR: dispatched enqueue.yaml for approved $APPROVED_SHA."
 
   renovate-new-commit:
-    name: renovate new commit (revoke auto-merge)
+    name: renovate new commit (revoke auto-merge unless the approval covers it)
     if: >-
       github.event_name == 'pull_request' &&
       github.event.action == 'synchronize' &&
@@ -243,11 +244,31 @@ jobs:
       contents: write # dequeue from the merge queue
       pull-requests: write # disable auto-merge, label
     steps:
-      - name: Disable auto-merge unless the owner approved this exact head
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # the helper script, never the PR's copy of it
+          sparse-checkout: hack/ci
+          persist-credentials: false
+
+      # The owner's approval covers the head when it was given on this commit OR on an earlier one
+      # that made the same change (a rebase / update with main): hack/ci/approval_carry.py.
+      - name: Does the owner's approval still cover the head?
+        continue-on-error: true # a failure leaves covered empty: the safe answer, no approval
+        id: covered
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+        run: python3 hack/ci/approval_carry.py
+
+      - name: Disable auto-merge unless the owner's approval covers this head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          COVERED: ${{ steps.covered.outputs.covered }}
+          HOW: ${{ steps.covered.outputs.how }}
+          APPROVED: ${{ steps.covered.outputs.approved }}
         run: |
           set -euo pipefail
           read -r head auto queued node < <(gh api graphql -f query="$PR_STATE_QUERY" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" -F number="$PR" \
@@ -255,12 +276,8 @@ jobs:
           if [ "$auto" != "true" ] && [ "$queued" != "true" ]; then
             echo "Auto-merge not enabled on PR #$PR — nothing to do."; exit 0
           fi
-          # Owner's most recent approval (one page: a PR won't have >100 reviews;
-          # --paginate would apply --jq per page and could hide an earlier one).
-          approved=$(gh api "repos/$GH_REPO/pulls/$PR/reviews?per_page=100" \
-            --jq '[.[] | select(.user.id == 20031065 and .state == "APPROVED") | .commit_id] | last // ""')
-          if [ "$approved" = "$head" ]; then
-            echo "Owner approved the current head ($head) — keeping auto-merge."
+          if [ "$COVERED" = "true" ]; then
+            echo "Owner's approval ($HOW, commit ${APPROVED:0:12}) covers the head ($head) — keeping auto-merge."
             exit 0
           fi
           if [ "$queued" = "true" ]; then
@@ -268,7 +285,7 @@ jobs:
           fi
           if [ "$auto" = "true" ]; then gh pr merge "$PR" --disable-auto; fi
           gh pr edit "$PR" --remove-label auto-merge >/dev/null 2>&1 || true
-          echo "::notice::PR #$PR got new commit $head (owner approved ${approved:-nothing}) — auto-merge DISABLED. Re-approve to merge."
+          echo "::notice::PR #$PR got new commit $head that changes more than the approved one (${APPROVED:-nothing approved}) — auto-merge DISABLED. Re-approve to merge."
 
   renovate-rerun:
     name: renovate rerun (rebase box toggled)
