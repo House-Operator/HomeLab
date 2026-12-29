@@ -159,21 +159,17 @@ spec:
 
               echo "Owner plan role + policy configured."
 
-              # ── Renovate plan role: houseoperatorapp[bot] PRs only ────────
-              # Renovate (GitHub App houseoperatorapp, bot actor_id 364831651)
-              # bumps tofu providers / mise tools; tofu-plan on those PRs is
-              # where a real plan is most useful. Scoped as tightly as Renovate's
-              # usage allows: that bot actor, pull_request events from a
-              # `renovate/*` branch into main, on the self-hosted runner — PLAN
-              # secrets only (house-operator-plan). Renovate's commits are
-              # GitHub-verified, so they also pass the signed-commit gate.
-              # Residual risk (accepted): whoever holds the GitHub App private key
-              # could open a renovate/* PR and read the plan secrets — rotate /
-              # split the App per SEC-12 to shrink this.
-              printf '%s' '{"role_type":"jwt","bound_audiences":["https://github.com/House-Operator"],"user_claim":"repository","bound_claims_type":"glob","bound_claims":{"repository":"House-Operator/HomeLab","actor_id":"364831651","event_name":"pull_request","base_ref":"main","head_ref":"renovate/*","runner_environment":"self-hosted"},"token_policies":["house-operator-plan"],"token_ttl":"15m","token_max_ttl":"30m"}' \
-                | vault write -address="$ADDR" auth/github-actions/role/house-operator-renovate -
-
-              echo "Renovate plan role configured."
+              # ── Renovate plan role: REMOVED ───────────────────────────────
+              # It used to give the Renovate bot's `renovate/*` pull_request runs the PLAN secrets (Proxmox
+              # token + SSH key, tofu state passphrase, R2 keys) on the self-hosted runner. Those runs
+              # execute what the PR contains BEFORE the owner has looked at it: a bumped action / provider /
+              # tool that was poisoned upstream, or a workflow file the PR rewrote (on pull_request the
+              # workflow comes from the PR, so no `if:` in it is a control), could read the secrets.
+              # Renovate PRs get no lab secrets now. To plan one, the owner runs tofu-plan on its branch
+              # by hand (Actions -> tofu-plan -> Run workflow -> renovate/...): actor = owner -> house-operator-pr.
+              # Deleting a role that does not exist is not an error, so this also cleans an existing one up.
+              vault delete -address="$ADDR" auth/github-actions/role/house-operator-renovate
+              echo "Renovate plan role removed (Renovate PRs get no lab secrets)."
 
               # ── Vault OIDC via authentik ──────────────────────────────────
               # authentik is public at https://auth.ogizhelev.com (Cloudflare, valid

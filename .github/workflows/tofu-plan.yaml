@@ -41,10 +41,11 @@ jobs:
     # THE PR, so a fork can drop this line. The real control is the runner-side
     # job-started hook (scripts/runner-job-started-hook.sh, see docs/ci.md) plus
     # never approving workflow runs for fork PRs.
-    # Dependabot PRs (actions bumps that touch this workflow) are skipped: no Vault
-    # plan role is bound to that actor, so the login would only fail closed.
+    # Dependabot and Renovate PRs are skipped: no Vault role is bound to those actors,
+    # so the login would only fail closed (and a PR can delete this line anyway).
     if: >-
       github.actor != 'dependabot[bot]' &&
+      github.actor_id != '364831651' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, homelab]
     defaults:
@@ -89,13 +90,13 @@ jobs:
           path: github-actions
           # Plan roles (configure-auth.yaml), PLAN secrets only (proxmox/*, tofu,
           # r2 — everything this job reads below), self-hosted runner only:
-          #  - Renovate bot (houseoperatorapp[bot], actor_id 364831651):
-          #    house-operator-renovate — its renovate/* PRs into main only.
-          #  - everyone else -> house-operator-pr, which Vault only grants to
-          #    runs the OWNER initiated (any branch, PR or dispatch).
-          # Picking a role here is not the security boundary — Vault's bound
+          # house-operator-pr, which Vault only grants to runs the OWNER initiated
+          # (any branch, PR or dispatch). Renovate PRs get NO role (the Vault role
+          # house-operator-renovate was removed): they run unreviewed content, so they
+          # never reach lab secrets. Plan one by dispatching this workflow on its
+          # branch. Picking a role here is not the security boundary — Vault's bound
           # claims are; a wrong pick simply fails closed.
-          role: ${{ github.actor_id == '364831651' && 'house-operator-renovate' || 'house-operator-pr' }}
+          role: house-operator-pr
           jwtGithubAudience: https://github.com/House-Operator
           exportEnv: false # keep secrets OUT of the ambient job env; consume via step outputs
           secrets: |
