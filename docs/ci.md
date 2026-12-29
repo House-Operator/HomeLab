@@ -336,8 +336,11 @@ manual dispatch, one run at a time) as the GitHub App `houseoperatorapp[bot]`.
   `renovate.json5`; `helm-values` is off to avoid double tracking).
 
 **One PR per unit** (`renovate/<unit>`): a chart bump and all of that unit's image bumps land
-together; digest-only refreshes go to `renovate/<unit>-digests`. You approve → auto-merge + the
-merge queue (see *Auto-merge*).
+together, **including digest-only refreshes** (a dependency that has a new version AND a new digest on
+its current tag gets just the version bump). You approve → auto-merge + the merge queue (see *Auto-merge*).
+Every Renovate PR is labelled with what it holds: `dependencies` plus the update type (`major` / `minor` /
+`patch` / `digest` / `lockfile`) and the kind (`docker` / `helm` / `opentofu` / `mise`); Talos and
+Kubernetes PRs also carry `cluster-upgrade`.
 
 **What a digest bump contains:** a digest-only PR keeps the tag (`5.3.1`) and only changes the
 `@sha256:`, so the diff shows no version. [digest-notes](../.github/workflows/digest-notes.yaml)
