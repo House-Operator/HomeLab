@@ -25,7 +25,9 @@ from github import (
 )
 from report import Sanitizer, WorkflowOutput
 
-OWNER_ID = 20031065  # ogizhelev: the only author whose PRs are updated here
+OWNER_ID = 20031065  # ogizhelev
+DEPENDABOT_ID = 49699333  # dependabot[bot]: no merge path of its own; the owner merges its PRs
+DEPENDABOT_BRANCH_PREFIX = "dependabot/"
 BASE = "main"
 
 
@@ -50,10 +52,13 @@ class UpdateGate:
             pr.state == "open" and pr.head_repo == self._repository and pr.base_ref == self._base
         ):
             return Decision(False, f"Not an open, same-repo PR into {self._base} — nothing to do.")
-        if pr.author_id != self._owner_id:
+        dependabot = pr.author_id == DEPENDABOT_ID and pr.head_ref.startswith(
+            DEPENDABOT_BRANCH_PREFIX
+        )
+        if pr.author_id != self._owner_id and not dependabot:
             return Decision(
                 False,
-                "Only the owner's PRs are updated here. "
+                "Only the owner's and Dependabot's PRs are updated here. "
                 "For a Renovate PR comment `/rebase`: Renovate then rebases its own PR.",
             )
         if not (is_branch_name(pr.head_ref) and is_commit_id(pr.head_sha)):
