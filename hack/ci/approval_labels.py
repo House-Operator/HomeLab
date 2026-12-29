@@ -1,12 +1,13 @@
 """Label every open pull request with where its approval stands, so the PR list says what to do.
 
 An automation PR (Renovate `renovate/*`, Dependabot `dependabot/*`) merges only after the OWNER
-approves its CURRENT head commit; a new commit (a rebase, an update with main) makes an earlier
-approval worth nothing. The labels:
+approves it. The approval is on one commit and survives a rebase or an update with main (the same
+change, see approval_carry.py); any other new commit needs a new approval. The labels:
 
     approval/required   the owner has not approved this commit: ACTION NEEDED, review and approve
     approval/granted    the owner approved the latest commit (and approved-by/<login> says who)
-    approval/outdated   the owner approved an EARLIER commit: approve the new head again
+    approval/outdated   the owner approved an EARLIER commit and the PR changed since (not just
+                        rebased onto a newer main): approve the new head again
     approval/not-needed the owner's own PR: it merges automatically
 
 Inputs (environment): GH_TOKEN, GH_REPO, and PR (one pull request) or nothing (every open PR).
@@ -19,9 +20,10 @@ from __future__ import annotations
 import os
 import re
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from approval_carry import OWNER_ID, latest_owner_decision, same_change
 from github import (
     Environment,
     GitHubClient,
@@ -33,7 +35,6 @@ from github import (
 )
 from report import Sanitizer, WorkflowOutput
 
-OWNER_ID = 20031065  # ogizhelev
 RENOVATE_ID = 364831651  # houseoperatorapp[bot]
 DEPENDABOT_ID = 49699333  # dependabot[bot]
 AUTOMATION_BRANCHES = {RENOVATE_ID: "renovate/", DEPENDABOT_ID: "dependabot/"}
@@ -50,8 +51,6 @@ STATE_LABELS = {
     NOT_NEEDED: ("ededed", "the owner's own PR: no approval needed, it merges automatically"),
 }
 APPROVED_BY_COLOR = "0e8a16"
-# COMMENTED and PENDING reviews decide nothing
-DECIDING = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 
 
@@ -65,8 +64,16 @@ class Wanted:
         return {self.state} | ({APPROVED_BY + self.approver} if self.approver else set())
 
 
-def wanted_labels(pr: PullRequest, reviews: list[Review], repository: str) -> Wanted | None:
-    """What the PR should carry; None for a PR this automation has no opinion about."""
+def wanted_labels(
+    pr: PullRequest,
+    reviews: list[Review],
+    repository: str,
+    same_change_as: Callable[[str], bool] = lambda _sha: False,
+) -> Wanted | None:
+    """What the PR should carry; None for a PR this automation has no opinion about.
+
+    `same_change_as(sha)`: does the PR's head make the same change as the approved commit `sha`
+    (a rebase)? Then that approval still stands."""
     if pr.head_repo != repository:
         return None
     if pr.author_id == OWNER_ID:
@@ -74,11 +81,10 @@ def wanted_labels(pr: PullRequest, reviews: list[Review], repository: str) -> Wa
     prefix = AUTOMATION_BRANCHES.get(pr.author_id)
     if prefix is None or not pr.head_ref.startswith(prefix):
         return None
-    decisions = [r for r in reviews if r.user_id == OWNER_ID and r.state in DECIDING]
-    last = decisions[-1] if decisions else None
+    last = latest_owner_decision(reviews)
     if last is None or last.state != "APPROVED":
         return Wanted(REQUIRED)
-    if last.commit_id != pr.head_sha:
+    if last.commit_id != pr.head_sha and not same_change_as(last.commit_id):
         return Wanted(OUTDATED)
     return Wanted(GRANTED, last.login if LOGIN.fullmatch(last.login) else "owner")
 
@@ -114,7 +120,12 @@ def main(env: Mapping[str, str] | None = None, client: GitHubClient | None = Non
                 pr = client.pull_request(number)
                 if pr.state != "open":
                     continue
-                wanted = wanted_labels(pr, client.reviews(number), repository)
+                wanted = wanted_labels(
+                    pr,
+                    client.reviews(number),
+                    repository,
+                    lambda approved, pr=pr: same_change(client, approved, pr.head_sha),
+                )
                 if wanted is not None:
                     apply(client, pr, wanted, output)
             except GitHubError as error:  # one PR must not stop the others
