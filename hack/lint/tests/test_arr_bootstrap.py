@@ -698,6 +698,17 @@ def test_a_stock_indexer_replaced_by_our_own_definition_is_switched_off_not_dele
     assert arr.run(cfg, keys) == 0 and writes(prowlarr) == [], "converged: nothing to switch off"
 
 
+def test_an_indexer_whose_definition_is_gone_is_deleted_not_saved(world) -> None:  # noqa: ANN001
+    fakes, cfg, keys = world
+    prowlarr = fakes["prowlarr"]
+    prowlarr.lists["/api/v1/indexer"].append({"id": 51, "definitionName": "eztv-gone", "name": "EZTV", "enable": True, "fields": [], "tags": []})
+    cfg["prowlarr"]["remove"] = ["eztv-gone"]
+    assert arr.run(cfg, keys) == 0
+    assert ("DELETE", "/api/v1/indexer/51") in prowlarr.calls and not any("eztv-gone" == i["definitionName"] for i in prowlarr.lists["/api/v1/indexer"])
+    prowlarr.calls.clear()
+    assert arr.run(cfg, keys) == 0 and writes(prowlarr) == [], "converged: nothing left to delete"
+
+
 def test_a_private_indexer_without_credentials_is_skipped_not_failed(world, capsys) -> None:  # noqa: ANN001
     fakes, cfg, keys = world
     prowlarr_with_p2pbg(cfg)

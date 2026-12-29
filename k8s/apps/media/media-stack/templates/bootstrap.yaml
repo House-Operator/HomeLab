@@ -32,7 +32,8 @@
       "indexers" $b.indexers
       "newIndexersPerRun" (default 15 $b.newIndexersPerRun)
       "minimumSeeders" (default 1 $b.minimumSeeders)
-      "disable" (default (list) $b.disableIndexers)) }}
+      "disable" (default (list) $b.disableIndexers)
+      "remove" (default (list) $b.removeIndexers)) }}
 {{- /* Cleanuparr: where Sonarr/Radarr/qBittorrent are, which networks need no login, and the queue-cleaning rules (`bootstrap.cleanuparr`) */ -}}
 {{- $_ := set $cfg "cleanuparr" (dict
       "url" (printf "http://cleanuparr:%v" .Values.cleanuparr.port)
