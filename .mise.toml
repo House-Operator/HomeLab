@@ -17,8 +17,8 @@ jq       = "1.8.2"          # parse tofu outputs / vault-init in DR scripts
 vault    = "2.2.3"          # Vault CLI — dr-bundle.sh (the backup workflows use the HTTP API via hack/backup)
 # CI linters/scanners (pr-validate, security): installed from here, checksum-verified through mise.lock,
 # and bumped by Renovate — they used to be `curl | tar` downloads with NO checksum and no version tracking.
-"aqua:yannh/kubeconform"     = "0.6.7"   # manifest schema validation (pr-validate: kubeconform)
-"aqua:rhysd/actionlint"      = "1.7.7"   # workflow linter (pr-validate: actionlint)
+"aqua:yannh/kubeconform"     = "0.8.0"   # manifest schema validation (pr-validate: kubeconform)
+"aqua:rhysd/actionlint"      = "1.7.12"   # workflow linter (pr-validate: actionlint)
 "aqua:aquasecurity/trivy"    = "0.77.0"  # vuln/secret/IaC scanner (security: Trivy)
 # argocd CLI + terraform already present system-wide; add here if you want them pinned too.
 # (k3d and the Kyverno/nginx-gateway-fabric charts for the k3d-validate workflow are pinned
