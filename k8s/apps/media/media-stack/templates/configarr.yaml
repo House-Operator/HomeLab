@@ -171,7 +171,7 @@ spec:
             app: configarr
         spec:
           restartPolicy: Never
-          {{- include "media-stack.podSpec" . | nindent 10 }}
+          {{- include "media-stack.podSpec" (dict "ctx" . "app" "configarr") | nindent 10 }}
           containers:
             - name: configarr
               image: {{ $c.image.repository }}:{{ $c.image.tag }}

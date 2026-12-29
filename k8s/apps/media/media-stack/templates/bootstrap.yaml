@@ -122,7 +122,7 @@ spec:
             app: arr-bootstrap
         spec:
           restartPolicy: Never
-          {{- include "media-stack.podSpec" . | nindent 10 }}
+          {{- include "media-stack.podSpec" (dict "ctx" . "app" "arr-bootstrap") | nindent 10 }}
           containers:
             - name: bootstrap
               image: {{ $b.image.repository }}:{{ $b.image.tag }}

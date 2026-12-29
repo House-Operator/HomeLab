@@ -70,7 +70,7 @@ spec:
         app: qbittorrent
         app.kubernetes.io/part-of: media-stack
     spec:
-      {{- include "media-stack.podSpec" . | nindent 6 }}
+      {{- include "media-stack.podSpec" (dict "ctx" . "app" "qbittorrent") | nindent 6 }}
       initContainers:
         {{- include "media-stack.chownRunInit" . | nindent 8 }}
         - name: seed-config

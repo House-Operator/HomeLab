@@ -2,7 +2,8 @@
 
 1. create the k3d cluster (hack/k3d/k3d.yaml)
 2. install what Argo CD expects to pre-exist on this runner:
-   - the `nvme` StorageClass aliased to local-path, so every `nvme` PVC binds unchanged
+   - the `nvme` (default) and `jbod-nfs` StorageClasses aliased to local-path, so every PVC of
+     either class binds unchanged (the real `jbod-nfs` is NFS on the esxi host; nfs-csi is skipped)
    - the repo's Gateway API CRDs + nginx-gateway-fabric (substitute for Cilium's gateway)
    - the sealed-secrets controller (same chart, version and name as the repo app, which then
      adopts it) and its public certificate
@@ -52,14 +53,23 @@ from k3d_ci.yamlio import as_mapping, dump_documents, load_documents, set_in
 
 REQUIRED_TOOLS = ("k3d", "kubectl", "helm", "kubeseal", "git")
 DEFAULT_CLASS_ANNOTATION = "storageclass.kubernetes.io/is-default-class"
-NVME_STORAGE_CLASS = {
-    "apiVersion": "storage.k8s.io/v1",
-    "kind": "StorageClass",
-    "metadata": {"name": "nvme", "annotations": {DEFAULT_CLASS_ANNOTATION: "true"}},
-    "provisioner": "rancher.io/local-path",
-    "volumeBindingMode": "WaitForFirstConsumer",
-    "reclaimPolicy": "Delete",
-}
+
+
+def _local_path_class(name: str, *, default: bool) -> dict[str, object]:
+    """A class the real cluster serves with a CSI driver, backed by k3s's local-path here."""
+    annotations = {DEFAULT_CLASS_ANNOTATION: "true"} if default else {}
+    return {
+        "apiVersion": "storage.k8s.io/v1",
+        "kind": "StorageClass",
+        "metadata": {"name": name, "annotations": annotations},
+        "provisioner": "rancher.io/local-path",
+        "volumeBindingMode": "WaitForFirstConsumer",
+        "reclaimPolicy": "Delete",
+    }
+
+
+NVME_STORAGE_CLASS = _local_path_class("nvme", default=True)
+JBOD_NFS_STORAGE_CLASS = _local_path_class("jbod-nfs", default=False)
 K3S_STORAGE_CLASS = "local-path"
 KYVERNO_POLICY_CRD = "mutatingpolicies.policies.kyverno.io"
 NODES_READY_SECONDS = 120
@@ -125,8 +135,9 @@ class Bootstrapper:
             self._k3d.create_cluster(self._cluster)
 
     def _install_storage_class(self, api: KubeApi) -> None:
-        with section("nvme StorageClass -> local-path (default)"):
+        with section("nvme (default) + jbod-nfs StorageClass -> local-path"):
             self._kubectl.apply_manifest(json.dumps(NVME_STORAGE_CLASS))
+            self._kubectl.apply_manifest(json.dumps(JBOD_NFS_STORAGE_CLASS))
             # k3s's bundled local-path class must not also claim to be the default.
             self._prefer(
                 lambda: api.storage_class_exists(K3S_STORAGE_CLASS),

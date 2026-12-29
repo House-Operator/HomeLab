@@ -15,8 +15,8 @@ resources:
 
 # Saved broker connections (the credentials you type in the UI once) live here.
 config:
-  storageClassName: nvme
-  size: 100Mi
+  storageClassName: jbod-nfs # config.xml-style data only; settings are lost on reset (re-enter the broker connection once)
+  size: 10Mi
 
 # Namespace of the authentik server pods (k8s/apps/auth/authentik; their embedded outpost is the SSO front door):
 # the only client allowed in.

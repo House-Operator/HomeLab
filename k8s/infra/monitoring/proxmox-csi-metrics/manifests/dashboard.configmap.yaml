@@ -736,7 +736,7 @@ data:
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "description": "Filesystem fill level of every PVC, with its StorageClass (nvme today; hdd once added).",
+          "description": "Filesystem fill level of every PVC, with its StorageClass (Proxmox CSI volumes: nvme).",
           "fieldConfig": {
             "defaults": {
               "unit": "percent",

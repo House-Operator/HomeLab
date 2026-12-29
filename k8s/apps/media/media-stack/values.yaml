@@ -1,7 +1,9 @@
 # Media stack foundation. Design and decisions: docs/media-architecture.md. Image pin = repo Renovate "Format 1".
 
-# Everything that shares the media volume runs on ONE node: the Proxmox CSI volume is a zvol attached to one VM, and
-# Jellyfin needs the GPU anyway. nodeSelector (not podAffinity: that deadlocks when the anchor pod is down).
+# Only Jellyfin needs a specific node: it transcodes on the GPU (nodeSelector + toleration; not podAffinity, which deadlocks when the
+# anchor pod is down). Everything else mounts the media volume over NFS (RWX), so it can run on any worker and is not pinned: that keeps the
+# GPU node's RAM and its one network path to the NFS server for Jellyfin and Frigate, and spreads the apps (and their NFS traffic, which
+# the router balances per source MAC) over the workers. A test fails if anything but Jellyfin selects the GPU node.
 placement:
   nodeSelector:
     nvidia.com/gpu: nvidia-rtx-4000
@@ -9,10 +11,10 @@ placement:
     - key: nvidia.com/gpu.present
       operator: Exists
       effect: NoExecute
-  # Apps that never mount the media volume run on the workers instead (no selector, no GPU toleration): the GPU node is the only one that
-  # can hold the volume, and it also runs Frigate and llama.cpp. A test fails if one of these mounts it. (Apps that DO mount it: sonarr,
-  # radarr, qbittorrent, bazarr, jellyfin; moving them needs a shared filesystem, not this list.)
-  offGpu: [seerr, maintainerr, cleanuparr, flaresolverr, qbittorrent-exporter, prowlarr]
+  # No selector and no GPU toleration: the scheduler picks a worker (the control plane and the GPU node are tainted). Names are the
+  # app names the templates pass to `media-stack.podSpec`.
+  offGpu: [seerr, maintainerr, cleanuparr, flaresolverr, qbittorrent-exporter, prowlarr, sonarr, radarr, qbittorrent, bazarr,
+           arr-bootstrap, configarr, season-packs, missing-search, hardlink-audit, media-selftest]
 
 # One identity for every container that touches /data. fs.protected_hardlinks=1 on the nodes: a hardlink needs the file to
 # be OWNED by the caller or readable AND writable by it, so qBittorrent and Sonarr/Radarr must share uid/gid and the
@@ -25,9 +27,12 @@ identity:
 # The ONE volume. Mounted whole at `mountPath` in every pod, never with subPath: each subPath is its own bind mount and
 # link(2) fails with EXDEV between mounts, which makes Sonarr/Radarr silently copy (hack/lint/tests/test_media_stack.py).
 media:
-  claimName: media-data
-  storageClassName: hdd-media
-  size: 500Gi # grow online: raise the zfs quota of hdd/k8s/prod-media first, then this value
+  claimName: media-library
+  pvName: media-stack-downloads
+  size: 2Ti # = the zfs quota of jbod/k8s/media-stack-downloads on esxi (NFS ignores the request): raise the quota first, then this value
+  nfs:
+    server: 10.10.4.3
+    share: /jbod/k8s/media-stack-downloads
   mountPath: /data
 
 # Folder layout (TRaSH): categories are folders; Sonarr/Radarr root folders are under media/.
@@ -116,7 +121,8 @@ arr:
     db: prowlarr
     customDefinitions: true # files/prowlarr/*.yml -> /config/Definitions/Custom (ConfigMap prowlarr-definitions)
     media: false
-    configSize: 1Gi
+    configSize: 500Mi
+    configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
     allowFrom: [sonarr, radarr, arr-bootstrap]
     resources:
       requests: {cpu: 20m, memory: 192Mi}
@@ -134,8 +140,9 @@ arr:
     envPrefix: SONARR
     db: sonarr
     media: true
-    configSize: 2Gi # MediaCover (posters/banners) is the only thing that grows
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr, season-packs]
+    configSize: 1Gi # MediaCover (posters/banners) is the only thing that grows
+    configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr, season-packs, missing-search]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
@@ -149,15 +156,16 @@ arr:
     envPrefix: RADARR
     db: radarr
     media: true
-    configSize: 2Gi
-    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr]
+    configSize: 1Gi
+    configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
+    allowFrom: [prowlarr, arr-bootstrap, bazarr, configarr, seerr, cleanuparr, maintainerr, missing-search]
     resources:
       requests: {cpu: 50m, memory: 320Mi}
       limits: {memory: 1536Mi}
 
 # Config volume of every arr app: small, random IO -> the fast pool (SQLite is not used, the databases are in arr-db).
 arrConfig:
-  storageClassName: nvme
+  storageClassName: nvme # default; an app with `configStorageClassName` (jbod-nfs: NFS on esxi, no SQLite, expendable) overrides it
 
 # Cloudflare challenge solver for public indexers. Only Prowlarr may call it. It is Chrome: needs /dev/shm and a writable
 # /app (undetected-chromedriver patches /app/chromedriver, so /app is copied into an emptyDir); rootfs stays read-only,
@@ -196,6 +204,16 @@ qbittorrent:
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 3Gi}
+
+# missing-search: Sonarr/Radarr search an item once when it is added and afterwards only read the RSS feeds (new uploads), so a missing episode or movie
+# is never looked for again. This job runs hourly and searches the `perRun` least recently searched missing items of each app (movies only once released),
+# skipping any searched within `minHoursBetween`: every missing item is tried about once a day and the ~60 indexers see a trickle, not a burst.
+# `dryRun: true` only logs what it would search.
+missingSearch:
+  schedule: "0 * * * *"
+  dryRun: false
+  perRun: 10
+  minHoursBetween: 24
 
 # season-packs: Sonarr refuses a release that holds several seasons ("Multi-season releases are not supported"), so a series whose best source is
 # "Series S01-S03" is never grabbed by itself. This CronJob (files/season_packs.py, tested) reads Sonarr's own release list for series with missing
@@ -295,7 +313,6 @@ bootstrap:
   # Public indexers (no account). `flaresolverr: true` = behind Cloudflare, routed through the FlareSolverr proxy. Created once;
   # tune priority/limits in Prowlarr's UI afterwards, the job does not revert them. Definition names: Prowlarr -> Indexers -> Add.
   indexers:
-    - {definition: eztv, flaresolverr: true}
     - {definition: yts, flaresolverr: false}
     - {definition: thepiratebay, flaresolverr: false}
     - {definition: nyaasi, flaresolverr: false}
@@ -327,8 +344,8 @@ bootstrap:
     - {definition: ehentai, flaresolverr: false}
     - {definition: shanaproject, flaresolverr: false}
     - {definition: showrss, flaresolverr: false}
-    - {definition: tokyotosho, flaresolverr: false}
-    - {definition: torrentdownload, flaresolverr: false}
+    - {definition: tokyotosho, flaresolverr: true}
+    - {definition: torrentdownload, flaresolverr: true}
     - {definition: torrentdownloads, flaresolverr: true}
     - {definition: uindex, flaresolverr: true}
     # English-language, other content (anime, music, software, games, adult, e-books...): no Movies/TV categories, Sonarr/Radarr never query them, they serve Prowlarr's own search
@@ -395,7 +412,9 @@ bootstrap:
   # LIFE 48 of 78). Their listings claim seeders that are not there, so every grab sat 30 min in "downloading metadata", was removed and
   # blocklisted by hash, and the next copy of the same release (other uploader, other hash, same name) from the same indexers came back:
   # Cleanuparr's "Download keeps coming back after deletion". Sonarr/Radarr only reject the exact hash.
-  disableIndexers: [p2pbg, 1337x, limetorrents, extratorrent-st, kickasstorrents-to]
+  # eztv: Prowlarr 3.x no longer ships its definition (health "IndexerNoDefinitionCheck", the test fails with "Value cannot be null (fileKey)"), and the site was
+  # answering 502; it is also removed from `indexers` above, which would otherwise try to create it again.
+  disableIndexers: [p2pbg, 1337x, limetorrents, extratorrent-st, kickasstorrents-to, eztv]
   # Jellyfin: the first-start wizard, the two libraries, NVENC and the language defaults, from the admin account in the
   # `jellyfin-admin` secret (scripts/media-credentials.py --secret jellyfin-admin); without it Jellyfin is set up by hand in
   # the browser and this step (and Seerr's) is skipped. Existing users that have no audio/subtitle preference yet get ours
@@ -606,7 +625,7 @@ jellyfin:
     loadBalancerIP: 10.10.4.64
   # Live TV recordings: their own volume (NOT the media volume: that one is mounted whole, once, read-only for the player). Size it for
   # what you want to keep around: an hour of HD IPTV is roughly 3-6 GB. nvme = fast and proven here; it is node-local, so a bigger
-  # archive belongs on the hdd class (raise the zfs quota of hdd/k8s/prod-media first, as for the media volume).
+  # archive belongs on the NFS pool (`jbod-nfs`; no redundancy, so only recordings you can lose).
   # Replace the web client's tab icon and home-screen icons with files/favicon/ (an init container swaps them in a copy of the client). false = stock icons.
   favicon: true
   # Live TV (sidebar, home tile) opens on Channels (tab 2) instead of On Now: a small script injected into the web client copy (files/favicon/livetv-channels.js). false = stock behaviour.
@@ -629,7 +648,8 @@ seerr:
     # renovate: depName=ghcr.io/seerr-team/seerr
     tag: "v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2"
   port: 5055
-  configSize: 1Gi
+  configSize: 50Mi
+  configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
   allowFrom: [arr-bootstrap, maintainerr]
   # Pods of OTHER namespaces that may call the API (in-cluster: http://seerr.media-stack.svc.cluster.local:5055). Home Assistant's
   # Overseerr/Seerr integration needs the URL and an API key (Seerr > Settings > General), which only you can copy: it is not in Git.
@@ -647,7 +667,8 @@ cleanuparr:
     # renovate: depName=ghcr.io/cleanuparr/cleanuparr
     tag: "2.11.3@sha256:cdfeff21366be8a1018b90af9e98467f555ace2b738a5a50961546bdf673c1f5"
   port: 11011
-  configSize: 1Gi
+  configSize: 100Mi
+  configStorageClassName: jbod-nfs # no SQLite here (the databases are in arr-db): config.xml, logs, image cache
   allowFrom: [arr-bootstrap]
   resources:
     requests: {cpu: 50m, memory: 192Mi}

@@ -21,7 +21,7 @@ spec:
             app: hardlink-audit
         spec:
           restartPolicy: Never
-          {{- include "media-stack.podSpec" . | nindent 10 }}
+          {{- include "media-stack.podSpec" (dict "ctx" . "app" "hardlink-audit") | nindent 10 }}
           containers:
             - name: audit
               image: {{ .Values.image.repository }}:{{ .Values.image.tag }}

@@ -36,7 +36,7 @@ spec:
             app: season-packs
         spec:
           restartPolicy: Never
-          {{- include "media-stack.podSpec" . | nindent 10 }}
+          {{- include "media-stack.podSpec" (dict "ctx" . "app" "season-packs") | nindent 10 }}
           containers:
             - name: season-packs
               image: {{ $b.image.repository }}:{{ $b.image.tag }}
