@@ -1,4 +1,12 @@
-"""Label every open pull request with where its approval stands, so the PR list says what to do.
+"""Label every open pull request with its state, so the PR list says what to do:
+approval (below), whether it is in the merge queue, and which checks failed.
+
+    queue/in-queue      the PR is in the merge queue (it is tested there on top of main)
+    queue/not-queued    it is not
+    failing/<check>     that check failed on the PR's head commit (one label per failed check;
+                        gone again when the check passes)
+
+Approval:
 
 An automation PR (Renovate `renovate/*`, Dependabot `dependabot/*`) merges only after the OWNER
 approves it. The approval is on one commit and survives a rebase or an update with main (the same
@@ -51,6 +59,15 @@ STATE_LABELS = {
     NOT_NEEDED: ("ededed", "the owner's own PR: no approval needed, it merges automatically"),
 }
 APPROVED_BY_COLOR = "0e8a16"
+IN_QUEUE = "queue/in-queue"
+NOT_QUEUED = "queue/not-queued"
+QUEUE_LABELS = {
+    IN_QUEUE: ("1d76db", "in the merge queue: tested there on top of main, merges when it passes"),
+    NOT_QUEUED: ("ededed", "not in the merge queue"),
+}
+FAILING = "failing/"
+FAILING_COLOR = "b60205"
+MAX_LABEL = 50  # GitHub's limit for a label name
 LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 
 
@@ -89,12 +106,42 @@ def wanted_labels(
     return Wanted(GRANTED, last.login if LOGIN.fullmatch(last.login) else "owner")
 
 
-def apply(client: GitHubClient, pr: PullRequest, wanted: Wanted, output: WorkflowOutput) -> None:
+def failing_label(check: str) -> str:
+    """`failing/<check>` with a name GitHub accepts (no slash inside, at most 50 characters)."""
+    clean = re.sub(r"[^A-Za-z0-9 .+()-]+", "-", check).strip(" -")
+    return (FAILING + clean)[:MAX_LABEL].rstrip(" -")
+
+
+def label_style(name: str) -> tuple[str, str]:
+    if name in STATE_LABELS:
+        return STATE_LABELS[name]
+    if name in QUEUE_LABELS:
+        return QUEUE_LABELS[name]
+    if name.startswith(FAILING):
+        return FAILING_COLOR, "this check failed on the PR's head commit"
+    return APPROVED_BY_COLOR, "approved by the owner"
+
+
+def apply(
+    client: GitHubClient,
+    pr: PullRequest,
+    wanted: Wanted | None,
+    *,
+    queued: bool,
+    failed: list[str],
+    output: WorkflowOutput,
+) -> None:
     current = client.labels(pr.number)
-    managed = {name for name in current if name.startswith(APPROVED_BY)} | set(STATE_LABELS)
-    target = wanted.labels
+    managed = (
+        {name for name in current if name.startswith((APPROVED_BY, FAILING))}
+        | set(STATE_LABELS)
+        | set(QUEUE_LABELS)
+    )
+    target = {IN_QUEUE if queued else NOT_QUEUED} | {failing_label(name) for name in failed}
+    if wanted is not None:
+        target |= wanted.labels
     for name in sorted(target - current):
-        color, description = STATE_LABELS.get(name, (APPROVED_BY_COLOR, "approved by the owner"))
+        color, description = label_style(name)
         client.ensure_label(name, color, description)
         client.add_label(pr.number, name)
     for name in sorted((managed & current) - target):
@@ -126,8 +173,14 @@ def main(env: Mapping[str, str] | None = None, client: GitHubClient | None = Non
                     repository,
                     lambda approved, pr=pr: same_change(client, approved, pr.head_sha),
                 )
-                if wanted is not None:
-                    apply(client, pr, wanted, output)
+                apply(
+                    client,
+                    pr,
+                    wanted,
+                    queued=client.in_merge_queue(number),
+                    failed=client.failed_checks(pr.head_sha),
+                    output=output,
+                )
             except GitHubError as error:  # one PR must not stop the others
                 failures += 1
                 output.warning(f"PR #{number}: {error}")

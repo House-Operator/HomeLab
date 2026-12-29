@@ -125,6 +125,11 @@ class PullRequest:
 
 
 COMPARE_PAGE = 100
+FAILED_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
+QUEUE_QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name)"
+    " { pullRequest(number: $number) { isInMergeQueue } } }"
+)
 
 
 @dataclass(frozen=True)
@@ -215,6 +220,49 @@ class GitHubClient:
             raise GitHubError("unexpected comparison in the API response")
         items = [_mapping(item, "file") for item in cast("list[object]", files)]
         return None if len(items) >= COMPARE_PAGE else items
+
+    def in_merge_queue(self, number: int) -> bool:
+        """Is the PR in the merge queue now? (GraphQL only: the REST API has no such field)"""
+        owner, name = self._repository.split("/", 1)
+        raw = _mapping(
+            self._transport.request(
+                "POST",
+                "/graphql",
+                {
+                    "query": QUEUE_QUERY,
+                    "variables": {"owner": owner, "name": name, "number": number},
+                },
+            ),
+            "graphql response",
+        )
+        if raw.get("errors"):
+            raise GitHubError("the merge queue state could not be read")
+        data = _mapping(raw.get("data"), "graphql data")
+        repository = _mapping(data.get("repository"), "repository")
+        pull = _mapping(repository.get("pullRequest"), "pull request")
+        return pull.get("isInMergeQueue") is True
+
+    def failed_checks(self, sha: str) -> list[str]:
+        """Names of the checks that failed on this commit (latest run of each; cancelled and
+        skipped ones are not failures)."""
+        if not is_commit_id(sha):
+            raise GitHubError("not a commit id")
+        raw = _mapping(
+            self._transport.request(
+                "GET",
+                f"/repos/{self._repository}/commits/{sha}/check-runs?per_page=100&filter=latest",
+            ),
+            "check runs",
+        )
+        runs = raw.get("check_runs")
+        if not isinstance(runs, list):
+            raise GitHubError("unexpected check runs in the API response")
+        names = {
+            _text(_mapping(run, "check run").get("name"))
+            for run in cast("list[object]", runs)
+            if _text(_mapping(run, "check run").get("conclusion")) in FAILED_CONCLUSIONS
+        }
+        return sorted(name for name in names if name)
 
     def labels(self, number: int) -> set[str]:
         raw = self._transport.request(

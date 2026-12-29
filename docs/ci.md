@@ -236,6 +236,11 @@ turned off: draft, `no-automerge`, new Renovate commit), `branch-updated` (main 
 (the merge needs a human; removed after a later update, or by `update-open-prs` once the branch contains main) and `runs-cancelled`
 (`cancel-on-close` cancelled runs of the closed PR).
 
+**State labels on every open PR** ([`approval-labels.yaml`](../.github/workflows/approval-labels.yaml), run on PR events, queue enter/leave, every finished
+`pr-validate` / `security` / `k3d-validate` / `tofu-plan` run, after each push to `main` and every 20 minutes): `queue/in-queue` or `queue/not-queued`
+(is the PR in the merge queue) and one `failing/<check name>` per check that failed on the PR's head commit (e.g. `failing/k3d ArgoCD sync`; it goes away
+when the check passes; cancelled and skipped runs do not count). Plus the approval labels:
+
 **Approval labels** ([`approval-labels.yaml`](../.github/workflows/approval-labels.yaml), [`approval_labels.py`](../hack/ci/approval_labels.py);
 on every PR push and review, after each push to `main` and every 20 minutes): a Renovate or Dependabot PR merges only after **you** approve its
 head commit; an approval **survives a rebase or an update with main** (the PR still makes the same change: same files, same added/removed
