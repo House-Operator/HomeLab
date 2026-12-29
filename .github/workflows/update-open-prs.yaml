@@ -1,0 +1,67 @@
+name: update-open-prs
+
+# After every merge to main, bring the owner's open PR branches up to date with it (and resolve conflicts where
+# a safe rule exists), instead of waiting for a `/rebase` comment. This workflow only DECIDES and dispatches
+# update-branch.yaml (self-hosted, GitHub App token from Vault, hack/ci/update_branch.py: merges main in, regenerates
+# uv.lock, retries a conflict with other diff algorithms, otherwise changes nothing and reports the files).
+#
+# - Debounced: a burst of merges (the merge queue lands several PRs in a row) collapses into ONE round, run 2 min
+#   after the last push to main, so PRs are not updated (and their CI restarted) after each of them.
+# - Skipped: PRs of other authors (Renovate rebases its own PRs, only when they conflict: a new commit would revoke
+#   the owner's approval), forks, PRs already containing main, and PRs that are IN the merge queue (an update
+#   would take them out of it).
+# - Reports: update-branch comments on the PR only for a conflict or a failure, once per distinct text (auto=true).
+# Hosted runner, no checkout, no secrets: the workflow token can only list PRs and dispatch.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  actions: write # dispatch update-branch
+  contents: read
+  pull-requests: write # remove a stale merge-conflict label
+
+concurrency:
+  group: update-open-prs
+  cancel-in-progress: true # a newer push to main restarts the debounce
+
+jobs:
+  dispatch:
+    name: update the owner's open PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Wait for the burst of merges to end
+        if: github.event_name == 'push'
+        run: sleep 120
+
+      - name: Dispatch update-branch for every PR that is behind
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER_LOGIN: ogizhelev
+          QUERY: >-
+            query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+            pullRequests(states: OPEN, baseRefName: "main", first: 50) { nodes {
+            number isInMergeQueue isCrossRepository headRefOid author { login } labels(first: 20) { nodes { name } } } } } }
+        run: |
+          set -euo pipefail
+          prs=$(gh api graphql -f query="$QUERY" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" \
+            --jq ".data.repository.pullRequests.nodes[] | select(.author.login == \"$OWNER_LOGIN\" and (.isCrossRepository | not)) | [.number, .isInMergeQueue, .headRefOid, ([.labels.nodes[].name] | index(\"merge-conflict\") != null)] | @tsv")
+          [ -n "$prs" ] || { echo "No open PRs of the owner."; exit 0; }
+          while IFS=$'\t' read -r number queued head conflict; do
+            if [ "$queued" = "true" ]; then
+              echo "#$number: in the merge queue, left alone"; continue
+            fi
+            behind=$(gh api "repos/$GH_REPO/compare/main...$head" --jq .behind_by)
+            if [ "$behind" = "0" ]; then
+              echo "#$number: already contains main"
+              if [ "$conflict" = "true" ]; then
+                gh pr edit "$number" --remove-label merge-conflict >/dev/null && echo "#$number: stale merge-conflict label removed"
+              fi
+              continue
+            fi
+            gh workflow run update-branch.yaml --ref main -f pr="$number" -f auto=true
+            echo "#$number: $behind commit(s) behind main, update-branch dispatched"
+          done <<<"$prs"

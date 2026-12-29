@@ -22,11 +22,17 @@ on:
         description: "Pull request number"
         required: true
         type: string
+      auto:
+        description: "Started by update-open-prs.yaml: comment only on conflicts/failures, once per distinct text"
+        required: false
+        type: string
+        default: "false"
 
 permissions:
   id-token: write # mint the GitHub OIDC token for Vault auth
   contents: read
   pull-requests: write # the result comment
+  issues: write # the labels branch-updated / merge-conflict
 
 concurrency:
   group: update-branch-${{ inputs.pr }}
@@ -113,4 +119,5 @@ jobs:
           STATUS: ${{ steps.update.outputs.status }}
           MESSAGE: ${{ steps.update.outputs.message }}
           NOTE: ${{ steps.check.outputs.note }}
+          AUTO: ${{ inputs.auto }}
         run: python3 hack/ci/pr_report.py

@@ -206,7 +206,7 @@ rebuilds it daily (and on manual dispatch) with [`hack/ci/cloudflare_list_sync.p
   Lists) and store its account ID as key `account_id` next to `update_list` (a token with only
   *Account Filter Lists* cannot list its accounts, so the script cannot discover the ID).
 
-## `/rebase` — update a PR branch on request
+## `/rebase` — update a PR branch (on request, and automatically after every merge)
 
 Comment `/rebase` on one of **your own** PRs (or run `update-branch` by hand with the PR number) and
 [`update-branch.yaml`](../.github/workflows/update-branch.yaml) brings the branch up to date with
@@ -217,10 +217,23 @@ is squash-merged, so history does not matter) and pushes a fast-forward as the G
 is a comment on the PR. Conflicts are resolved only by a `ConflictRule` (today: `uv.lock` is taken
 from `main` and regenerated with `uv lock --no-build`, without the token). Any other conflicting file, or a failing rule, changes
 **nothing** and the comment lists the files. Not done on purpose: Renovate PRs (a foreign commit makes
-Renovate stop updating its branch: comment `/rebase` there and Renovate rebases it itself), PRs from other authors, and anything
-automatic — it only runs when you ask. Limits: the commits are unsigned (only `main` requires
+Renovate stop updating its branch: comment `/rebase` there and Renovate rebases it itself) and PRs from other authors.
+Limits: the commits are unsigned (only `main` requires
 signatures; the squash commit is signed by GitHub), pushes that touch `.github/workflows` need the
 App's `workflows` permission, and a new commit makes CI run again.
+
+**Automatic:** [`update-open-prs.yaml`](../.github/workflows/update-open-prs.yaml) runs after every push to `main`, waits 2 minutes
+(a burst of merges becomes one round) and dispatches `update-branch` (`auto=true`) for each of **your** open same-repo PRs that is behind
+`main`, except PRs already in the merge queue (an update would remove them from it). Before it reports a conflict, `update_branch.py` retries the
+merge with the `histogram` and `patience` diff algorithms, which merge some blocks the default one cannot; a PR merged that way says so in the
+commit message and the CI still has to pass. A real conflict still changes nothing: the PR gets **one** comment listing the files (not repeated
+after the next merge while the text is the same); successful updates are silent. Renovate keeps rebasing only conflicted PRs on its own
+(`rebaseWhen: conflicted`), so approvals are not revoked by an unneeded commit.
+
+**Labels** (created on first use, set by the automation, all best effort): `auto-merge` (auto-merge was requested for the PR; removed when it is
+turned off: draft, `no-automerge`, new Renovate commit), `branch-updated` (main was merged into the branch by `update-branch`), `merge-conflict`
+(the merge needs a human; removed after a later update, or by `update-open-prs` once the branch contains main) and `runs-cancelled`
+(`cancel-on-close` cancelled runs of the closed PR).
 
 No step of that workflow is inline shell: the signature gate
 ([`signed_commit.py`](../hack/ci/signed_commit.py)), the PR eligibility check
@@ -330,6 +343,8 @@ HomeLab with `contents`+`pull-requests: write`). It re-checks the PR itself (inp
 owner PR without `no-automerge`, or Renovate PR whose head the owner approved) and turns on GitHub
 **native auto-merge (squash)** as the App — a PR still merges only once **every ruleset-required check
 is green**. Requires repo setting **Allow auto-merge** (on).
+
+[cancel-on-close.yaml](../.github/workflows/cancel-on-close.yaml) stops every run that is still running or queued for a PR the moment it is closed or merged (and labels the PR `runs-cancelled`) (also an admin-bypass merge): the PR's own runs and those of its merge-queue entry (`gh-readonly-queue/main/pr-<N>-*`). `pr-validate` and `security` also cancel their superseded `pull_request` runs when a PR gets a new push (like `k3d-validate`); merge-queue, push and scheduled runs never cancel each other.
 
 > **Why the App token:** GitHub's built-in `GITHUB_TOKEN` *cannot add PRs to a merge queue* (GitHub
 > docs, "automate Dependabot with Actions"). Auto-merge enabled with it is recorded

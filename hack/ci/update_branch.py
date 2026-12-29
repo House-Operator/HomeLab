@@ -32,6 +32,10 @@ from gitcli import NAME_CHARS, Git, GitError, child_environment, is_branch_name,
 from report import Sanitizer, WorkflowOutput
 
 BASE = "main"
+# Second and third attempt when the default merge conflicts and no rule can fix it: the same
+# three-way merge with a different diff algorithm, which can merge what the default one reports
+# as a conflict (moved or repeated blocks). Real conflicts stay conflicts.
+STRATEGIES = ("histogram", "patience")
 MAX_LISTED_FILES = 20
 GITHUB_HOST = "github.com"
 IDENTITY = {
@@ -174,11 +178,13 @@ class BranchUpdater:
         sanitizer: Sanitizer,
         rules: Sequence[ConflictRule] = (UvLockRule(),),
         base: str = BASE,
+        strategies: Sequence[str] = STRATEGIES,
     ) -> None:
         self._git = git
         self._sanitizer = sanitizer
         self._rules = {rule.path: rule for rule in rules}
         self._base = base
+        self._strategies = tuple(strategies)
 
     def update(self, request: UpdateRequest) -> Outcome:
         branch = request.branch
@@ -206,6 +212,9 @@ class BranchUpdater:
             blocked = self._blocked(conflicted)
             if blocked:
                 self._abort()
+                retried = self._retry(head)
+                if retried:
+                    return self._publish(branch, (), retried)
                 return self._conflicts(branch, conflicted, blocked, "")
             try:
                 resolved = self._resolve(conflicted)
@@ -242,8 +251,28 @@ class BranchUpdater:
     def _abort(self) -> None:
         self._git.run("merge", "--abort", check=False)
 
-    def _publish(self, branch: str, resolved: tuple[str, ...]) -> Outcome:
+    def _retry(self, head: str) -> str:
+        """Merge again with each other diff algorithm: the first that merges cleanly ("" = none)."""
+        for strategy in self._strategies:
+            self._git.run("checkout", "-q", "-B", "work", head)
+            merged = self._git.run(
+                "merge",
+                "--no-ff",
+                "--no-commit",
+                "-X",
+                strategy,
+                f"origin/{self._base}",
+                check=False,
+            )
+            if merged.returncode == 0:
+                return strategy
+            self._abort()
+        return ""
+
+    def _publish(self, branch: str, resolved: tuple[str, ...], strategy: str = "") -> Outcome:
         note = f"\n\nAutomatically regenerated: {', '.join(resolved)}" if resolved else ""
+        if strategy:
+            note += f"\n\nConflicts resolved by merging with the {strategy} diff algorithm"
         self._git.run(
             "-c",
             "commit.gpgsign=false",
@@ -260,6 +289,8 @@ class BranchUpdater:
                 "(changes under `.github/workflows` need the App's `workflows` permission).",
             )
         fixed = f" Regenerated {self._listing(resolved)}." if resolved else ""
+        if strategy:
+            fixed += f" The conflicts went away with the {strategy} diff algorithm: review it."
         return Outcome("updated", f"Merged `{self._base}` into `{branch}`.{fixed} CI runs again.")
 
     def _listing(self, paths: Sequence[str]) -> str:

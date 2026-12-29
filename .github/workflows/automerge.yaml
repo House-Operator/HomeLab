@@ -75,7 +75,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write # dequeue from the merge queue
-      pull-requests: write # disable auto-merge
+      pull-requests: write # disable auto-merge, labels
+      issues: write # create the auto-merge label
       actions: write # gh workflow run enqueue.yaml
     steps:
       - name: Enable or disable auto-merge
@@ -95,6 +96,8 @@ jobs:
           optout=$(jq -r .optout <<<"$state"); auto=$(jq -r .auto <<<"$state")
           queued=$(jq -r .queued <<<"$state"); node=$(jq -r .id <<<"$state")
           by=$(jq -r .by <<<"$state")
+          label_add() { gh label create auto-merge --color 0e8a16 --description "auto-merge requested by the automation" >/dev/null 2>&1 || true; gh pr edit "$PR" --add-label auto-merge >/dev/null || echo "::warning::could not label PR #$PR"; }
+          label_rm() { gh pr edit "$PR" --remove-label auto-merge >/dev/null 2>&1 || true; }
           [ "$open" = "true" ] || { echo "PR is not open — nothing to do."; exit 0; }
 
           if [ "$draft" = "true" ] || [ "$optout" = "true" ]; then
@@ -109,17 +112,20 @@ jobs:
             else
               echo "Auto-merge stays off (draft=$draft, no-automerge=$optout)."
             fi
+            label_rm
             exit 0
           fi
 
           # A request recorded by github-actions (GITHUB_TOKEN) never enqueues, so
           # only a queue entry or an App/owner request counts as "already set".
           if [ "$queued" = "true" ] || { [ "$auto" = "true" ] && [ "$by" != "github-actions" ]; }; then
+            label_add
             echo "Already set (auto-merge=$auto by ${by:-nobody}, in merge queue=$queued)."; exit 0
           fi
           # enqueue.yaml re-checks the PR, then enables auto-merge as the GitHub App:
           # once required checks pass the PR joins the MERGE QUEUE.
           gh workflow run enqueue.yaml --ref main -f pr="$PR"
+          label_add
           echo "Dispatched enqueue.yaml for PR #$PR (auto-merge as the App, after all required checks)."
 
   renovate-approved:
@@ -139,7 +145,8 @@ jobs:
       cancel-in-progress: false
     permissions:
       actions: write # gh workflow run enqueue.yaml
-      pull-requests: read # gh pr view
+      pull-requests: write # gh pr view, label
+      issues: write # create the auto-merge label
     steps:
       - name: Enable auto-merge (squash) for the approved commit
         env:
@@ -158,6 +165,9 @@ jobs:
           # --match-head-commit (checked only then; later pushes are handled by
           # renovate-new-commit, which turns auto-merge off again).
           gh workflow run enqueue.yaml --ref main -f pr="$PR" -f approved_sha="$APPROVED_SHA"
+          label_add() { gh label create auto-merge --color 0e8a16 --description "auto-merge requested by the automation" >/dev/null 2>&1 || true; gh pr edit "$PR" --add-label auto-merge >/dev/null || echo "::warning::could not label PR #$PR"; }
+          label_rm() { gh pr edit "$PR" --remove-label auto-merge >/dev/null 2>&1 || true; }
+          label_add
           echo "PR #$PR: dispatched enqueue.yaml for approved $APPROVED_SHA."
 
   renovate-new-commit:
@@ -175,7 +185,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write # dequeue from the merge queue
-      pull-requests: write # disable auto-merge
+      pull-requests: write # disable auto-merge, label
     steps:
       - name: Disable auto-merge unless the owner approved this exact head
         env:
@@ -201,6 +211,7 @@ jobs:
             gh api graphql -f query="$DEQUEUE_MUTATION" -f id="$node" >/dev/null
           fi
           if [ "$auto" = "true" ]; then gh pr merge "$PR" --disable-auto; fi
+          gh pr edit "$PR" --remove-label auto-merge >/dev/null 2>&1 || true
           echo "::notice::PR #$PR got new commit $head (owner approved ${approved:-nothing}) — auto-merge DISABLED. Re-approve to merge."
 
   renovate-rerun:

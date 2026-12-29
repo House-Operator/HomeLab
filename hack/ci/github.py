@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Protocol, cast
 
 from gitcli import NAME_CHARS, is_branch_name, is_commit_id
 
@@ -181,6 +182,42 @@ class GitHubClient:
             f"/repos/{self._repository}/actions/workflows/{workflow}/dispatches",
             {"ref": ref, "inputs": dict(inputs or {})},
         )
+
+    def has_comment(self, number: int, marker: str) -> bool:
+        """Does one of the last 100 comments contain `marker`? (no pile-up of repeated reports)"""
+        raw = self._transport.request(
+            "GET", f"/repos/{self._repository}/issues/{number}/comments?per_page=100"
+        )
+        if not isinstance(raw, list):
+            raise GitHubError("unexpected comments in the API response")
+        items = cast("list[object]", raw)
+        return any(marker in _text(_mapping(item, "comment").get("body")) for item in items)
+
+    def ensure_label(self, name: str, color: str, description: str) -> None:
+        """Create the label unless it exists (the API answers 422 then: not an error here)."""
+        try:
+            self._transport.request(
+                "POST",
+                f"/repos/{self._repository}/labels",
+                {"name": name, "color": color, "description": description},
+            )
+        except GitHubError:
+            return
+
+    def add_label(self, number: int, name: str) -> None:
+        self._transport.request(
+            "POST", f"/repos/{self._repository}/issues/{number}/labels", {"labels": [name]}
+        )
+
+    def remove_label(self, number: int, name: str) -> None:
+        """Take the label off; a PR that does not carry it is not an error."""
+        try:
+            self._transport.request(
+                "DELETE",
+                f"/repos/{self._repository}/issues/{number}/labels/{urllib.parse.quote(name)}",
+            )
+        except GitHubError:
+            return
 
     def comment(self, number: int, body: str) -> None:
         self._transport.request(
