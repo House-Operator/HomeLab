@@ -124,6 +124,14 @@ class PullRequest:
     base_ref: str
 
 
+@dataclass(frozen=True)
+class Review:
+    user_id: int
+    login: str
+    state: str  # APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED, PENDING
+    commit_id: str  # the head commit the review was given on
+
+
 def _mapping(value: object, what: str) -> Mapping[str, object]:
     if not isinstance(value, dict):
         raise GitHubError(f"unexpected {what} in the API response")
@@ -161,6 +169,45 @@ class GitHubClient:
             head_repo=_text(_mapping(repo, "head repo").get("full_name")) if repo else "",
             base_ref=_text(base.get("ref")),
         )
+
+    def open_pull_requests(self, base: str = "main") -> list[int]:
+        raw = self._transport.request(
+            "GET", f"/repos/{self._repository}/pulls?state=open&base={base}&per_page=100"
+        )
+        if not isinstance(raw, list):
+            raise GitHubError("unexpected pull request list in the API response")
+        items = cast("list[object]", raw)
+        numbers = [_mapping(item, "pull").get("number") for item in items]
+        return [n for n in numbers if isinstance(n, int)]
+
+    def reviews(self, number: int) -> list[Review]:
+        """The pull request's reviews, oldest first (the last 100 at most)."""
+        raw = self._transport.request(
+            "GET", f"/repos/{self._repository}/pulls/{number}/reviews?per_page=100"
+        )
+        if not isinstance(raw, list):
+            raise GitHubError("unexpected reviews in the API response")
+        found: list[Review] = []
+        for item in cast("list[object]", raw):
+            review = _mapping(item, "review")
+            user = review.get("user")
+            user_id = _mapping(user, "reviewer").get("id") if user else None
+            if isinstance(user_id, int):
+                login = _text(_mapping(user, "reviewer").get("login"))
+                found.append(
+                    Review(
+                        user_id, login, _text(review.get("state")), _text(review.get("commit_id"))
+                    )
+                )
+        return found
+
+    def labels(self, number: int) -> set[str]:
+        raw = self._transport.request(
+            "GET", f"/repos/{self._repository}/issues/{number}/labels?per_page=100"
+        )
+        if not isinstance(raw, list):
+            raise GitHubError("unexpected labels in the API response")
+        return {_text(_mapping(item, "label").get("name")) for item in cast("list[object]", raw)}
 
     def commit_verified(self, sha: str) -> bool:
         if not is_commit_id(sha):
@@ -224,9 +271,9 @@ class GitHubClient:
     def remove_label(self, number: int, name: str) -> None:
         """Take the label off; a PR that does not carry it is not an error."""
         try:
+            encoded = urllib.parse.quote(name, safe="")  # a "/" in the name must not split the path
             self._transport.request(
-                "DELETE",
-                f"/repos/{self._repository}/issues/{number}/labels/{urllib.parse.quote(name)}",
+                "DELETE", f"/repos/{self._repository}/issues/{number}/labels/{encoded}"
             )
         except GitHubError:
             return

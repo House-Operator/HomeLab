@@ -1,0 +1,57 @@
+name: approval-labels
+
+# Keeps the approval labels on open PRs true (hack/ci/approval_labels.py), so the PR list shows
+# where an approval is needed, who gave it, and when it has to be given again:
+#   approval/required   ACTION: the owner has to approve the PR's latest commit (Renovate / Dependabot PRs)
+#   approval/granted    the owner approved the latest commit; approved-by/<login> says who
+#   approval/outdated   ACTION: the owner approved an earlier commit, a new one was pushed (a rebase, main
+#                       merged in): approve again
+#   approval/not-needed the owner's own PR (it merges by itself once its checks pass)
+# Runs on every PR push / review, and as a sweep on a schedule and after each push to main: a Dependabot-
+# triggered run only gets a read-only token and cannot label its own PR, so the sweep covers those.
+# Hosted runner, the workflow token (labels only), the helper script is taken from main, never from the PR.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main]
+  pull_request_review:
+    types: [submitted, dismissed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pull-requests: write # labels are issue labels: this covers them on a PR
+  issues: write
+
+concurrency:
+  group: approval-labels
+  cancel-in-progress: false # the run that is waiting always reads the live state
+
+jobs:
+  label:
+    name: approval labels
+    # Not for Dependabot's own pushes (read-only token): the sweep labels those PRs. Not for forks.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name != 'pull_request_review' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # the script, never the PR's copy of it
+          sparse-checkout: hack/ci
+          persist-credentials: false
+
+      - name: Label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # a single PR for PR events; empty (every open PR) for push / schedule / dispatch
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 hack/ci/approval_labels.py
