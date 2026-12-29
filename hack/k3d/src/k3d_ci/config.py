@@ -109,7 +109,7 @@ NGINX_GATEWAY_FABRIC = HelmChart(
     chart="oci://ghcr.io/nginx/charts/nginx-gateway-fabric",
     namespace="nginx-gateway",
     # renovate: datasource=docker depName=ghcr.io/nginx/charts/nginx-gateway-fabric
-    version="1.6.1",
+    version="1.6.2",
 )
 KYVERNO = HelmChart(
     release="kyverno",
