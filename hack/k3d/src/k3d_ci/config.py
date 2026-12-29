@@ -97,7 +97,7 @@ class HelmChart(_Frozen):
     values_files: tuple[Path, ...] = ()
     set_values: tuple[str, ...] = ()
     create_namespace: bool = True
-    timeout: str = "5m0s"
+    timeout: str = "15m0s"  # helm --wait; a cold runner (images pruned, Docker Hub/quay pulls) needs more than 5 min for argocd-redis
 
 
 # CI-only substitutes with no equivalent in k8s/, so they are pinned here. Components the
