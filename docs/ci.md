@@ -247,6 +247,14 @@ markdown/@mentions, length) before they reach a log, an output or a comment.
 
 ## Renovate
 
+**One owner per dependency** (no duplicate PRs): Dependabot bumps the SHA-pinned GitHub Actions (Renovate's App has no `workflows`
+permission, deliberately), Renovate everything else — charts, images, providers, mise tools, `uv.lock`, Talos/Kubernetes and the k3d CI
+chart pins. The CI linters (`kubeconform`, `actionlint`, `trivy`) are mise tools in `.mise.toml` with checksums in `mise.lock`; they used to be
+unverified `curl | tar` downloads with no version tracking. Dependabot waits 3 days (`cooldown`) before it proposes a new action release.
+Not tracked by any bot: the k3d binary version in `hack/k3d/src/k3d_ci/config.py` (its SHA-256 digests must be updated together, by hand) and
+the `uv` version range in `pyproject.toml`. Bot PRs never merge by themselves: Renovate PRs need your approval of the exact commit
+(then the merge queue merges them), Dependabot PRs you merge by hand.
+
 Dependency bumps (providers, GitHub Actions pinned by SHA, mise tools) come via
 [renovate.json5](../.github/renovate.json5). Enable it by installing the
 **Mend Renovate GitHub App** on this repo (simplest), or run Renovate self-hosted on the
@@ -355,6 +363,7 @@ is green**. Requires repo setting **Allow auto-merge** (on).
 | Job | Trigger | What it does |
 |---|---|---|
 | `owner-automerge` | **your** PR into `main` is opened (non-draft) or marked *Ready for review* | dispatches `enqueue.yaml` (auto-merge as the App). **Opt out:** open as a draft, or add the **`no-automerge`** label (disables it; removing the label re-enables). Converting back to draft disables it. |
+| `owner-requeue` | the merge queue **removes your PR** (its `merge_group` checks failed or timed out, e.g. a flaky k3d run) | enqueues it again, at most **twice per head commit** (tracked by a hidden `<!-- requeue:<sha> -->` comment; labelled `queue-retry`), then leaves it for you. Draft / `no-automerge` PRs are skipped. A new push resets the budget. |
 | `renovate-approved` | **you approve** a Renovate PR (`renovate/*` → `main`) | dispatches `enqueue.yaml` for the approved commit (`--match-head-commit`). Other reviewers / PRs: no-op. |
 | `renovate-new-commit` | a **new commit** lands on a Renovate PR (new version, rebase, lockfile refresh) | turns auto-merge **off** unless you approved that exact head — so only a commit you approved merges. Re-approve to re-queue. |
 | `renovate-rerun` | **you tick** the *rebase/retry* box on a Renovate PR | dispatches `renovate.yaml` on `main` immediately instead of waiting for the schedule. **Not for a conflicting PR**: GitHub runs no `pull_request` workflow for a PR with a merge conflict, so the tick does nothing there; comment `/rebase` instead ([rebase-command.yaml](../.github/workflows/rebase-command.yaml), also hosted, works with conflicts). |

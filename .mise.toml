@@ -15,6 +15,11 @@ restic   = "0.20.0"          # DR backups to R2 (encryption + retention) — run
 yq       = "4.55.1"          # sanitize the sealed-secrets key export
 jq       = "1.8.2"          # parse tofu outputs / vault-init in DR scripts
 vault    = "2.2.3"          # Vault CLI — dr-bundle.sh (the backup workflows use the HTTP API via hack/backup)
+# CI linters/scanners (pr-validate, security): installed from here, checksum-verified through mise.lock,
+# and bumped by Renovate — they used to be `curl | tar` downloads with NO checksum and no version tracking.
+"aqua:yannh/kubeconform"     = "0.6.7"   # manifest schema validation (pr-validate: kubeconform)
+"aqua:rhysd/actionlint"      = "1.7.7"   # workflow linter (pr-validate: actionlint)
+"aqua:aquasecurity/trivy"    = "0.77.0"  # vuln/secret/IaC scanner (security: Trivy)
 # argocd CLI + terraform already present system-wide; add here if you want them pinned too.
 # (k3d and the Kyverno/nginx-gateway-fabric charts for the k3d-validate workflow are pinned
 #  by the k3d tooling — hack/k3d/src/k3d_ci/config.py, k3d SHA-256 verified — not here, to
