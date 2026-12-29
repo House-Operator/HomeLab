@@ -8,8 +8,11 @@ metadata:
   name: homelab-ci
 servers: 1
 agents: 0
-# Pin k3s so CI is reproducible (bump alongside the real cluster's k8s minor).
-image: docker.io/rancher/k3s:v1.31.5-k3s1
+# Pin k3s so CI is reproducible. Keep it on the real cluster's Kubernetes version
+# (kubernetes_version in tofu/clusters/prod/talos_cluster.auto.tfvars): charts the CI installs
+# (nginx-gateway-fabric 2.x needs >= 1.32) and the repo's own apps target that version, and
+# no bot tracks this line.
+image: docker.io/rancher/k3s:v1.37.4-k3s1
 registries:
   # ecr-public.aws.com (the Argo CD chart's redis image) answers 429 "Data limit exceeded"
   # to anonymous pulls from the CI runner's shared IP, which left argocd-redis in
