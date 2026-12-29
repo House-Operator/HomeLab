@@ -9,6 +9,7 @@ parts.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 from collections.abc import Mapping
@@ -25,6 +26,9 @@ from github import (
 from report import Sanitizer, WorkflowOutput
 
 STATUSES = frozenset({"up-to-date", "updated", "conflicts", "failed", "skipped"})
+QUIET = frozenset(
+    {"up-to-date", "updated", "skipped"}
+)  # AUTO=true (update-open-prs.yaml): nothing worth a comment
 FALLBACK = "The update did not finish; see the workflow run."
 DEFAULT_SERVER = "https://github.com"
 
@@ -72,7 +76,20 @@ def main(env: Mapping[str, str] | None = None, client: GitHubClient | None = Non
             sanitizer.register(token)
             client = GitHubClient(UrllibTransport(token), environment.require("GH_REPO"))
         report = ReportBuilder(sanitizer).build(environment)
-        client.comment(pull_request_number(environment.require("PR")), report.render())
+        number = pull_request_number(environment.require("PR"))
+        text = report.render()
+        if environment.get("AUTO") == "true":
+            # Automatic runs repeat after every merge to main: say only what needs the owner,
+            # and only once per distinct text.
+            if report.status in QUIET:
+                output.notice(f"PR #{number}: {report.status}, no comment (automatic run)")
+                return 0
+            marker = f"<!-- rebase:{hashlib.sha256(report.body.encode()).hexdigest()[:16]} -->"
+            if client.has_comment(number, marker):
+                output.notice(f"PR #{number}: the same {report.status} was already reported")
+                return 0
+            text = f"{marker}\n{text}"
+        client.comment(number, text)
     except GitHubError as error:
         output.error(str(error))
         return 1

@@ -245,3 +245,48 @@ def test_anything_but_true_is_refused(verified, capsys):
 def test_a_missing_sha_or_token_is_refused(capsys):
     assert signed_commit.main({"GH_REPO": REPO, "GH_TOKEN": "t"}, commit_api(True)) == 1
     assert signed_commit.main({"GH_REPO": REPO, "SHA": SHA}) == 1
+
+
+# ── the automatic run (update-open-prs.yaml): quiet unless the owner must act, once per text ─────────
+
+
+def auto(extra, comments=()):
+    transport = FakeTransport(
+        {
+            ("GET", f"/repos/{REPO}/issues/7/comments?per_page=100"): [
+                {"body": b} for b in comments
+            ],
+            ("POST", f"/repos/{REPO}/issues/7/comments"): {},
+        }
+    )
+    code = pr_report.main({**ENV, "AUTO": "true", **extra}, client(transport))
+    return code, [c for c in transport.calls if c[0] == "POST"]
+
+
+@pytest.mark.parametrize("status", ["updated", "up-to-date", "skipped"])
+def test_an_automatic_run_does_not_comment_on_success(status):
+    assert auto({"STATUS": status, "MESSAGE": "m"}) == (0, [])
+
+
+def test_an_automatic_conflict_is_reported_once_per_distinct_text():
+    code, posts = auto({"STATUS": "conflicts", "MESSAGE": "`x` conflicts with `main`."})
+    assert code == 0 and len(posts) == 1
+    body = posts[0][2]["body"]
+    assert body.startswith("<!-- rebase:") and "(conflicts)" in body
+    marker = body.splitlines()[0]
+    assert auto(
+        {"STATUS": "conflicts", "MESSAGE": "`x` conflicts with `main`."},
+        comments=[f"{marker}\nold"],
+    ) == (0, [])
+    assert (
+        len(
+            auto(
+                {"STATUS": "conflicts", "MESSAGE": "another file now"}, comments=[f"{marker}\nold"]
+            )[1]
+        )
+        == 1
+    )
+
+
+def test_a_manual_rebase_still_always_comments():
+    assert len(posted({"STATUS": "updated", "MESSAGE": "m"})[1]) == 1

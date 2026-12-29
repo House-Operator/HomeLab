@@ -64,13 +64,16 @@ def world(tmp_path: Path):
     return origin, dev
 
 
-def updater(tmp_path: Path, origin: Path, *rules, sanitizer=None) -> ub.BranchUpdater:
+def updater(
+    tmp_path: Path, origin: Path, *rules, sanitizer=None, strategies=None
+) -> ub.BranchUpdater:
     work = tmp_path / "work"
     work.mkdir()
     git = Git(work, ENV)
     git.run("init", "-q")
     git.run("remote", "add", "origin", str(origin))
-    return ub.BranchUpdater(git, sanitizer or Sanitizer(), rules)
+    extra = {} if strategies is None else {"strategies": strategies}
+    return ub.BranchUpdater(git, sanitizer or Sanitizer(), rules, **extra)
 
 
 def request(origin: Path, branch: str, head: str) -> ub.UpdateRequest:
@@ -81,9 +84,9 @@ def head_of(origin: Path, branch: str) -> str:
     return sh(origin, "rev-parse", f"refs/heads/{branch}")
 
 
-def update(tmp_path, origin, *rules, branch="feature", head=None, sanitizer=None):
+def update(tmp_path, origin, *rules, branch="feature", head=None, sanitizer=None, strategies=None):
     head = head or head_of(origin, branch)
-    return updater(tmp_path, origin, *rules, sanitizer=sanitizer).update(
+    return updater(tmp_path, origin, *rules, sanitizer=sanitizer, strategies=strategies).update(
         request(origin, branch, head)
     )
 
@@ -129,6 +132,26 @@ def test_an_unsafe_conflict_changes_nothing_and_names_the_files(world, tmp_path)
     assert out.conflicts == ("base.txt",)
     assert "`base.txt`" in out.message
     assert head_of(origin, "feature") == before
+
+
+def test_a_real_conflict_survives_every_diff_algorithm_and_changes_nothing(world, tmp_path):
+    origin = conflicting(world, "base.txt")
+    before = head_of(origin, "feature")
+    out = update(tmp_path, origin, FakeRule(), strategies=("histogram", "patience"))
+    assert out.status == "conflicts" and out.conflicts == ("base.txt",)
+    assert head_of(origin, "feature") == before
+
+
+def test_a_conflict_that_another_diff_algorithm_merges_is_published_and_said_so(world, tmp_path):
+    origin = conflicting(world, "base.txt")
+    # "ours" stands in for an algorithm that merges cleanly: it proves the retry and the report, not git's merge.
+    out = update(tmp_path, origin, FakeRule(), strategies=("ours",))
+    assert out.status == "updated" and "ours diff algorithm" in out.message
+    after = head_of(origin, "feature")
+    assert "Conflicts resolved by merging with the ours diff algorithm" in sh(
+        origin, "log", "-1", "--format=%B", after
+    )
+    sh(origin, "merge-base", "--is-ancestor", "refs/heads/main", after)
 
 
 def test_a_generated_file_conflict_is_regenerated(world, tmp_path):

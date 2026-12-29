@@ -182,6 +182,15 @@ class GitHubClient:
             {"ref": ref, "inputs": dict(inputs or {})},
         )
 
+    def has_comment(self, number: int, marker: str) -> bool:
+        """Does one of the last 100 comments contain `marker`? (no pile-up of repeated reports)"""
+        raw = self._transport.request(
+            "GET", f"/repos/{self._repository}/issues/{number}/comments?per_page=100"
+        )
+        if not isinstance(raw, list):
+            raise GitHubError("unexpected comments in the API response")
+        return any(marker in _text(_mapping(item, "comment").get("body")) for item in raw)
+
     def comment(self, number: int, body: str) -> None:
         self._transport.request(
             "POST", f"/repos/{self._repository}/issues/{number}/comments", {"body": body}
