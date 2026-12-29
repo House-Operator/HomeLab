@@ -138,6 +138,11 @@ def test_a_foreign_author_is_pointed_to_the_renovate_box():
     assert not decision.go and "comment `/rebase`" in decision.note
 
 
+def test_a_dependabot_pr_is_updated_but_only_on_its_own_branch_prefix():
+    assert decide(author=49699333, ref="dependabot/github_actions/x").go
+    assert not decide(author=49699333, ref="feat/x").go  # an id match alone is not enough
+
+
 @pytest.mark.parametrize("kwargs", [{"ref": "-evil"}, {"ref": "a b"}, {"sha": "abc"}])
 def test_an_unacceptable_branch_or_head_is_refused(kwargs):
     assert not decide(**kwargs).go
