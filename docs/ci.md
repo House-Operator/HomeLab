@@ -331,6 +331,8 @@ owner PR without `no-automerge`, or Renovate PR whose head the owner approved) a
 **native auto-merge (squash)** as the App — a PR still merges only once **every ruleset-required check
 is green**. Requires repo setting **Allow auto-merge** (on).
 
+[cancel-on-close.yaml](../.github/workflows/cancel-on-close.yaml) stops every run that is still running or queued for a PR the moment it is closed or merged (also an admin-bypass merge): the PR's own runs and those of its merge-queue entry (`gh-readonly-queue/main/pr-<N>-*`). `pr-validate` and `security` also cancel their superseded `pull_request` runs when a PR gets a new push (like `k3d-validate`); merge-queue, push and scheduled runs never cancel each other.
+
 > **Why the App token:** GitHub's built-in `GITHUB_TOKEN` *cannot add PRs to a merge queue* (GitHub
 > docs, "automate Dependabot with Actions"). Auto-merge enabled with it is recorded
 > (`enabled by github-actions`) but the PR never enters the queue, and events it causes wouldn't start

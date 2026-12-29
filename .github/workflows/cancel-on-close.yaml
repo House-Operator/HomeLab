@@ -1,0 +1,46 @@
+name: cancel-on-close
+
+# When a PR is closed or merged (also the owner's "merge without waiting" bypass), stop everything that is
+# still running or waiting for it: the PR's own workflow runs (pr-validate, security, k3d, tofu-plan,
+# CodeQL ...) and the runs of its merge-queue entry (branch gh-readonly-queue/main/pr-<N>-<sha>), so no
+# runner minutes, k3d clusters or the tofu-prod lock are held for a PR that no longer matters.
+# Hosted runner, no checkout, no secrets, no third-party actions; event data reaches the shell via env.
+# Same-repo PRs only (a fork's branch name could collide with a branch of this repo).
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  actions: write # cancel runs
+
+jobs:
+  cancel:
+    name: cancel runs of the closed PR
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel in-progress and queued runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          THIS_RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cancelled=0
+          for status in in_progress queued waiting pending requested; do
+            ids=$(gh run list --status "$status" --limit 200 --json databaseId,headBranch,event \
+              --jq ".[] | select(.databaseId != $THIS_RUN) | select((.headBranch == \"$HEAD_REF\" and (.event == \"pull_request\" or .event == \"pull_request_review\")) or (.headBranch | startswith(\"gh-readonly-queue/main/pr-$PR-\"))) | .databaseId")
+            for id in $ids; do
+              if gh run cancel "$id"; then
+                echo "cancelled run $id ($status)"
+                cancelled=$((cancelled + 1))
+              else
+                echo "could not cancel run $id (already finished?)"
+              fi
+            done
+          done
+          echo "PR #$PR closed: $cancelled run(s) cancelled."
