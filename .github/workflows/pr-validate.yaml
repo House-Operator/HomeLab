@@ -51,7 +51,6 @@ jobs:
     name: kubeconform (k8s manifests)
     runs-on: ubuntu-latest
     env:
-      KUBECONFORM_VERSION: v0.6.7
       CATALOG: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,10 +58,6 @@ jobs:
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: false
-      - name: Install kubeconform
-        run: |
-          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin kubeconform
       - name: Validate manifests (strict, full coverage)
         run: |
           set -euo pipefail
@@ -139,14 +134,13 @@ jobs:
   actionlint:
     name: actionlint (workflows)
     runs-on: ubuntu-latest
-    env:
-      ACTIONLINT_VERSION: 1.7.7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install actionlint
-        run: |
-          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin actionlint
+      - name: Install actionlint (pinned in .mise.toml, checksum-verified by mise.lock)
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache: false
+          install_args: "aqua:rhysd/actionlint"
       - name: Lint workflows
         run: actionlint -color  # uses the preinstalled shellcheck for run: steps
 

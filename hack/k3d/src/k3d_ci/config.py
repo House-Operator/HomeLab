@@ -108,6 +108,7 @@ NGINX_GATEWAY_FABRIC = HelmChart(
     release="ngf",
     chart="oci://ghcr.io/nginx/charts/nginx-gateway-fabric",
     namespace="nginx-gateway",
+    # renovate: datasource=docker depName=ghcr.io/nginx/charts/nginx-gateway-fabric
     version="1.6.1",
 )
 KYVERNO = HelmChart(
@@ -115,6 +116,7 @@ KYVERNO = HelmChart(
     chart="kyverno",
     repo_url="https://kyverno.github.io/kyverno",
     namespace="kyverno",
+    # renovate: datasource=helm depName=kyverno registryUrl=https://kyverno.github.io/kyverno
     version="3.10.0",  # Kyverno v1.20.0: the policies use the CEL MutatingPolicy API (1.20+)
 )
 
@@ -183,7 +185,9 @@ class K3dRelease(_Frozen):
         return f"https://github.com/k3d-io/k3d/releases/download/{self.version}/k3d-{platform}"
 
 
-# Digests from the release's checksums.txt. Bump the version and all digests together.
+# Digests from the release's checksums.txt. Bump the version and all digests together
+# (not tracked by Renovate on purpose: it cannot update the digests, and an unverified k3d
+# must never run).
 K3D_RELEASE = K3dRelease(
     version="v5.8.3",
     sha256={
