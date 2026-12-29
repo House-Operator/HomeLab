@@ -1,0 +1,44 @@
+# Recordings (7 days of footage, ~1 TB) live on the Proxmox host `esxi`: ZFS dataset jbod/k8s/frigate-recordings (quota 1T,
+# recordsize 1M) in the pool `jbod` = a stripe of four disks WITHOUT redundancy (one dead disk loses everything on it: acceptable for
+# recordings). Exported over NFSv4 to the node IPs on VLAN 4 (esxi has 10.10.4.3 on vmbr0.4). Static PV so the dataset quota is
+# the real limit: `df` inside the pod shows 1T, which is what Frigate's free-space cleanup looks at (NFS ignores the PVC request).
+# Retain: deleting the claim never deletes the footage on esxi. hard mount: the pod hangs (not errors) while esxi is down.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: frigate-recordings
+spec:
+  capacity:
+    storage: 1Ti
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  claimRef:
+    namespace: {{ .Release.Namespace }}
+    name: frigate-recordings
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: frigate-recordings # unique in the cluster
+    volumeAttributes:
+      server: 10.10.4.3
+      share: /jbod/k8s/frigate-recordings
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: frigate-recordings
+  namespace: {{ .Release.Namespace }}
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: frigate-recordings
+  resources:
+    requests:
+      storage: 1Ti

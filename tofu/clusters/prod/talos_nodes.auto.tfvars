@@ -27,7 +27,7 @@ talos_nodes = {
     vm_id        = 4110
     cpu          = 4
     ram          = 8192
-    ram_floating = 4096 # balloon floor: it uses ~2.6 GiB
+    ram_floating = 6144 # balloon floor: apiserver alone peaks ~2.1 GiB and the node needs ~3.3 GiB; at 4096 hp (>80% used) squeezed it to 3.8 GiB, OOM-killing pods and stalling the API
     disk         = 40
   }
   "prod-work-00" = {

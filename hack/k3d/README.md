@@ -35,8 +35,8 @@ Everything is one typed Python package, `k3d_ci` (`hack/k3d/src/`), run with
    (replaces `curl … install.sh | bash`).
 3. **`k3d-ci bootstrap`** — creates the cluster and installs the pieces ArgoCD expects
    to pre-exist on this runner:
-   - an `nvme` StorageClass aliased to `local-path` (so every `storageClassName:
-     nvme` PVC binds unchanged),
+   - an `nvme` and a `jbod-nfs` StorageClass aliased to `local-path` (so every `storageClassName:
+     nvme` / `jbod-nfs` PVC binds unchanged),
    - **nginx-gateway-fabric** as the Gateway API controller (substitute for
      Cilium's gateway; Cilium itself is skipped — see below),
    - the **sealed-secrets** controller (chart version read from the repo's
@@ -62,9 +62,8 @@ Everything is one typed Python package, `k3d_ci` (`hack/k3d/src/`), run with
    - `patches.py` applies the git-content patches, in order: every `HomeLab.git`
      source → the mirror branch, Vault dev mode (+ its prod-only PostSync hook
      removed), authentik single replica (+ its database), GPU nodeSelector strips, Gateway class
-     `cilium` → `nginx`, and removal of `expect: skip` apps. The `nvidia`
-     RuntimeClass is left as-is — k3s ships an identical one (`handler: nvidia`), and
-     its `handler` field is immutable.
+     `cilium` → `nginx`, and removal of `expect: skip` apps. The GPU Operator
+     creates the same `nvidia` RuntimeClass k3s already ships (`handler: nvidia`), so nothing is patched for it.
    - `builder.py` publishes the result as **one commit created by GitHub** (GraphQL
      `createCommitOnBranch`) on `ci/k3d/<pr>-<run_id>-<attempt>`, so it is **signed
      (Verified)** like every other commit in the repo — no signing key and no git
@@ -139,9 +138,9 @@ annotations — never a roster inside the code.
 ## Current `expect` annotations
 - **skip** (removed from mirror): `cilium`, `cilium-config` (break k3d networking),
   `proxmox-csi`, `proxmox-csi-extra` (Proxmox-only; the latter also redefines the
-  `nvme` StorageClass).
+  `nvme` StorageClass), `nfs-csi`, `nfs-csi-extra` (NFS on the esxi host; the latter defines `jbod-nfs`).
 - **degraded** (synced, not gated): `frigate` (GPU + RTSP cameras),
-  `zigbee2mqtt` (USB coordinator), `nvidia-device-plugin`, `nvidia-gpu-exporter`,
+  `zigbee2mqtt` (USB coordinator), `gpu-operator`, `nvidia-gpu-exporter`,
   `pve-exporter`, `cloudflared`, `external-dns*`, `nebula-sync`,
   `uptimerobot-operator`, `temp-network`, `bulsatcom`, `lpr-management`.
 

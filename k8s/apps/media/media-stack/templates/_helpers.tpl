@@ -1,6 +1,6 @@
-{{/* Pod-level settings shared by every pod. Called with the root context (pinned to the node that holds the media volume) or with
+{{/* Pod-level settings shared by every pod. Called with the root context (pinned to the GPU node: Jellyfin) or with
      (dict "ctx" . "app" "seerr"): an app listed in `placement.offGpu` has no node selector and no GPU toleration, so it runs on a worker
-     (the control plane and the GPU node are tainted). A test pins that no pod in that list mounts the media volume. */}}
+     (the control plane and the GPU node are tainted). A test pins that only Jellyfin selects the GPU node. */}}
 {{- define "media-stack.podSpec" -}}
 {{- $root := . }}
 {{- $free := false }}

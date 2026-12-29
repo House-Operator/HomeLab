@@ -3,21 +3,25 @@ kind: Application
 metadata:
   finalizers:
     - resources-finalizer.argocd.argoproj.io
-  name: nvidia-runtimeclass
+  name: nfs-csi-extra
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "-2"
+    k3d-validate.homelab/expect: skip
 spec:
   project: homelab
   source:
+    # Namespace (privileged PodSecurity) + StorageClass "jbod-nfs".
     repoURL: https://github.com/House-Operator/HomeLab.git
     targetRevision: main
-    path: k8s/infra/gpu/nvidia-runtimeclass/manifests
+    path: k8s/infra/storage/nfs-csi/manifests-extra
   destination:
     server: https://kubernetes.default.svc
-    namespace: kube-system
+    namespace: csi-nfs
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

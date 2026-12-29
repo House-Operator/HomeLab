@@ -1,10 +1,12 @@
+# Full sync (adlists, groups, clients, settings ...) 10.10.6.6 -> 10.10.6.20, then gravity on both. Hourly: every run re-downloads all
+# adlists (~3.8M domains) on the primary AND the replica. The local DNS records are synced every minute by cronjob-dns.yaml.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: nebula-sync
   namespace: nebula-sync
 spec:
-  schedule: "* * * * *"
+  schedule: "7 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
@@ -31,6 +33,10 @@ spec:
               image: ghcr.io/lovelaze/nebula-sync:v0.11.3@sha256:59c51378460f6dc8707cc91a16aa62dff5cd5dd8b39353658b45cb00d6bfddd8
               env:
                 - name: FULL_SYNC
+                  value: "true"
+                # Teleporter copies the adlist definitions, not the compiled gravity database; without this the replica lists the same
+                # adlists but blocks 0 domains (seen 2026-12-28: primary 3.8M, replica 0).
+                - name: RUN_GRAVITY
                   value: "true"
               envFrom:
                 - secretRef:

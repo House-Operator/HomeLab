@@ -106,7 +106,7 @@ Argo CD syncs these components, but each waits on a secret / a substitution:
 - **Grafana** — seal `grafana-admin` (`k8s/infra/monitoring/monitoring-config/README.md`).
 - **Gateway/routes** — set `*.example.com` → your domain in the shared Gateway and the
   HTTPRoutes (`k8s/infra/network/{gateway,http-routes}/`).
-- **GPU** — verify: a pod with `runtimeClassName: nvidia` requesting `nvidia.com/gpu: 1`
+- **GPU** — verify: a pod (no `runtimeClassName`) requesting `nvidia.com/gpu: 1`
   runs `nvidia-smi` and sees the RTX 4000.
 
 ## 7. Back up the Sealed Secrets key (do this once, immediately)
@@ -135,7 +135,7 @@ kubectl -n argocd port-forward svc/argocd-server 8080:443   # https://localhost:
 | -5  | `cilium` |
 | -4  | `argocd` (self), `cilium-config`, `gateway-api-crds` |
 | -3  | `cert-manager`, `sealed-secrets` |
-| -2  | `cert-manager-pki`, `proxmox-csi`, `proxmox-csi-extra`, `gateway`, `nvidia-runtimeclass` |
-| -1  | `nvidia-device-plugin`, `monitoring-config`, `external-dns-config` |
+| -2  | `cert-manager-pki`, `proxmox-csi`, `proxmox-csi-extra`, `gateway` |
+| -1  | `gpu-operator`, `monitoring-config`, `external-dns-config` |
 |  0  | `kube-prometheus-stack`, `external-dns`, `cloudflared` |
 |  1  | `http-routes` |

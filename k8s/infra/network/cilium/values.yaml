@@ -99,7 +99,24 @@ prometheus:
     enabled: true
     trustCRDsExist: true
 
+# Requests (no limits) so these are not BestEffort: Talos' OOM controller kills the BestEffort pods first, and cilium-envoy / the operator
+# were its victims (11 restarts each) when the control plane was squeezed. Sized from the 24 h peaks: agent ~430 MiB, envoy ~75 MiB,
+# operator ~65 MiB. No limits on purpose: an OOM kill of the CNI agent or of the Gateway proxy takes traffic down with it.
+resources:
+  requests:
+    cpu: 100m
+    memory: 448Mi
+envoy:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 96Mi
+
 operator:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 96Mi
   replicas: 1 # single Proxmox host
   prometheus:
     enabled: true

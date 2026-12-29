@@ -5,8 +5,8 @@ image:
   # Own app: version + digest come from the GitHub Release of FrigateLPRManagement.v2
   # (multi-arch, signed provenance). Keep the tag equal to the chart targetRevision in
   # application.yaml — Renovate bumps both in one PR (renovate/lpr-management).
-  # renovate: datasource=custom.house-operator-release depName=ghcr.io/house-operator/frigate-lpr packageName=FrigateLPRManagement.v2 tag=0.4.1
-  digest: "sha256:dc6c8a30b2540ecc93830680c2c9b6c5d070be645624737c465b1789a47b54de"
+  # renovate: datasource=custom.house-operator-release depName=ghcr.io/house-operator/frigate-lpr packageName=FrigateLPRManagement.v2 tag=0.4.2
+  digest: "sha256:47673b0a47dd6fcb366cb0442e5435fff67124e779904cd97dbacc70a58c7f81"
 imagePullSecrets:
   - name: ghcr-pull
 topology: monolith
@@ -65,5 +65,8 @@ migrations:
   runInHook: false
 persistence:
   storageClass: ""
+  # Snapshots on NFS (esxi, jbod/k8s/lpr-snapshots, 1G quota): our own static claim, manifests/pv-snapshots.yaml. The chart then renders
+  # no PVC; the old nvme claim `lpr-snapshots` is left over, delete it by hand (its images are expendable).
+  existingClaim: lpr-snapshots-nfs
 sealedImagePullSecrets:
   ghcr-pull: "AgBOxR20T+oV23wsqr4IYWrUUyYeMwSejevwAgi+zo0Py49Y0OKES2y5BoR35gjOmQJFz9kgm3uiVJ9wiOA+XDXdpan1u5DFbS/r2daYKZZFY0hYr3y2rgZKELRPCj+iplYqBjnePfekOTPRQCiz4y/7edKeHmdEEsZNc8iqfcO6ZCcCNJtTMFTf2QSLa7MXasXKm5xnOhW5Dv0o/a9/XHgCwIS/rF39oeYDrzwgrUZ0h1eJFfW/39GoIwOfw+BhwAbE11c4+tkHyo4+YulBsZv0Xdaukf5C+pTztn0Njh+ETzCd31A8130P4zV1UHwIkCyU8LwS5gf6a76OVBWpKq6GV2YrPqcqm5c9Bs+c/2OF1+L4B7ZQA7KO0VLBiKOTdjkBOLVJcH3Cf6KKJqw65hKyhA86Zq1wfY3qS+VZ4Qo8vS3A9lO9gzkRKjZNebj5X+lSheDySoKU2uI+hrs4lCZVt3uKVXl1YaMcFtTU2g3tMMWMpLrY4/JsRYqz/lh36C9eW020WpESSlLDUFLh51XEnX7t2CuPb9bo0Nr743d5DGg0qFBYIj0gdSItbhF4yPDmrWdbDga+Psa8GftWDN+rf5uIJG0xsY9cae2J9usc4CHokIwxzCIjSL0v00tJWWDQOmBzB6bT3JPAGWP0M05znMlhNRTwF4i8kMzYPOqj3+/9Nd6Cc5U0EKhjOiYNZHg7xVN1oIC1eHgMH1C7saBzB8faTxRiBKfYdAXuilBSMDwHyEChnKsSTKcENN069VTnhc+rh/7GJ4MHEwPbacW4f3cnOAD4LR5xw02VkgcceVjjUniUrCZdDNC5iWcuvUgW0PnWzaO9oFjrtKvTl5bkgAq+QOxV87qHlzvyvfkE6YcAdtWK7pwlW205CQs4zqdcBR6bQvZ0NLFLBocQfPE6XqnNfUf1IPPzFnN2doh2NEnvUBxjZ5XTrNegQIB1Zib7a7DMJlUnUWo+pyi2YQ=="

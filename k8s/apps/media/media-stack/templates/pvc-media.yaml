@@ -1,6 +1,37 @@
-# The single media volume (downloads + library). RWO = one NODE, not one pod: every media pod mounts it whole at the same
-# path and is pinned to the same node (values: placement). Not RWOP (that would forbid a second pod).
-# reclaimPolicy of the class is Delete: the keep/no-prune guards below protect the data from an accidental app delete.
+# The single media volume (downloads + library): ZFS dataset jbod/k8s/media-stack-downloads (quota 2T, recordsize 1M) on the Proxmox host
+# `esxi`, NFSv4 over VLAN 4 (10.10.4.3), static PV so the dataset quota is what `df` shows. ONE dataset and ONE mount: hardlinks
+# (torrents/ -> media/) work only inside one filesystem and one mount (see the self-test). The pool `jbod` is a stripe WITHOUT redundancy:
+# a dead disk loses the library, which can be downloaded again. RWX: every media pod mounts it whole at the same path (the pods run on any worker; only Jellyfin is
+# pinned, to the GPU node). hard mount: pods hang (not fail) while esxi is down.
+# Retain + the keep/no-prune guards below protect the data from an accidental app delete.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ .Values.media.pvName }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  capacity:
+    storage: {{ .Values.media.size }}
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+    - noatime
+    - nconnect=4
+  claimRef:
+    namespace: {{ .Release.Namespace }}
+    name: {{ .Values.media.claimName }}
+  csi:
+    driver: nfs.csi.k8s.io
+    volumeHandle: {{ .Values.media.pvName }} # unique in the cluster
+    volumeAttributes:
+      server: {{ .Values.media.nfs.server }}
+      share: {{ .Values.media.nfs.share }}
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -11,9 +42,10 @@ metadata:
     helm.sh/resource-policy: keep
 spec:
   accessModes:
-    - ReadWriteOnce
-  storageClassName: {{ .Values.media.storageClassName }}
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: {{ .Values.media.pvName }}
   resources:
     requests:
-      # Grown online (class allows expansion; xfs never shrinks). Raise the zfs quota of hdd/k8s/prod-media first.
+      # NFS ignores the request: the zfs quota of jbod/k8s/media-stack-downloads on esxi is the limit. Keep this and the PV capacity equal to it.
       storage: {{ .Values.media.size }}

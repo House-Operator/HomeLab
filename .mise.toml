@@ -6,8 +6,8 @@
 # (Renovate also opens PRs for these — see .github/renovate.json5)
 
 [tools]
-talosctl = "1.14.9"          # MUST match the Talos image version used by the cluster
-opentofu = "1.13.13"         # pinned for reproducible CI (bump via Renovate/`mise up`)
+talosctl = "1.15.0"          # MUST match the Talos image version used by the cluster
+opentofu = "1.13.14"         # pinned for reproducible CI (bump via Renovate/`mise up`)
 kubectl  = "1.37.4"
 helm     = "4.3.3"
 kubeseal = "0.41.2"          # Sealed Secrets CLI

@@ -30,7 +30,7 @@ flowchart TB
   subgraph K8S["Per-cluster Kubernetes platform"]
     CIL[Cilium CNI\nL2 LB-IPAM + host firewall]
     CSI[Proxmox CSI → rpool]
-    NVDP[NVIDIA device-plugin\ntime-slicing + RuntimeClass]
+    NVDP[NVIDIA GPU Operator\ntoolkit + CDI + time-slicing]
     ARGO[Argo CD — self-managed]
     SS[Sealed Secrets]
     CM[cert-manager]
@@ -79,7 +79,7 @@ flowchart TB
 | Component | Role |
 |---|---|
 | **Cilium** | CNI (kube-proxy-less), L2 LoadBalancer (LB-IPAM pool `10.10.4.60–.90`), and **host firewall** protecting node APIs |
-| **Proxmox CSI** | PersistentVolumes on ZFS `rpool` (StorageClass `nvme`, default) and on the HDD pool `hdd` (StorageClass `hdd`, opt-in) |
+| **Proxmox CSI** | PersistentVolumes on ZFS `rpool` (StorageClass `nvme`, default) and on the HDD pool `hdd` (StorageClass `hdd`, opt-in, dataset `hdd/k8s/prod`); unimportant/write-heavy data is on NFS (`jbod-nfs`, below) |
 | **Argo CD** | GitOps engine; self-managed; one instance per cluster |
 | **Sealed Secrets** | Encrypted-in-Git app secrets; per-cluster key generated on first controller start; backed up daily by the `backup-cluster` workflow (restic→R2) and to the offline bundle, and restored into `kube-system` before the controller first starts during recovery (see `docs/disaster-recovery.md`) |
 | **cert-manager** | Internal CA / TLS for in-cluster services |
@@ -90,7 +90,7 @@ flowchart TB
 | **Access model** | GitHub team → role for k8s RBAC, Argo CD, Vault and Grafana, defined once in `access/access.yaml` and rendered into each system's native config (`hack/lint/access.py`); see [access.md](access.md) |
 | **Gateway API** | North-south routing in front of apps |
 | **cloudflared** | Outbound tunnel for external access via your domain (migrated off the old LXC) |
-| **NVIDIA device plugin** | Advertises the RTX 4000 with **time-slicing** so Frigate + Ollama share it |
+| **NVIDIA GPU Operator** | Installs the container toolkit (CDI + NRI; Talos 1.15's extension no longer ships it) and the device plugin, which advertises the RTX 4000 with **time-slicing** so Frigate + Ollama share it |
 
 ## 5. Network & addressing
 
@@ -140,12 +140,13 @@ flowchart TB
 1. **CI** — self-hosted GitHub Actions runner (LXC on `hp`, VLAN 6; created + registered by `hack/bootstrap`); workflows + Renovate.
 2. **Provision prod** — `tofu apply`: 1 control-plane + 3 workers on VLAN 4; Cilium at bootstrap.
 3. **Seed Argo CD** — apply the seed; Argo CD adopts itself + Sealed Secrets + Proxmox CSI.
-4. **Platform** — cert-manager, Gateway API, cloudflared (migrate tunnel), NVIDIA device plugin, monitoring.
+4. **Platform** — cert-manager, Gateway API, cloudflared (migrate tunnel), NVIDIA GPU Operator, monitoring.
 5. **GPU workloads** — Frigate + Ollama on the GPU node.
 6. **Security hardening** — host firewall + bridge-filter, PSA, default-deny NetworkPolicies, CI gating.
 7. **dev cluster** (after RAM upgrade) — clone the prod pattern on VLAN 4 `.20–.22`.
 
 ## 9. Known follow-ups
-- 4×4 TB raidz1 pool `hdd` on `hp` (moved from the old host, imported and renamed); Proxmox storage `hdd-prod` = dataset `hdd/k8s/prod` (quota 2T; one child dataset + storage per cluster) → StorageClass `hdd` (Frigate recordings / bulk).
+- 4×4 TB raidz1 pool `hdd` on `hp` (moved from the old host, imported and renamed); Proxmox storage `hdd-prod` = dataset `hdd/k8s/prod` (quota 2T; one child dataset + storage per cluster) → StorageClass `hdd` (opt-in, redundant bulk storage; nothing uses it right now: Frigate and the media library moved to `jbod`). Everything Kubernetes owns on this pool lives under `hdd/k8s/`; `hdd/vm113` (ext4 zvol, the old VM's data) is not Kubernetes' and is protected by a ZFS hold on its snapshot, mounted read-write only in LXC 911.
+- Pool `jbod` on `esxi` (no redundancy: stripe of 2×4 TB + 1 TB + 500 GB, ~8.5 TB) for write-heavy, unimportant data. Dataset `jbod/k8s` is exported over NFSv4 on VLAN 4 (esxi `vmbr0.4` = 10.10.4.3) to the k8s nodes → StorageClass `jbod-nfs` (csi-driver-nfs, `k8s/infra/storage/nfs-csi`). Losing one disk loses all of it; never put databases or irreplaceable data there. On it: the Frigate config volume (dynamic) and recordings (static PV `jbod/k8s/frigate-recordings`, 1T), LPR snapshots (`jbod/k8s/lpr-snapshots`, 1G), Prometheus/Grafana, and the config/cache volumes of sonarr, radarr, prowlarr, cleanuparr, seerr, esphome (cache) and mqtt-explorer (dynamic `jbod-nfs`, capped by the 100G refquota of `jbod/k8s`). The media library (downloads + library, one dataset and one mount so hardlinks work) is the static PV `jbod/k8s/media-stack-downloads` (2T quota). The `hdd-media` class is gone (the library lives on `jbod`); `hdd` stays available.
 - Second GPU → dedicate to Ollama.
 - dev cluster deferred until the RAM upgrade.
