@@ -1,7 +1,9 @@
 name: approval-labels
 
-# Keeps the approval labels on open PRs true (hack/ci/approval_labels.py), so the PR list shows
-# where an approval is needed, who gave it, and when it has to be given again:
+# Keeps the state labels on open PRs true (hack/ci/approval_labels.py), so the PR list shows what is going on:
+#   queue/in-queue | queue/not-queued   is the PR in the merge queue
+#   failing/<check>                     that check failed on the PR's head (gone when it passes)
+# and where an approval is needed, who gave it, and when it has to be given again:
 #   approval/required   ACTION: the owner has to approve the PR's latest commit (Renovate / Dependabot PRs)
 #   approval/granted    the owner approved the latest commit; approved-by/<login> says who
 #   approval/outdated   ACTION: the owner approved an earlier commit, a new one was pushed (a rebase, main
@@ -12,8 +14,12 @@ name: approval-labels
 # Hosted runner, the workflow token (labels only), the helper script is taken from main, never from the PR.
 on:
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review, enqueued, dequeued]
     branches: [main]
+  # a check finished: the failing/<check> labels follow (runs from main, with a write token)
+  workflow_run:
+    workflows: [pr-validate, security, k3d-validate, tofu-plan, automerge]
+    types: [completed]
   pull_request_review:
     types: [submitted, dismissed]
   push:
@@ -24,6 +30,7 @@ on:
 
 permissions:
   contents: read
+  checks: read # which checks failed
   pull-requests: write # labels are issue labels: this covers them on a PR
   issues: write
 
@@ -34,9 +41,9 @@ concurrency:
 jobs:
   label:
     name: approval labels
-    # Not for Dependabot's own pushes (read-only token): the sweep labels those PRs. Not for forks.
+    # Not for Dependabot's own PR events (read-only token): the sweep labels those PRs. Not for forks.
     if: >-
-      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.actor != 'dependabot[bot]') &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       (github.event_name != 'pull_request_review' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
