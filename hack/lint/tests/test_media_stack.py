@@ -927,7 +927,7 @@ def test_open_indexers_are_unique_need_no_account_and_foreign_ones_rank_behind_t
             assert all(re.fullmatch(r"[A-Z0-9_]+", var) for var in entry["credentials"].values()), entry
     open_entries = [e for e in entries if "credentials" not in e]
     through_flaresolverr = {e["definition"] for e in open_entries if e.get("flaresolverr")}
-    assert {"eztv", "uindex", "xxxclub"} <= through_flaresolverr and "1337x" not in through_flaresolverr and len(through_flaresolverr) == 13, "the Cloudflare-challenged sites only: FlareSolverr is one Chrome, not a default"
+    assert {"tokyotosho", "torrentdownload", "uindex", "xxxclub"} <= through_flaresolverr and "eztv" not in through_flaresolverr and "1337x" not in through_flaresolverr and len(through_flaresolverr) == 14, "the Cloudflare-challenged sites only: FlareSolverr is one Chrome, not a default"
     foreign = [e for e in open_entries if e.get("priority") == 40]
     assert {"rutor", "torrent9", "mikan", "torrentsome"} <= {e["definition"] for e in foreign}, "non-English trackers sit behind the English and Bulgarian ones (priority is compared before seeders)"
     assert {e["definition"]: e["priority"] for e in open_entries if e.get("priority", 25) < 25} == {"zamundalife": 15}, "only the Bulgarian tracker is ahead of the default 25"
@@ -1078,3 +1078,28 @@ def test_season_packs_job_is_wired_to_sonarr_only_and_starts_as_a_dry_run() -> N
     assert cfg["dryRun"] is False and cfg["maxSeasonSearches"] >= 1, "switched on after the dry run picked the Bulgarian Boston Legal pack"
     assert cfg["multiSeasonScore"] == values()["configarr"]["multiSeason"]["blockScore"] and cfg["url"] == "http://sonarr:8989"
     assert "def run(" in cm["data"]["season_packs.py"]
+
+
+def test_missing_search_job_reaches_both_arr_apis_and_runs_on_a_worker() -> None:
+    docs = render()
+    job = next(d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"] == "missing-search")
+    assert job["spec"]["schedule"] == "0 * * * *", "hourly"
+    spec = job["spec"]["jobTemplate"]["spec"]["template"]
+    assert spec["metadata"]["labels"]["app"] == "missing-search"
+    for app in ("sonarr", "radarr"):
+        assert "missing-search" in values()["arr"][app]["allowFrom"], f"the NetworkPolicy of {app} must admit the job"
+    assert "missing-search" not in values()["arr"]["prowlarr"]["allowFrom"]
+    env = {e["name"]: e["valueFrom"]["secretKeyRef"] for e in spec["spec"]["containers"][0]["env"] if "valueFrom" in e}
+    assert env["SONARR_API_KEY"]["key"] == "SONARR_API_KEY" and env["RADARR_API_KEY"]["key"] == "RADARR_API_KEY"
+    cm = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "missing-search")
+    cfg = json.loads(cm["data"]["missing-search.json"])
+    assert cfg["sonarrUrl"] == "http://sonarr:8989" and cfg["radarrUrl"] == "http://radarr:7878"
+    assert cfg["dryRun"] is False and cfg["perRun"] >= 1 and cfg["minHoursBetween"] >= 1
+    assert "def run(" in cm["data"]["missing_search.py"]
+
+
+def test_dead_or_cloudflare_blocked_indexers_are_handled() -> None:
+    v = values()["bootstrap"]
+    by_name = {i["definition"]: i for i in v["indexers"]}
+    assert "eztv" not in by_name and "eztv" in v["disableIndexers"], "Prowlarr no longer ships the definition: switched off, never re-created"
+    assert by_name["tokyotosho"]["flaresolverr"] and by_name["torrentdownload"]["flaresolverr"], "both answer with a Cloudflare challenge"
