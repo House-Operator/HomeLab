@@ -13,18 +13,6 @@ agents: 0
 # (nginx-gateway-fabric 2.x needs >= 1.32) and the repo's own apps target that version, and
 # no bot tracks this line.
 image: docker.io/rancher/k3s:v1.37.4-k3s1
-registries:
-  # ecr-public.aws.com (the Argo CD chart's redis image) answers 429 "Data limit exceeded"
-  # to anonymous pulls from the CI runner's shared IP, which left argocd-redis in
-  # ImagePullBackOff until helm gave up. containerd tries this Docker Hub cache first and
-  # falls back to ECR itself; the digest is the same, so the repo's pin still applies.
-  config: |
-    mirrors:
-      ecr-public.aws.com:
-        endpoint:
-          - https://mirror.gcr.io
-        rewrite:
-          "^docker/library/(.*)": "library/$1"
 options:
   k3d:
     wait: true

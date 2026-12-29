@@ -1,0 +1,60 @@
+# CI only: pull the Argo CD chart's redis from Docker Hub instead of ecr-public.aws.com.
+# ECR Public answers anonymous pulls from the GitHub runners' shared IPs with
+# `429 Too Many Requests: Data limit exceeded`, which left argocd-redis in ImagePullBackOff
+# until the Deployment's progress deadline. The runners already pull docker.io images
+# (rancher/k3s, klipper-helm) without trouble, and the repo pins redis by its Docker Hub
+# digest (k8s/infra/controllers/argocd/values.yaml), so the same tag@digest resolves there.
+# Only the registry prefix changes; every other image is left alone.
+# Kyverno 1.20+ CEL MutatingPolicy; same shape (and same guards) as image-stub.yaml: emit ONLY
+# the containers being changed (name+image), skip pod-controller autogen.
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: ci-image-source
+  annotations:
+    policies.kyverno.io/description: "CI only: pull ecr-public.aws.com/docker/library/* from docker.io/library/*."
+spec:
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: ['v1']
+        operations: ['CREATE']
+        resources: ['pods']
+  variables:
+    - name: src
+      expression: "'ecr-public.aws.com/docker/library/'"
+    - name: dst
+      expression: "'docker.io/library/'"
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          object.spec.containers.exists(c, c.image.startsWith(variables.src)) ?
+            Object{
+              spec: Object.spec{
+                containers: object.spec.containers
+                  .filter(c, c.image.startsWith(variables.src))
+                  .map(c, Object.spec.containers{
+                    name: c.name,
+                    image: variables.dst + c.image.substring(variables.src.size())
+                  })
+              }
+            } : Object{}
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          (has(object.spec.initContainers) &&
+           object.spec.initContainers.exists(c, c.image.startsWith(variables.src))) ?
+            Object{
+              spec: Object.spec{
+                initContainers: object.spec.initContainers
+                  .filter(c, c.image.startsWith(variables.src))
+                  .map(c, Object.spec.initContainers{
+                    name: c.name,
+                    image: variables.dst + c.image.substring(variables.src.size())
+                  })
+              }
+            } : Object{}

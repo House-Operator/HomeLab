@@ -116,7 +116,9 @@ live data.
 - **Kyverno (`policies/`)** does one object-level, **pattern-based** CEL
   `MutatingPolicy` (`policies.kyverno.io/v1`, Kyverno 1.20+) that scales to *future*
   apps automatically: stub unpullable/hardware images with `pause` (autogen
-  disabled so it only touches real Pods, not controller templates). PVCs are left
+  disabled so it only touches real Pods, not controller templates), and
+  `image-source.yaml` pulls the Argo CD chart's redis from Docker Hub instead of
+  ecr-public.aws.com (which rate-limits the runners' shared IPs with a 429). PVCs are left
   at their requested size — `local-path` doesn't enforce it, so they bind fine on
   the runner and a short CI run never fills the disk. GPU scheduling for the current
   GPU apps is handled by file patches in `k3d_ci/mirror/patches.py`.
