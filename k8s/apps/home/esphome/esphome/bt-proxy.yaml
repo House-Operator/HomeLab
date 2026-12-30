@@ -30,6 +30,11 @@ wifi:
 web_server:
   version: 3
   log: true
+  ota: false
+  auth:
+    username: admin
+    password: !secret web_server_password
+    type: digest
 
 esp32_ble_tracker:
   id: ble_tracker
