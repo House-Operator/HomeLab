@@ -28,6 +28,11 @@ external_components:
 
 web_server:
   version: 3
+  ota: false
+  auth:
+    username: admin
+    password: !secret web_server_password
+    type: digest
 
 # Time comes from Home Assistant via common/base.yaml (id: homeassistant_time).
 # For a standalone SNTP alternative, add a `sntp` time platform here and set intercom.time_id.
