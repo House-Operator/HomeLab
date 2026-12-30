@@ -115,7 +115,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/prowlarr
       # renovate: depName=ghcr.io/linuxserver/prowlarr
-      tag: "version-3.2.1.5871@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f"
+      tag: "version-3.2.1.5871@sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae"
     port: 9696
     envPrefix: PROWLARR
     db: prowlarr
@@ -566,7 +566,7 @@ bazarr:
   image:
     repository: ghcr.io/linuxserver/bazarr
     # renovate: depName=ghcr.io/linuxserver/bazarr
-    tag: "1.6.3@sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa"
+    tag: "1.6.3@sha256:492fc7168d647b0e01d4b1ebe4189f5d860aa67f58672cb91ea92bfd450831d9"
   port: 6767
   configSize: 2Gi
   allowFrom: [arr-bootstrap]
