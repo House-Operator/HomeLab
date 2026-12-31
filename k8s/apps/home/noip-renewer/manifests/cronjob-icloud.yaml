@@ -29,7 +29,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: noip-renewer
-              image: docker.io/simaofsilva/noip-renewer:alpine@sha256:8be5a66bc82e42fdcb8d4f56120081a251ce249b0f633b11d975a3618a321a58
+              image: docker.io/simaofsilva/noip-renewer:alpine@sha256:5c30b2592ef2a232f7ec33327a4d0714a92f0b85d5b4612a3f7f72862598fab5
               env:
                 - name: NO_IP_USERNAME
                   valueFrom:
