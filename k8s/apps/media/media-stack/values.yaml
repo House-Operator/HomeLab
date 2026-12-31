@@ -194,7 +194,7 @@ qbittorrent:
   image:
     repository: ghcr.io/linuxserver/qbittorrent
     # renovate: depName=ghcr.io/linuxserver/qbittorrent
-    tag: "5.3.2@sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7"
+    tag: "5.3.2@sha256:868760f6cfd3c2c5ecb759ddf95767f054cd2d04a4bae5bc5968274b171c6754"
   port: 8080
   configSize: 1Gi
   allowFrom: [sonarr, radarr, arr-bootstrap, qbittorrent-exporter, cleanuparr, maintainerr]
