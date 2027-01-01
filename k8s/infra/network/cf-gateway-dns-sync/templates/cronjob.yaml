@@ -23,6 +23,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 65532
             runAsGroup: 65532
+            fsGroup: 65532 # lets the non-root user read the mounted secret files (mode 0440)
             seccompProfile:
               type: RuntimeDefault
           affinity:
@@ -41,16 +42,14 @@ spec:
                   value: "1"
                 - name: DRY_RUN
                   value: {{ .Values.dryRun | quote }}
-                - name: PIHOLE_URL
-                  value: {{ .Values.piholeUrl | quote }}
                 - name: DOMAIN_SUFFIX
                   value: {{ .Values.domainSuffix | quote }}
-              envFrom:
-                - secretRef:
-                    name: cf-gateway-dns-sync-credentials # CF_API_TOKEN, CF_ACCOUNT_ID, PIHOLE_PASSWORD
               volumeMounts:
                 - name: script
                   mountPath: /app
+                  readOnly: true
+                - name: credentials
+                  mountPath: /secrets # one file per key: CF_API_TOKEN, CF_ACCOUNT_ID, PIHOLE_PASSWORD, PIHOLE_URL
                   readOnly: true
               securityContext:
                 allowPrivilegeEscalation: false
@@ -67,3 +66,7 @@ spec:
             - name: script
               configMap:
                 name: cf-gateway-dns-sync-script
+            - name: credentials
+              secret:
+                secretName: cf-gateway-dns-sync-credentials
+                defaultMode: 0440

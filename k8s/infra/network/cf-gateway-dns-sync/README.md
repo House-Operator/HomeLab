@@ -6,7 +6,7 @@ Why: the MikroTik router sends all DNS to the Cloudflare Gateway resolver `172.6
 Pi-holes are down. Without these rules that resolver answers NXDOMAIN for `router.lan`, `hass.lan` and the
 other local names. With them it answers with the same private IPs the Pi-holes use.
 
-- Source: Pi-hole v6 API on `http://10.10.6.6` (`dns.hosts`, `dns.cnameRecords`; CNAMEs that point to a local
+- Source: the Pi-hole v6 API, its URL is in the SealedSecret (`dns.hosts`, `dns.cnameRecords`; CNAMEs that point to a local
   host record are resolved to that IP). The nodes may reach port 80 on both Pi-holes (router rule "Pi-hole
   exception", same as external-dns and nebula-sync).
 - Target: one rule per distinct IP, named `homelab-lan <ip>`, traffic `dns.fqdn in {"a.lan" "b.lan" ...}`,
@@ -23,8 +23,8 @@ other local names. With them it answers with the same private IPs the Pi-holes u
 | `files/sync.py` | the sync script (Python standard library only); the only place it is edited |
 | `templates/configmap.yaml` | copies `files/sync.py` into the ConfigMap the CronJob mounts at `/app` |
 | `templates/cronjob.yaml` | the CronJob (non-root, read-only root filesystem); behaviour comes from `values.yaml` |
-| `templates/credentials.sealedsecret.yaml` | `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `PIHOLE_PASSWORD` — created by `scripts/seal-cf-gateway-dns-sync.sh` (not there until step 3) |
-| `values.yaml` | image pin (Renovate), `suspend`, `dryRun`, `schedule`, Pi-hole URL, domain suffix |
+| `templates/credentials.sealedsecret.yaml` | `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `PIHOLE_PASSWORD`, `PIHOLE_URL`, mounted as files in `/secrets` (not env vars) — created by `scripts/seal-cf-gateway-dns-sync.sh` (not there until step 3) |
+| `values.yaml` | image pin (Renovate), `suspend`, `dryRun`, `schedule`, domain suffix (no credentials, no URLs) |
 
 ## 1. Create the Cloudflare API token
 
@@ -60,14 +60,14 @@ Use an **account-owned** token (it keeps working when a user leaves), never the 
 
 ## 2. Pi-hole app password
 
-Pi-hole v6 web UI on 10.10.6.6 > **Settings** > **Web interface / API** > **Advanced settings** (expert view) >
+Pi-hole v6 web UI of the primary > **Settings** > **Web interface / API** > **Advanced settings** (expert view) >
 **Configure app password**. Use the generated app password (not the admin password). It can be revoked on its
 own. The job only reads `/api/config/dns/hosts` and `/api/config/dns/cnameRecords` and logs out afterwards.
 
 ## 3. Seal the credentials
 
 ```bash
-scripts/seal-cf-gateway-dns-sync.sh      # asks for token, account id and Pi-hole app password (hidden)
+scripts/seal-cf-gateway-dns-sync.sh      # asks for token, account id, Pi-hole app password and Pi-hole URL
 ```
 It writes `templates/credentials.sealedsecret.yaml` (strict scope, nothing secret on disk or argv). Commit it, open a PR,
 merge, and wait until the `cf-gateway-dns-sync` app in Argo CD is Synced.

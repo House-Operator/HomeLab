@@ -9,6 +9,6 @@ suspend: true
 dryRun: true
 schedule: "*/5 * * * *"
 
-# Source of the records: the Pi-hole v6 API (the nodes may reach port 80 on both Pi-holes, like external-dns and nebula-sync).
-piholeUrl: http://10.10.6.6
+# Only the records under this suffix are mirrored. The Pi-hole URL, its app password and the Cloudflare token / account id
+# are NOT here: they come from the SealedSecret, mounted as files (templates/credentials.sealedsecret.yaml, README step 3).
 domainSuffix: .lan

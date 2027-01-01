@@ -5,8 +5,11 @@
 #     CF_API_TOKEN       account-owned Cloudflare token, permission Account > Zero Trust > Edit
 #     CF_ACCOUNT_ID      the Cloudflare account id (32 hex characters)
 #     PIHOLE_PASSWORD    a Pi-hole v6 APP PASSWORD (Settings > Web interface / API), not the admin password
+#     PIHOLE_URL         base URL of the Pi-hole v6 API (http://<address>, no trailing path)
+# The pod mounts the Secret as files under /secrets (one file per key), not as environment variables.
 #
-# The three values are read from hidden prompts (or stdin, one per line, in that order), handed to kubectl through
+# The four values are read from prompts (hidden on a terminal) or from stdin, one per line, in the order above
+# (token, account id, app password, URL), handed to kubectl through
 # process substitution and piped straight into kubeseal: nothing is written to disk in plaintext and nothing is
 # passed on argv. Strict scope (the ciphertext only works as <namespace>/<name>). This does NOT commit.
 #
@@ -43,14 +46,17 @@ ask "Cloudflare API token (Account > Zero Trust > Edit)" CF_TOKEN
 ask "Cloudflare account id" CF_ACCT
 [[ "$CF_ACCT" =~ ^[0-9a-f]{32}$ ]] || { echo "ERROR: the account id is 32 hex characters" >&2; exit 1; }
 ask "Pi-hole app password" PH_PW
+ask "Pi-hole URL (http://<address>)" PH_URL
+[[ "$PH_URL" =~ ^https?://[^/[:space:]]+$ ]] || { echo "ERROR: the Pi-hole URL must look like http://<address> (no path)" >&2; exit 1; }
 
 kubectl create secret generic "$SECRET_NAME" --namespace "$NS" \
   --from-file=CF_API_TOKEN=<(printf '%s' "$CF_TOKEN") \
   --from-file=CF_ACCOUNT_ID=<(printf '%s' "$CF_ACCT") \
   --from-file=PIHOLE_PASSWORD=<(printf '%s' "$PH_PW") \
+  --from-file=PIHOLE_URL=<(printf '%s' "$PH_URL") \
   --dry-run=client -o yaml \
   | kubeseal "${SEAL_TARGET[@]}" --format yaml > "$OUT.tmp"
-unset CF_TOKEN CF_ACCT PH_PW
+unset CF_TOKEN CF_ACCT PH_PW PH_URL
 mv "$OUT.tmp" "$OUT"
 
 echo "    wrote ${OUT#"$REPO_ROOT"/}"

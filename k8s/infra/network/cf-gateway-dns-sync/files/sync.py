@@ -7,20 +7,20 @@ Purpose: when both Pi-holes are down the router sends all DNS to the Cloudflare 
 One rule per target IP, named "<PREFIX><ip>", traffic `dns.fqdn in {"a.lan" "b.lan"}`,
 action override -> [ip]. Only rules whose name starts with PREFIX are ever changed or deleted.
 
-Env (secret): CF_API_TOKEN, CF_ACCOUNT_ID, PIHOLE_PASSWORD
-Env (plain) : PIHOLE_URL (default http://10.10.6.6), DOMAIN_SUFFIX (.lan), DRY_RUN (true),
-              RULE_PREFIX ("homelab-lan "), PRECEDENCE_BASE (5000), MIN_RECORDS (5),
-              CF_API_BASE (https://api.cloudflare.com/client/v4)
+Secrets (one file each in SECRETS_DIR, default /secrets; the mounted SealedSecret): CF_API_TOKEN, CF_ACCOUNT_ID,
+              PIHOLE_PASSWORD, PIHOLE_URL (e.g. http://<pihole-ip>)
+Env (plain) : DOMAIN_SUFFIX (.lan), DRY_RUN (true), RULE_PREFIX ("homelab-lan "), PRECEDENCE_BASE (5000),
+              MIN_RECORDS (5), CF_API_BASE (https://api.cloudflare.com/client/v4), SECRETS_DIR (/secrets)
 DRY_RUN=true only prints what would change. Nothing secret is ever printed.
 """
 import json
 import os
+import pathlib
 import sys
 import urllib.error
 import urllib.request
 
 E = os.environ
-PIHOLE = E.get("PIHOLE_URL", "http://10.10.6.6").rstrip("/")
 SUFFIX = E.get("DOMAIN_SUFFIX", ".lan").lower()
 DRY = E.get("DRY_RUN", "true").lower() != "false"
 PREFIX = E.get("RULE_PREFIX", "homelab-lan ")
@@ -29,14 +29,22 @@ MIN_RECORDS = int(E.get("MIN_RECORDS", "5"))
 CF = E.get("CF_API_BASE", "https://api.cloudflare.com/client/v4").rstrip("/")
 
 
-def need(name):
-    v = E.get(name, "")
+SECRETS = pathlib.Path(E.get("SECRETS_DIR", "/secrets"))
+
+
+def secret(name):
+    """Value of one key of the mounted SealedSecret (a file named after the key)."""
+    try:
+        v = (SECRETS / name).read_text().strip()
+    except OSError as e:
+        sys.exit(f"ERROR: cannot read secret {name} from {SECRETS}: {e.strerror}")
     if not v:
-        sys.exit(f"ERROR: {name} is not set")
+        sys.exit(f"ERROR: secret {name} is empty")
     return v
 
 
-TOKEN, ACCOUNT, PH_PW = need("CF_API_TOKEN"), need("CF_ACCOUNT_ID"), need("PIHOLE_PASSWORD")
+TOKEN, ACCOUNT, PH_PW = secret("CF_API_TOKEN"), secret("CF_ACCOUNT_ID"), secret("PIHOLE_PASSWORD")
+PIHOLE = secret("PIHOLE_URL").rstrip("/")
 
 
 def call(method, url, headers=None, body=None):
