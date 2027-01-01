@@ -83,7 +83,9 @@ def pihole_records():
         try:
             call("DELETE", f"{PIHOLE}/api/auth", h)
         except SystemExit:
-            pass
+            # call() exits on any HTTP/network error. A failed logout must not fail the run (the records are already
+            # read and the Pi-hole session expires on its own), and its message is not printed: it contains the URL.
+            print("warning: Pi-hole logout failed (ignored)")
     name_ip = {}
     for line in hosts:  # "10.10.6.6 pi.lan"
         parts = line.split()
