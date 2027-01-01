@@ -84,3 +84,10 @@ models:
 # Namespace of the authentik server pods (k8s/apps/auth/authentik; their embedded outpost is the SSO front door for frigate.lan).
 ssoProxy:
   namespace: authentik
+
+# Namespaces whose pods may call the Frigate API (port 5000) directly, without the SSO proxy (templates/networkpolicy.yaml).
+# Add a namespace here when a new in-cluster client needs Frigate.
+clientNamespaces:
+  - haos              # Home Assistant
+  - monitoring        # Prometheus (ServiceMonitor)
+  - lpr-management    # license-plate app (http://frigate.frigate.svc.cluster.local:5000)
