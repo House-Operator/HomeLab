@@ -13,8 +13,10 @@ controller:
       effect: NoExecute
 
 image:
-  # renovate: depName=docker.io/grafana/alloy
-  tag: "v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74"
+  # The chart copies `tag` into the app.kubernetes.io/version label of every object, and a label value cannot contain
+  # "@sha256:...": the tag stays the chart's appVersion (v1.23.0) and the digest goes into its own field.
+  # renovate: depName=docker.io/grafana/alloy tag=v1.23.0
+  digest: "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74"
 
 alloy:
   resources:
