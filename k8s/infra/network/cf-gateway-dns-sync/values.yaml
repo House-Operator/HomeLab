@@ -4,10 +4,10 @@ image:
   # renovate: depName=docker.io/library/python
   tag: "3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e"
 
-# Ships SUSPENDED and in dry run; README.md step 4 says when to flip each.
-suspend: true
-dryRun: true
-schedule: "*/5 * * * *"
+# Live: not suspended, writes to Cloudflare. Flip `dryRun: true` to only print the plan, `suspend: true` to stop the job.
+suspend: false
+dryRun: false
+schedule: "13 * * * *"  # once per hour, at minute 13 (off the minute mark)
 
 # Only the records under this suffix are mirrored. The Pi-hole URL, its app password and the Cloudflare token / account id
 # are NOT here: they come from the SealedSecret, mounted as files (templates/credentials.sealedsecret.yaml, README step 3).

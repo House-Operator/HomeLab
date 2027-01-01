@@ -1,6 +1,6 @@
 # Mirrors the Pi-hole local DNS records (*.lan) into Cloudflare Gateway DNS "Override" rules, so that the
 # emergency resolver (172.64.36.1, used by the MikroTik when BOTH Pi-holes are down) still answers local names.
-# Starts SUSPENDED and in DRY_RUN (values.yaml): see README.md for the order (token -> sealed secret -> dry run -> real run).
+# Live (values.yaml: suspend false, dryRun false); README.md describes the first-time order and how to pause it.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -15,7 +15,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 1
-      activeDeadlineSeconds: 120
+      activeDeadlineSeconds: 300  # room for the retries with backoff (a few API calls x 4 attempts)
       template:
         spec:
           restartPolicy: Never

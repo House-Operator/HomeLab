@@ -12,10 +12,19 @@ other local names. With them it answers with the same private IPs the Pi-holes u
 - Target: one rule per distinct IP, named `homelab-lan <ip>`, traffic `dns.fqdn in {"a.lan" "b.lan" ...}`,
   action Override to that IP. Only rules whose name starts with `homelab-lan ` are ever created, changed or
   deleted. Other Gateway rules are never touched.
+- The Pi-hole is the single source of truth: a name listed twice (or as host record and CNAME) appears once,
+  duplicate Cloudflare rules with the same name are reduced to one, and everything removed from the Pi-hole
+  is removed from Cloudflare (the name leaves its rule; a rule no record maps to any more is deleted).
+- Resilience: every API call is retried with exponential backoff and jitter (1 s, 2 s, 4 s, ... capped at 30 s,
+  4 attempts; `Retry-After` is honoured) on network errors, timeouts and HTTP 408/429/5xx. Other errors (401,
+  403, 400 ...) fail at once. One failing rule does not stop the others; any failure gives exit code 1.
+- Logs never contain credentials: no URLs or headers are logged, every server answer is scrubbed of the token,
+  account id, Pi-hole password/URL/host and session id, a log filter masks the same values again, and an
+  unexpected exception is reported by type only (no traceback).
 - Safety: refuses to touch Cloudflare if Pi-hole returns fewer than 5 records (for example a failed API call).
-  `DRY_RUN=true` (the default here) only prints the plan.
-- Runs every 5 minutes, like `nebula-sync-dns`, so a new external-dns name reaches Cloudflare within about
-  10 minutes. The CronJob ships **suspended** and in dry-run mode.
+  `DRY_RUN=true` only prints the plan (the chart currently runs with `dryRun: false`).
+- Runs once per hour, at minute 13 (`13 * * * *`), so a change in the Pi-hole reaches Cloudflare within
+  about an hour. Not suspended, not dry run: it writes to Cloudflare.
 
 | Path | What |
 |---|---|
@@ -72,21 +81,19 @@ scripts/seal-cf-gateway-dns-sync.sh      # asks for token, account id, Pi-hole a
 It writes `templates/credentials.sealedsecret.yaml` (strict scope, nothing secret on disk or argv). Commit it, open a PR,
 merge, and wait until the `cf-gateway-dns-sync` app in Argo CD is Synced.
 
-## 4. Dry run, real run, enable
+## 4. Run, check, pause
+
+The chart is live (`suspend: false`, `dryRun: false`, `13 * * * *`). Run one job by hand to check it right away:
 
 ```bash
 export KUBECONFIG=~/.kube/homelab-prod.yaml
-kubectl -n cf-gateway-dns-sync create job --from=cronjob/cf-gateway-dns-sync dry1
-kubectl -n cf-gateway-dns-sync logs job/dry1          # expect CREATE lines, "DRY RUN (nothing written)"
+kubectl -n cf-gateway-dns-sync create job --from=cronjob/cf-gateway-dns-sync run1
+kubectl -n cf-gateway-dns-sync logs job/run1          # CREATE ... "applied"; a second run shows no changes
+kubectl -n cf-gateway-dns-sync delete job run1
 ```
-Check the plan against the Pi-hole list (one line per IP; the gateway IP 10.10.4.60 carries all the app names).
-Then set `dryRun: false` in `values.yaml`, merge, and run one job by hand again:
-```bash
-kubectl -n cf-gateway-dns-sync create job --from=cronjob/cf-gateway-dns-sync real1
-kubectl -n cf-gateway-dns-sync logs job/real1         # CREATE ... "applied"
-```
-In Zero Trust > **Gateway** > **Firewall policies** > **DNS** the rules `homelab-lan <ip>` appear. Finally set
-`suspend: false` in `values.yaml` and merge. Delete the test jobs: `kubectl -n cf-gateway-dns-sync delete job dry1 real1`.
+In Zero Trust > **Gateway** > **Firewall policies** > **DNS** the rules `homelab-lan <ip>` appear. To see a plan
+without writing anything set `dryRun: true` in `values.yaml` (the log then ends in "DRY RUN (nothing written)");
+to stop the job set `suspend: true`.
 
 ## 5. Test without stopping the Pi-holes
 
@@ -107,5 +114,5 @@ resolves.
   location (keep its dynamic-IP / DDNS update working).
 - There is a plan-dependent limit on the number of Gateway rules. This job needs one rule per distinct IP
   (about 14 at the moment).
-- A name that exists only in Cloudflare (Pi-hole record deleted) is removed on the next run.
+- A retried create whose answer was lost can leave a duplicate rule; the next run removes it.
 - To remove everything: delete the Argo app and the `homelab-lan *` rules in the dashboard.
