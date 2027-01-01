@@ -1,0 +1,58 @@
+# noVNC: browser console for the VNC server on ubuntu.lan (:5901; resolved by the cluster DNS through Pi-hole). Reached only through the authentik proxy outpost
+# (novnc.ogizhelev.com, access/access.yaml); the NetworkPolicy makes that the only way in.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: novnc
+  namespace: novnc
+  labels:
+    app: novnc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: novnc
+  template:
+    metadata:
+      labels:
+        app: novnc
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534   # `nobody`, what the image runs as anyway
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: novnc
+          image: ghcr.io/wavyland/novnc:latest@sha256:4fa7b95e7d2b6efda6ccf0b009297f347f81b5693059f5d39e8539c9f5337bcd
+          args:
+            - "6080"
+            - ubuntu.lan:5901
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 6080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}

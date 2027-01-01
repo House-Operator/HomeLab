@@ -20,7 +20,7 @@ refresh for kubectl, 4 h for the proxied tools) — to cut someone off immediate
 | Vault | policies + external groups/aliases block in `k8s/apps/security/vault/manifests/configure-auth.yaml` (also deletes `github-*` identity groups that are no longer listed) | policy name (`admin`, or `access/vault-policies/<name>.hcl`) |
 | Grafana | `role_attribute_path` in `k8s/infra/monitoring/kube-prometheus-stack/values.yaml` | `Admin`, `Editor`, `Viewer` (users in no listed team are rejected) |
 | Who may **launch** each OIDC app | `k8s/apps/auth/authentik/manifests/blueprint-access.configmap.yaml` (whole file): authentik groups + application policy bindings | derived: every team listed for that system |
-| SSO tools (code-server, ESPHome, MQTT Explorer on `*.hass.lan`; Prowlarr, Sonarr, Radarr on `<name>.lan`) | `systems.tools` in `access/access.yaml` → `blueprint-tools.configmap.yaml` (proxy providers, whole file); the routes are generated from `access/exposure.yaml` into each tool's own namespace | list of teams per tool (none has a read-only mode, so `viewonly` is not listed) |
+| SSO tools (code-server, ESPHome, MQTT Explorer on `*.hass.lan`; Prowlarr, Sonarr, Radarr, Frigate on `<name>.lan`; CCTV and noVNC on `<name>.ogizhelev.com`, public) | `systems.tools` in `access/access.yaml` → `blueprint-tools.configmap.yaml` (proxy providers, whole file); the routes are generated from `access/exposure.yaml` into each tool's own namespace | list of teams per tool (none has a read-only mode, so `viewonly` is not listed) |
 
 A team that is **not** listed under a system has no access there — and cannot even launch the application in authentik.
 
@@ -67,6 +67,25 @@ refresh token 3 h); tool hosts 3 h; Argo CD UI session 3 h (`users.session.durat
   `blueprint-apps.configmap.yaml` (client id, redirect URIs, `!Env` client secret), add the secret to
   `scripts/authentik-secrets.py` (it seals the same value for authentik and for the tool), then map groups in the tool's
   config. `hack/lint/tests/test_authentik_blueprints.py` fails when an `!Env` key, a secret or an access binding is missing.
+
+## Mobile apps and scripts (no browser login)
+
+A tool behind the proxy outpost answers a request without a session with a redirect to the login page, which a native app or
+a script cannot follow. The proxy providers keep **Intercept header authentication** on (the default), so a client may send
+credentials with every request instead:
+
+1. An `admins` member opens authentik (<https://auth.ogizhelev.com>) → user menu → **Settings → Tokens and app passwords** →
+   **Create Token**, intent **App password**, and copies the key (shown once). Revoke it there to cut the client off.
+2. The client uses **HTTP Basic**: user name = the member's authentik username, password = the app password. Example:
+   `curl --user '<username>' https://frigate.lan/api/version` (type the app password at the prompt).
+   The outpost still checks the application's group binding, so the token only opens tools its owner may open.
+3. The client should keep the cookies the outpost returns; without them every request is re-authenticated (slower, more load
+   on authentik). The Authorization header is removed before the request reaches the tool.
+
+This is how the **Frigate iOS app** signs in: in the app's server settings use `https://frigate.lan` (the LAN certificate is
+signed by the internal CA, which the phone must trust) and enter the basic-auth user name and the app password. An app
+that has no basic-auth/custom-header field cannot use a tool behind the proxy; reach it over the VPN or through Home
+Assistant instead. Bearer tokens are not an option: authentik only takes a JWT issued for the proxy provider there, not an app password.
 
 ## If authentik is down (break-glass)
 

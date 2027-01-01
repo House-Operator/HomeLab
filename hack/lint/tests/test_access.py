@@ -205,6 +205,7 @@ def test_vault_removes_groups_of_teams_that_left_access_yaml(monkeypatch: pytest
     ("change", "message"),
     [
         (lambda t: t.update(host="code.example.com"), "hass.lan"),
+        (lambda t: t.update(host="a.b.ogizhelev.com"), "ogizhelev.com"),
         (lambda t: t.update(host="a.b.hass.lan"), "hass.lan"),
         (lambda t: t.update(host="a.b.lan"), "hass.lan"),
         (lambda t: t.update(host="Sonarr.lan"), "hass.lan"),

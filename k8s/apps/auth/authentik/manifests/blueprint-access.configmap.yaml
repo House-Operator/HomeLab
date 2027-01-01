@@ -88,6 +88,26 @@ data:
       - model: authentik_policies.policybinding
         identifiers:
           order: 10
+          target: !Find [authentik_core.application, [slug, frigate]]
+          group: !KeyOf group-admins
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 10
+          target: !Find [authentik_core.application, [slug, cctv]]
+          group: !KeyOf group-admins
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 10
+          target: !Find [authentik_core.application, [slug, novnc]]
+          group: !KeyOf group-admins
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 10
+          target: !Find [authentik_core.application, [slug, novnc-lan]]
+          group: !KeyOf group-admins
+      - model: authentik_policies.policybinding
+        identifiers:
+          order: 10
           target: !Find [authentik_core.application, [slug, prowlarr]]
           group: !KeyOf group-admins
       - model: authentik_policies.policybinding

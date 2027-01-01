@@ -195,6 +195,31 @@ def test_tool_entry_must_name_an_existing_tool_with_the_same_host(tmp_path: Path
     assert "must be scope 'lan' with lan = other.hass.lan" in capsys.readouterr().err
 
 
+def test_public_sso_tool_needs_a_public_scope_entry_and_stays_out_of_the_lan_certificate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tree(tmp_path)
+    with_tool(root, tool_host="code.example.com")
+    assert run(root) == 1
+    assert "must be scope 'public' with public = code.example.com" in capsys.readouterr().err
+    data = entries()
+    data["entries"]["code"] = {
+        "namespace": "web",
+        "tool": "code",
+        "service": "authentik-server",
+        "port": 80,
+        "backend_namespace": "authentik",
+        "grant_file": "k8s/apps/auth/authentik/manifests/grant.yaml",
+        "scope": "public",
+        "public": "code.example.com",
+        "route_file": "k8s/apps/web/templates/code-httproute.yaml",
+    }
+    (root / exposure.SOURCE).write_text(yaml.safe_dump(data))
+    assert run(root) == 0
+    names = yaml.safe_load((root / exposure.CERT_FILE).read_text())["spec"]["dnsNames"]
+    assert "code.example.com" not in names
+
+
 def test_adding_an_entry_touches_only_its_route_and_the_san_list(tmp_path: Path) -> None:
     """The extension promise: a new deployment = one registry entry, no Gateway / redirect / other route edit."""
     root = tree(tmp_path)

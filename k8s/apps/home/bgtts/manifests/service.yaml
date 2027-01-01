@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: bgtts
+  namespace: bgtts
+  labels:
+    app: bgtts
+spec:
+  ports:
+  - name: wyoming
+    port: 10251
+    targetPort: wyoming
+  selector:
+    app: bgtts
