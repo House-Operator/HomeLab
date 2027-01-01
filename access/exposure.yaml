@@ -73,7 +73,7 @@ entries:
     public: novnc.ogizhelev.com
     route_file: k8s/apps/home/novnc/manifests/httproute.yaml
     note: |
-      noVNC console (VNC to 10.10.4.127:5901) behind authentik SSO, public via the Cloudflare tunnel. The VNC server has no
+      noVNC console (VNC to the server in the SealedSecret novnc-target) behind authentik SSO, public via the Cloudflare tunnel. The VNC server has no
       login worth trusting, so the pod accepts traffic only from the authentik server pods (NetworkPolicy).
 
   novnc-lan:

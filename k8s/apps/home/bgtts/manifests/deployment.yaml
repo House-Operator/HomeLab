@@ -67,6 +67,7 @@ spec:
             memory: 1Gi
         securityContext:
           allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true   # writes go to /tmp (emptyDir) and the /app volume only (HOME=/tmp, no .pyc)
           capabilities:
             drop:
             - ALL
@@ -132,6 +133,7 @@ spec:
             memory: 512Mi
         securityContext:
           allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true   # writes go to /tmp (emptyDir) and the /app volume only (HOME=/tmp, no .pyc)
           capabilities:
             drop:
             - ALL
