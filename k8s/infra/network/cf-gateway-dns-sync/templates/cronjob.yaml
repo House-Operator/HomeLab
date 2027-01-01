@@ -1,0 +1,69 @@
+# Mirrors the Pi-hole local DNS records (*.lan) into Cloudflare Gateway DNS "Override" rules, so that the
+# emergency resolver (172.64.36.1, used by the MikroTik when BOTH Pi-holes are down) still answers local names.
+# Starts SUSPENDED and in DRY_RUN (values.yaml): see README.md for the order (token -> sealed secret -> dry run -> real run).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cf-gateway-dns-sync
+  namespace: {{ .Release.Namespace }}
+spec:
+  suspend: {{ .Values.suspend }}
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: nvidia.com/gpu.present
+                        operator: DoesNotExist
+          containers:
+            - name: sync
+              image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+              command: ["python3", "-I", "/app/sync.py"]
+              env:
+                - name: PYTHONDONTWRITEBYTECODE
+                  value: "1"
+                - name: DRY_RUN
+                  value: {{ .Values.dryRun | quote }}
+                - name: PIHOLE_URL
+                  value: {{ .Values.piholeUrl | quote }}
+                - name: DOMAIN_SUFFIX
+                  value: {{ .Values.domainSuffix | quote }}
+              envFrom:
+                - secretRef:
+                    name: cf-gateway-dns-sync-credentials # CF_API_TOKEN, CF_ACCOUNT_ID, PIHOLE_PASSWORD
+              volumeMounts:
+                - name: script
+                  mountPath: /app
+                  readOnly: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+          volumes:
+            - name: script
+              configMap:
+                name: cf-gateway-dns-sync-script

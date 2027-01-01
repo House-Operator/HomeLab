@@ -1,0 +1,9 @@
+# The sync script lives in files/sync.py (plain Python, stdlib only) and is only copied in here; the CronJob mounts it at /app.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cf-gateway-dns-sync-script
+  namespace: {{ .Release.Namespace }}
+data:
+  sync.py: |
+{{ .Files.Get "files/sync.py" | indent 4 }}
