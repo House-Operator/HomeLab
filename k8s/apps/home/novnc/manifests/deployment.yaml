@@ -1,4 +1,4 @@
-# noVNC: browser console for a VNC server (address in the SealedSecret novnc-target). Reached only through the authentik proxy outpost
+# noVNC: browser console for the VNC server on ubuntu.lan (:5901; resolved by the cluster DNS through Pi-hole). Reached only through the authentik proxy outpost
 # (novnc.ogizhelev.com, access/access.yaml); the NetworkPolicy makes that the only way in.
 apiVersion: apps/v1
 kind: Deployment
@@ -31,13 +31,8 @@ spec:
           image: ghcr.io/wavyland/novnc:latest@sha256:4fa7b95e7d2b6efda6ccf0b009297f347f81b5693059f5d39e8539c9f5337bcd
           args:
             - "6080"
-            - "$(VNC_TARGET)"
+            - ubuntu.lan:5901
           env:
-            - name: VNC_TARGET
-              valueFrom:
-                secretKeyRef:
-                  name: novnc-target
-                  key: target
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
           ports:
