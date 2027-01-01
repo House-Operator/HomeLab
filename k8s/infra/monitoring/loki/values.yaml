@@ -1,0 +1,95 @@
+# Loki — chart grafana/loki. Single binary, filesystem storage, 7 days of logs. Logs come from Alloy (../alloy);
+# Grafana reads them through the Loki datasource in ../kube-prometheus-stack/values.yaml.
+deploymentMode: SingleBinary
+
+loki:
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  limits_config:
+    # Bounded by retention AND by size: the PVC below is not enforced on NFS, so the compactor (retention_enabled)
+    # deleting chunks older than 7 days is the only thing that frees space.
+    retention_period: 168h
+    allow_structured_metadata: true
+    volume_enabled: true
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+  image:
+    # renovate: depName=docker.io/grafana/loki
+    tag: "3.6.21@sha256:466037ae704c3c4403eeb3b7223e26711e7b55b06b0c0f7dcf6edcbe552419fb"
+
+singleBinary:
+  replicas: 1
+  persistence:
+    enabled: true
+    # jbod-nfs (esxi, no redundancy, NFS), like Prometheus (see kube-prometheus-stack): logs are disposable; when esxi is
+    # down Loki blocks on its `hard` mount and Alloy retries, nothing else depends on it. On a corrupt volume delete the PVC.
+    storageClass: jbod-nfs
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+
+# Everything the single-binary mode does not need.
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+ingester:
+  replicas: 0
+querier:
+  replicas: 0
+queryFrontend:
+  replicas: 0
+queryScheduler:
+  replicas: 0
+distributor:
+  replicas: 0
+compactor:
+  replicas: 0
+indexGateway:
+  replicas: 0
+bloomCompactor:
+  replicas: 0
+bloomGateway:
+  replicas: 0
+minio:
+  enabled: false
+gateway:
+  enabled: false
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+sidecar:
+  rules:
+    enabled: false
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+  selfMonitoring:
+    enabled: false
+    grafanaAgent:
+      installOperator: false

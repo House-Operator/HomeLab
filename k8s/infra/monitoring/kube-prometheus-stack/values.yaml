@@ -140,6 +140,15 @@ grafana:
     datasources:
       enabled: true
       resource: configmap
+  # Logs: Alloy (../alloy) ships every pod's logs to Loki (../loki); this is the datasource for them.
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki.monitoring.svc:3100
+      jsonData:
+        maxLines: 1000
   initChownData:
     image:
       # renovate: depName=docker.io/library/busybox
