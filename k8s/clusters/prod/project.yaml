@@ -20,6 +20,7 @@ spec:
     - ghcr.io/sergelogvinov/charts
     - ghcr.io/darkcitylab/charts
     - https://prometheus-community.github.io/helm-charts
+    - https://grafana.github.io/helm-charts
     - https://kubernetes-sigs.github.io/external-dns
     - https://kubernetes-sigs.github.io/metrics-server
     - https://kubernetes-sigs.github.io/descheduler
