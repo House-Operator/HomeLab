@@ -1,0 +1,42 @@
+# Fail-closed web UI/API: Frigate has no login of its own here (auth is off) - browsers and the iOS app come in through the
+# authentik proxy outpost (https://frigate.lan, access/access.yaml), so port 5000 admits ONLY the authentik server pods plus the
+# in-cluster clients that talk to the Service directly: Home Assistant (haos, frigate.frigate.svc:5000), Prometheus (monitoring,
+# ServiceMonitor) and the json-exporter in this namespace. RTSP restream (8554) and WebRTC (8555, LoadBalancer 10.10.4.62)
+# keep working for every client: a rule without `from` allows all sources on those ports.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frigate
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: frigate
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.ssoProxy.namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: authentik
+              app.kubernetes.io/component: server
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: haos
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+        - podSelector: {}
+      ports:
+        - port: 5000
+          protocol: TCP
+    - ports:
+        - port: 8554
+          protocol: TCP
+        - port: 8555
+          protocol: TCP
+        - port: 8555
+          protocol: UDP

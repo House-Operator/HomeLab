@@ -1,0 +1,44 @@
+# noVNC: browser console for the VNC server 10.10.4.127:5901. Reached only through the authentik proxy outpost
+# (novnc.ogizhelev.com, access/access.yaml); the NetworkPolicy makes that the only way in.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: novnc
+  namespace: novnc
+  labels:
+    app: novnc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: novnc
+  template:
+    metadata:
+      labels:
+        app: novnc
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
+      containers:
+        - name: novnc
+          image: ghcr.io/wavyland/novnc:latest@sha256:4fa7b95e7d2b6efda6ccf0b009297f347f81b5693059f5d39e8539c9f5337bcd
+          args:
+            - "6080"
+            - "10.10.4.127:5901"
+          ports:
+            - name: http
+              containerPort: 6080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi

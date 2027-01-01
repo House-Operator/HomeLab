@@ -54,6 +54,23 @@ systems:
       host: mqtt.hass.lan
       upstream: http://mqtt-explorer.haos.svc.cluster.local:4000
       teams: [admins]
+    # Cameras and consoles. Admins only (ViewOnly has no camera access yet). The Frigate iOS app cannot follow a login redirect: it
+    # authenticates to the outpost with HTTP Basic + an authentik app password (see docs/access.md, "Mobile apps and scripts").
+    frigate:
+      title: Frigate
+      host: frigate.lan
+      upstream: http://frigate.frigate.svc.cluster.local:5000
+      teams: [admins]
+    cctv:
+      title: CCTV (Hikvision NVR)
+      host: cctv.ogizhelev.com
+      upstream: http://cctv.temp-network.svc.cluster.local:8081
+      teams: [admins]
+    novnc:
+      title: noVNC
+      host: novnc.ogizhelev.com
+      upstream: http://novnc.novnc.svc.cluster.local:80
+      teams: [admins]
     # The media stack (k8s/apps/media/media-stack): the arr UIs have no login of their own (AUTH__METHOD=External).
     # Admins only: none of them has a read-only mode. Watching/requesting is Jellyfin / Seerr (their own accounts).
     prowlarr:

@@ -83,6 +83,75 @@ data:
           meta_launch_url: https://mqtt.hass.lan/
           open_in_new_tab: true
       - model: authentik_providers_proxy.proxyprovider
+        id: provider-frigate
+        identifiers:
+          name: HomeLab - Frigate
+        attrs:
+          mode: proxy
+          external_host: https://frigate.lan
+          internal_host: http://frigate.frigate.svc.cluster.local:5000
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: frigate
+        attrs:
+          name: Frigate
+          provider: !KeyOf provider-frigate
+          meta_launch_url: https://frigate.lan/
+          open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
+        id: provider-cctv
+        identifiers:
+          name: HomeLab - CCTV (Hikvision NVR)
+        attrs:
+          mode: proxy
+          external_host: https://cctv.ogizhelev.com
+          internal_host: http://cctv.temp-network.svc.cluster.local:8081
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: cctv
+        attrs:
+          name: CCTV (Hikvision NVR)
+          provider: !KeyOf provider-cctv
+          meta_launch_url: https://cctv.ogizhelev.com/
+          open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
+        id: provider-novnc
+        identifiers:
+          name: HomeLab - noVNC
+        attrs:
+          mode: proxy
+          external_host: https://novnc.ogizhelev.com
+          internal_host: http://novnc.novnc.svc.cluster.local:80
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          property_mappings:
+            - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/proxy/scope-proxy]]
+          # Group changes are only seen at sign-in, so the session is short.
+          access_token_validity: hours=3
+          refresh_token_validity: hours=3
+      - model: authentik_core.application
+        identifiers:
+          slug: novnc
+        attrs:
+          name: noVNC
+          provider: !KeyOf provider-novnc
+          meta_launch_url: https://novnc.ogizhelev.com/
+          open_in_new_tab: true
+      - model: authentik_providers_proxy.proxyprovider
         id: provider-prowlarr
         identifiers:
           name: HomeLab - Prowlarr
@@ -259,6 +328,9 @@ data:
             - !KeyOf provider-code
             - !KeyOf provider-esphome
             - !KeyOf provider-mqtt
+            - !KeyOf provider-frigate
+            - !KeyOf provider-cctv
+            - !KeyOf provider-novnc
             - !KeyOf provider-prowlarr
             - !KeyOf provider-sonarr
             - !KeyOf provider-qbittorrent

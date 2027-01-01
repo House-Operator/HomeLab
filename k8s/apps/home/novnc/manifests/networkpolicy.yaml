@@ -1,0 +1,25 @@
+# Fail-closed: noVNC has NO login of its own (it opens a VNC session) - access is authentik SSO (proxy provider on the embedded
+# outpost of k8s/apps/auth/authentik, https://novnc.ogizhelev.com), so this port must be reachable ONLY from the authentik server pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: novnc
+  namespace: novnc
+spec:
+  podSelector:
+    matchLabels:
+      app: novnc
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: authentik
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: authentik
+              app.kubernetes.io/component: server
+      ports:
+        - port: 6080
+          protocol: TCP

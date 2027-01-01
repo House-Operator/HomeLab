@@ -26,11 +26,55 @@ unmanaged:
 entries:
   frigate:
     namespace: frigate
-    service: frigate
-    port: 5000
+    tool: frigate
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
     scope: lan
     lan: frigate.lan
     route_file: k8s/apps/media/frigate/templates/httproute.yaml
+    note: |
+      Frigate behind authentik SSO (outpost proxies to the upstream in access/access.yaml). Home Assistant and the metrics
+      exporter talk to the Service directly (frigate.frigate.svc:5000), not through this route. The Frigate iOS app signs in to
+      the outpost with HTTP Basic + an authentik app password (docs/access.md).
+
+  cctv:
+    namespace: temp-network
+    tool: cctv
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: public
+    public: cctv.ogizhelev.com
+    route_file: k8s/infra/network/temp-network/manifests/cctv-httproute.yaml
+    annotations:
+      monitoring.homelab.io/alert-contacts: "8307662"
+      monitoring.homelab.io/enabled: "true"
+      monitoring.homelab.io/monitor-name: cctv
+      monitoring.homelab.io/path: /
+    note: |
+      cctv.ogizhelev.com proxies a REMOTE Hikvision NVR that we only consume (not ours: no control over its firmware,
+      credentials or its WAN port-forward). Public via the Cloudflare tunnel, so the authentik login (outpost in front of the
+      Service `cctv`, whose EndpointSlice points at the NVR) is the only way in: no login page of the NVR is ever exposed.
+      The tunnel->NVR leg is plain HTTP over the internet (the NVR offers nothing else); use a dedicated low-privilege viewer
+      account on the NVR. The uptime monitor on this route sees the authentik login redirect; the direct `cams` monitor
+      (cams-monitor.yaml) still tracks the NVR itself.
+
+  novnc:
+    namespace: novnc
+    tool: novnc
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: public
+    public: novnc.ogizhelev.com
+    route_file: k8s/apps/home/novnc/manifests/httproute.yaml
+    note: |
+      noVNC console (VNC to 10.10.4.127:5901) behind authentik SSO, public via the Cloudflare tunnel. The VNC server has no
+      login worth trusting, so the pod accepts traffic only from the authentik server pods (NetworkPolicy).
 
   zigbee2mqtt:
     namespace: zigbee2mqtt

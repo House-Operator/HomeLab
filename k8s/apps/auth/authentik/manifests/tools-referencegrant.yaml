@@ -9,10 +9,19 @@ spec:
   from:
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
+      namespace: frigate
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
       namespace: haos
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
       namespace: media-stack
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: novnc
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: temp-network
   to:
     - group: ""
       kind: Service

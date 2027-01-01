@@ -169,8 +169,12 @@ def validate(data: dict[str, Any], root: Path) -> list[str]:
         if tool in claimed:
             errors.append(f"{where}: tool '{tool}' is also the tool of entry {claimed[tool]}")
         claimed[tool] = name
-        if spec.get("scope") != "lan" or spec.get("lan") != known[tool].get("host"):
-            errors.append(f"{where}: must be scope 'lan' with lan = {known[tool].get('host')} (the host in {ACCESS})")
+        tool_host = str(known[tool].get("host"))
+        if tool_host.endswith(".lan"):
+            if spec.get("scope") != "lan" or spec.get("lan") != tool_host:
+                errors.append(f"{where}: must be scope 'lan' with lan = {tool_host} (the host in {ACCESS})")
+        elif spec.get("scope") != "public" or spec.get("public") != tool_host:
+            errors.append(f"{where}: must be scope 'public' with public = {tool_host} (the host in {ACCESS})")
     for tool in known:
         if tool not in claimed:
             errors.append(f"{ACCESS}: tool '{tool}' has no entry with `tool: {tool}` in {SOURCE} (it would have no route)")

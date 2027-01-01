@@ -80,3 +80,7 @@ models:
   #   url: https://github.com/ultralytics/assets/releases/download/v8.4.0/yolov8x.onnx
   #   path: /config/model_cache/custom/yolov8x.onnx
   #   sha256: "fd6787fbef379d84120e258b09742e8d378ea8fdc40e4b8754e11a905dff2f77"
+
+# Namespace of the authentik server pods (k8s/apps/auth/authentik; their embedded outpost is the SSO front door for frigate.lan).
+ssoProxy:
+  namespace: authentik

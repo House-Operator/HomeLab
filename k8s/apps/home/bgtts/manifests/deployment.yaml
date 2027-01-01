@@ -1,0 +1,155 @@
+# bgtts - Bulgarian text-to-speech for Home Assistant (Wyoming protocol, tcp/10251, Service `bgtts`).
+# The init container downloads + verifies the model bundle once into the `bgtts-app-nfs` PVC (marker file
+# /app/.ready-1.0.0); the server then runs from that volume. Adopted from the hand-applied resources (no functional change).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bgtts
+  namespace: bgtts
+  labels:
+    app: bgtts
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bgtts
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: bgtts
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - -m
+        - wyoming_bgtts
+        - --uri
+        - tcp://0.0.0.0:10251
+        - --voice
+        - F5
+        - --threads
+        - '4'
+        command:
+        - /app/venv/bin/python
+        env:
+        - name: PYTHONPATH
+          value: /app/bgtts-home-assistant-pi5-1.0.0/bgtts/src
+        - name: PYTHONUNBUFFERED
+          value: '1'
+        - name: PYTHONDONTWRITEBYTECODE
+          value: '1'
+        - name: OPENBLAS_NUM_THREADS
+          value: '1'
+        - name: HOME
+          value: /tmp
+        image: docker.io/library/python:3.11-bookworm@sha256:1075dd7bc5eea84e15708f947efe0c6dbeb163fffc12b4868bb8bb0820cdf13a
+        livenessProbe:
+          failureThreshold: 6
+          periodSeconds: 30
+          tcpSocket:
+            port: wyoming
+        name: bgtts
+        ports:
+        - containerPort: 10251
+          name: wyoming
+        readinessProbe:
+          failureThreshold: 3
+          periodSeconds: 10
+          tcpSocket:
+            port: wyoming
+        resources:
+          limits:
+            memory: 2Gi
+          requests:
+            cpu: '2'
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          failureThreshold: 60
+          periodSeconds: 5
+          tcpSocket:
+            port: wyoming
+        volumeMounts:
+        - mountPath: /app
+          name: app
+          readOnly: true
+        - mountPath: /tmp
+          name: tmp
+        workingDir: /app/bgtts-home-assistant-pi5-1.0.0/bgtts
+      initContainers:
+      - args:
+        - |
+          set -eu
+          cd /app
+          ready=/app/.ready-1.0.0
+          if [ -f "$ready" ]; then echo "already set up"; exit 0; fi
+          ldconfig -p | grep -q 'libgomp.so.1' || { echo "libgomp.so.1 is missing in this image: onnxruntime cannot load"; exit 1; }
+          rm -rf bgtts-home-assistant-pi5-1.0.0 venv bundle.tar bundle.tar.part
+          python - <<'PY'
+          import hashlib, urllib.request
+          url = "https://huggingface.co/beleata74/BgTTS-40M-Engram-Loop-Home-Assistant/resolve/v1.0.0/releases/bgtts-home-assistant-pi5-1.0.0.tar"
+          sha256 = "c6b0f3cda51fcb8e8d18818813c2543040d84638ea1f6208ee60858509961573"
+          size = 408514560
+          digest = hashlib.sha256()
+          total = 0
+          with urllib.request.urlopen(url, timeout=120) as source, open("bundle.tar.part", "wb") as out:
+              while chunk := source.read(1 << 20):
+                  out.write(chunk)
+                  digest.update(chunk)
+                  total += len(chunk)
+          if total != size or digest.hexdigest() != sha256:
+              raise SystemExit(f"download failed the size / SHA256 check ({total} bytes)")
+          print("downloaded and verified", total, "bytes")
+          PY
+          mv bundle.tar.part bundle.tar
+          tar -xf bundle.tar
+          rm bundle.tar
+          python -m venv venv
+          venv/bin/pip install --no-cache-dir -r bgtts-home-assistant-pi5-1.0.0/bgtts/requirements.txt
+          touch "$ready"
+          echo "setup done"
+        command:
+        - bash
+        - -c
+        env:
+        - name: HOME
+          value: /tmp
+        - name: PIP_DISABLE_PIP_VERSION_CHECK
+          value: '1'
+        image: docker.io/library/python:3.11-bookworm@sha256:1075dd7bc5eea84e15708f947efe0c6dbeb163fffc12b4868bb8bb0820cdf13a
+        name: setup
+        resources:
+          limits:
+            memory: 1Gi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - mountPath: /app
+          name: app
+        - mountPath: /tmp
+          name: tmp
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: app
+        persistentVolumeClaim:
+          claimName: bgtts-app-nfs
+      - emptyDir: {}
+        name: tmp
