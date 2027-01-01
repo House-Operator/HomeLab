@@ -1,5 +1,5 @@
 # Local DNS records only (dns.hosts + dns.cnameRecords, the records external-dns and the Pi-hole UI write) 10.10.6.6 -> 10.10.6.20, every
-# minute, so a new name resolves on the replica within ~1 minute. No gravity here (cronjob.yaml runs the full sync + gravity hourly).
+# 5 minutes (each run reloads the replica's config, which briefly stops its DNS), so a new name resolves on the replica within ~5 minutes. No gravity here (cronjob.yaml runs the full sync + gravity hourly).
 # Selective sync only applies with FULL_SYNC=false; the config keys are relative to the `dns` section and case sensitive.
 apiVersion: batch/v1
 kind: CronJob
@@ -7,7 +7,7 @@ metadata:
   name: nebula-sync-dns
   namespace: nebula-sync
 spec:
-  schedule: "* * * * *"
+  schedule: "*/5 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
