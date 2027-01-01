@@ -6,7 +6,7 @@ dashboard **Logs > Logs** (or Explore > Loki).
 ## MikroTik syslog
 
 The router sends syslog to `10.10.4.65` (Service `alloy-syslog`, Cilium LB-IPAM, UDP 514 -> Alloy 5514, TCP 514 -> Alloy 5515). Logs arrive with the
-labels `source="mikrotik"`, `host` (router identity) and `severity`.
+labels `source="mikrotik"`, `host` (router identity) and `severity`. Read them in Grafana: dashboard **Logs > MikroTik logs**.
 
 RouterOS (`bsd-syslog=yes` makes the message RFC 3164, which is what Alloy parses):
 
