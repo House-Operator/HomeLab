@@ -76,6 +76,20 @@ entries:
       noVNC console (VNC to 10.10.4.127:5901) behind authentik SSO, public via the Cloudflare tunnel. The VNC server has no
       login worth trusting, so the pod accepts traffic only from the authentik server pods (NetworkPolicy).
 
+  novnc-lan:
+    namespace: novnc
+    tool: novnc-lan
+    service: authentik-server
+    port: 80
+    backend_namespace: authentik
+    grant_file: k8s/apps/auth/authentik/manifests/tools-referencegrant.yaml
+    scope: lan
+    lan: novnc.lan
+    route_file: k8s/apps/home/novnc/manifests/httproute-lan.yaml
+    note: |
+      noVNC on the LAN (novnc.lan, Pi-hole DNS via external-dns): a second authentik tool with the same upstream as
+      novnc.ogizhelev.com, because the outpost matches applications by host.
+
   zigbee2mqtt:
     namespace: zigbee2mqtt
     service: zigbee2mqtt

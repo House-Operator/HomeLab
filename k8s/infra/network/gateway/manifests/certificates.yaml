@@ -78,6 +78,7 @@ spec:
     - lpr.lan
     - maintainerr.lan
     - mqtt.hass.lan
+    - novnc.lan
     - prowlarr.lan
     - qbittorrent.lan
     - radarr.lan

@@ -71,6 +71,12 @@ systems:
       host: novnc.ogizhelev.com
       upstream: http://novnc.novnc.svc.cluster.local:80
       teams: [admins]
+    # The outpost routes by host, so the LAN name is a second tool (same upstream, same teams).
+    novnc-lan:
+      title: noVNC (LAN)
+      host: novnc.lan
+      upstream: http://novnc.novnc.svc.cluster.local:80
+      teams: [admins]
     # The media stack (k8s/apps/media/media-stack): the arr UIs have no login of their own (AUTH__METHOD=External).
     # Admins only: none of them has a read-only mode. Watching/requesting is Jellyfin / Seerr (their own accounts).
     prowlarr:
