@@ -23,6 +23,16 @@ alloy:
       memory: 128Mi
     limits:
       memory: 384Mi
+  # Syslog from the MikroTik router (see README.md): non-privileged ports (udp 5514, tcp 5515), exposed on LAN by manifests/syslog-service.yaml.
+  extraPorts:
+    - name: syslog-udp
+      port: 5514
+      targetPort: 5514
+      protocol: UDP
+    - name: syslog-tcp
+      port: 5515
+      targetPort: 5515
+      protocol: TCP
   extraEnv:
     - name: NODE_NAME
       valueFrom:
@@ -73,6 +83,39 @@ alloy:
           regex         = "(.+)"
           target_label  = "app"
         }
+      }
+
+      // RouterOS logs (RFC 3164 with `bsd-syslog=yes`). Labels: source=mikrotik, host (router identity), severity.
+      loki.relabel "syslog" {
+        forward_to = []
+
+        rule {
+          source_labels = ["__syslog_message_hostname"]
+          target_label  = "host"
+        }
+        rule {
+          source_labels = ["__syslog_message_severity"]
+          target_label  = "severity"
+        }
+      }
+
+      loki.source.syslog "mikrotik" {
+        listener {
+          address                        = "0.0.0.0:5514"
+          protocol                       = "udp"
+          syslog_format                  = "rfc3164"
+          rfc3164_default_to_current_year = true
+          labels                         = { job = "syslog", source = "mikrotik" }
+        }
+        listener {
+          address                        = "0.0.0.0:5515"
+          protocol                       = "tcp"
+          syslog_format                  = "rfc3164"
+          rfc3164_default_to_current_year = true
+          labels                         = { job = "syslog", source = "mikrotik" }
+        }
+        relabel_rules = loki.relabel.syslog.rules
+        forward_to    = [loki.write.loki.receiver]
       }
 
       loki.source.kubernetes "pods" {
