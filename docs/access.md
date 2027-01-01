@@ -72,20 +72,23 @@ refresh token 3 h); tool hosts 3 h; Argo CD UI session 3 h (`users.session.durat
 
 A tool behind the proxy outpost answers a request without a session with a redirect to the login page, which a native app or
 a script cannot follow. The proxy providers keep **Intercept header authentication** on (the default), so a client may send
-credentials with every request instead:
+credentials with every request instead: `Authorization: Basic base64(<authentik username>:<app password>)`.
 
-1. An `admins` member opens authentik (<https://auth.ogizhelev.com>) → user menu → **Settings → Tokens and app passwords** →
-   **Create Token**, intent **App password**, and copies the key (shown once). Revoke it there to cut the client off.
-2. The client uses **HTTP Basic**: user name = the member's authentik username, password = the app password. Example:
-   `curl --user '<username>' https://frigate.lan/api/version` (type the app password at the prompt).
-   The outpost still checks the application's group binding, so the token only opens tools its owner may open.
+1. Create the app password (shown once, never on screen or in chat): `scripts/authentik-app-password.sh` (it runs in the
+   authentik pod through your kubeconfig, so it works although the login page only offers GitHub). It copies the
+   base64 value to the clipboard; run it again to rotate (the old password stops working at once); `--delete` revokes it.
+   Without the script: authentik → user menu → Settings → Tokens and app passwords → Create, intent **App password**.
+2. Give the client the header `Authorization: Basic <the copied value>`. Check it:
+   `curl -i -H "Authorization: Basic <value>" https://frigate.lan/api/version` (200 = in; a redirect to GitHub = the header was not sent).
+   The outpost still checks the application's group binding, so the token only opens tools its owner may open, and it strips
+   the header before the request reaches the tool.
 3. The client should keep the cookies the outpost returns; without them every request is re-authenticated (slower, more load
-   on authentik). The Authorization header is removed before the request reaches the tool.
+   on authentik).
 
-This is how the **Frigate iOS app** signs in: in the app's server settings use `https://frigate.lan` (the LAN certificate is
-signed by the internal CA, which the phone must trust) and enter the basic-auth user name and the app password. An app
-that has no basic-auth/custom-header field cannot use a tool behind the proxy; reach it over the VPN or through Home
-Assistant instead. Bearer tokens are not an option: authentik only takes a JWT issued for the proxy provider there, not an app password.
+**Frigate iOS app** (a Dart app with a custom-headers setting): server `https://frigate.lan` (the LAN certificate is signed by
+the internal CA, which the phone must trust), custom header as above, and no Frigate user name/password: Frigate's own login is
+off behind the proxy, and the app's own `POST /api/login` gets a 302 to GitHub unless the header is sent. Bearer tokens are
+not an option: authentik only takes a JWT issued for the proxy provider there, not an app password.
 
 ## If authentik is down (break-glass)
 
