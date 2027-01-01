@@ -57,6 +57,7 @@ class FakeWorld:
         self.writes: list[str] = []
         self.failures: dict[str, list[tuple[int, dict[str, str]]]] = {}  # "METHOD path-prefix" -> answers
         self.requests: list[str] = []
+        self.no_password = False
         self.echo_pad = -1  # >= 0: error answers echo the credentials they were sent, after this padding
 
     def add_rule(self, name: str, traffic: str, ips: list[str], precedence: int = 5000) -> str:
@@ -101,11 +102,15 @@ def make_handler(world: FakeWorld) -> type[BaseHTTPRequestHandler]:
             if self.path.startswith("/api/auth"):
                 if method == "POST":
                     ok = body == {"password": PASSWORD}
-                    self._send(200, {"session": {"sid": "sid-1"} if ok else {"sid": None}})
+                    if world.no_password:
+                        session = {"valid": True, "sid": None, "message": "no password set"}
+                    else:
+                        session = {"valid": True, "sid": "sid-1"} if ok else {"valid": False, "sid": None, "message": "password incorrect"}
+                    self._send(200, {"session": session})
                 else:
                     self._send(204, None)
             elif self.path.startswith("/api/config/dns/"):
-                assert self.headers.get("sid") == "sid-1"
+                assert world.no_password or self.headers.get("sid") == "sid-1"
                 key = self.path.rsplit("/", 1)[1]
                 value = world.hosts if key == "hosts" else world.cnames
                 self._send(200, {"config": {"dns": {key: value}}})
@@ -329,7 +334,7 @@ def test_a_failing_change_does_not_stop_the_others_and_fails_the_run(world: tupl
 def test_a_refused_pihole_login_is_a_clear_error(world: tuple[FakeWorld, str], secrets_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
     (secrets_dir / "PIHOLE_PASSWORD").write_text("wrong")
     assert run(secrets_dir, world[1]) == 1
-    assert "login was refused" in caplog.text
+    assert "login was refused (password incorrect)" in caplog.text
 
 
 def test_a_missing_or_empty_secret_fails_cleanly(world: tuple[FakeWorld, str], secrets_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -407,3 +412,12 @@ def test_an_unexpected_exception_is_reported_by_type_only(world: tuple[FakeWorld
     assert "unexpected RuntimeError" in caplog.text
     assert TOKEN not in caplog.text
     assert PASSWORD not in caplog.text
+
+
+def test_a_pihole_without_a_password_needs_no_login_but_is_flagged(world: tuple[FakeWorld, str], secrets_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
+    state, base = world
+    state.no_password = True
+    assert run(secrets_dir, base) == 0
+    assert "no password is set" in caplog.text
+    assert len(state.rules) == 4
+    assert not any(request.startswith("DELETE /api/auth") for request in state.requests)
