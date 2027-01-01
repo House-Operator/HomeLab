@@ -1,0 +1,7 @@
+apiVersion: v2
+name: cf-gateway-dns-sync
+description: >-
+  Mirrors the Pi-hole local DNS records (*.lan) into Cloudflare Gateway DNS Override rules, so the emergency resolver the
+  router falls back to (172.64.36.1, when both Pi-holes are down) still answers the local names. CronJob + script ConfigMap.
+type: application
+version: 0.1.0
