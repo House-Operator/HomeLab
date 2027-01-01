@@ -407,22 +407,32 @@ class PiHoleClient:
             ),
             "login",
         )
-        session = answer.get("session")
-        sid = _object(session, "login session").get("sid") if session is not None else None
-        if not isinstance(sid, str) or not sid:
-            raise ApiError("Pi-hole: login was refused (wrong app password?)")
-        self._masker.add(sid)  # the session id is a credential too
-        headers = {"sid": sid}
+        session = _object(answer.get("session"), "login session")
+        sid = session.get("sid")
+        if isinstance(sid, str) and sid:
+            self._masker.add(sid)  # the session id is a credential too
+            headers = {"sid": sid}
+        elif session.get("valid") is True:
+            # a Pi-hole without a web password needs no login: it answers "valid" without a sid
+            log.warning("Pi-hole: no password is set, so its API is open (set one)")
+            headers = {}
+        else:
+            reason = self._masker.mask(str(session.get("message") or "no reason given"))
+            raise ApiError(f"Pi-hole: login was refused ({reason}); check PIHOLE_PASSWORD")
         try:
             yield headers
         finally:
-            try:
-                self._http.request("DELETE", f"{self._base}/api/auth", "logout", headers=headers)
-            except ApiError:
-                # A failed logout must not fail the run: the records are already read and the
-                # Pi-hole session expires on its own. The error text is dropped on purpose (it
-                # names the host).
-                log.warning("Pi-hole: logout failed (ignored)")
+            if headers:
+                self._logout(headers)
+
+    def _logout(self, headers: Mapping[str, str]) -> None:
+        try:
+            self._http.request("DELETE", f"{self._base}/api/auth", "logout", headers=headers)
+        except ApiError:
+            # A failed logout must not fail the run: the records are already read and the
+            # Pi-hole session expires on its own. The error text is dropped on purpose (it
+            # names the host).
+            log.warning("Pi-hole: logout failed (ignored)")
 
     def _dns_setting(self, headers: Mapping[str, str], key: str) -> list[str]:
         answer = self._http.request(
