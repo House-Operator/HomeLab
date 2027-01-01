@@ -1,5 +1,5 @@
 # Full sync (adlists, groups, clients, settings ...) 10.10.6.6 -> 10.10.6.20, then gravity on both. Hourly: every run re-downloads all
-# adlists (~3.8M domains) on the primary AND the replica. The local DNS records are synced every minute by cronjob-dns.yaml.
+# adlists (~3.8M domains) on the primary AND the replica. The local DNS records are synced every 5 minutes by cronjob-dns.yaml.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
