@@ -60,12 +60,15 @@ class FakeWorld:
         self.no_password = False
         self.echo_pad = -1  # >= 0: error answers echo the credentials they were sent, after this padding
 
-    def add_rule(self, name: str, traffic: str, ips: list[str], precedence: int = 5000) -> str:
+    def add_rule(
+        self, name: str, traffic: str, ips: list[str], precedence: int = 5000, action: str = "override",
+        settings: dict[str, Any] | None = None,
+    ) -> str:
         rule_id = f"id{self.next_id}"
         self.next_id += 1
         self.rules[rule_id] = {
-            "id": rule_id, "name": name, "traffic": traffic, "enabled": True, "action": "override",
-            "rule_settings": {"override_ips": ips}, "precedence": precedence,
+            "id": rule_id, "name": name, "traffic": traffic, "enabled": True, "action": action,
+            "rule_settings": settings if settings is not None else {"override_ips": ips}, "precedence": precedence,
         }
         return rule_id
 
@@ -126,12 +129,15 @@ def make_handler(world: FakeWorld) -> type[BaseHTTPRequestHandler]:
                 self._send(200, {"success": True, "result": list(world.rules.values())})
             elif method == "POST" and body is not None:
                 world.writes.append(f"POST {body['name']}")
-                created = world.add_rule(body["name"], body["traffic"], body["rule_settings"]["override_ips"], body["precedence"])
+                created = world.add_rule(
+                    body["name"], body["traffic"], body["rule_settings"].get("override_ips", []), body["precedence"],
+                    action=body["action"], settings=body["rule_settings"],
+                )
                 self._send(200, {"success": True, "result": world.rules[created]})
             elif method == "PUT" and body is not None:
                 world.writes.append(f"PUT {body['name']}")
                 world.rules[rule_id].update(
-                    traffic=body["traffic"], enabled=True, action="override",
+                    traffic=body["traffic"], enabled=True, action=body["action"],
                     rule_settings=body["rule_settings"], precedence=body["precedence"],
                 )
                 self._send(200, {"success": True, "result": world.rules[rule_id]})
@@ -236,9 +242,16 @@ def test_first_run_creates_one_rule_per_ip_set_and_a_second_run_writes_nothing(
     state, base = world
     assert run(secrets_dir, base) == 0
     by_name = {rule["name"]: rule for rule in state.rules.values()}
-    assert sorted(by_name) == ["homelab-lan 10.10.4.60", "homelab-lan 10.10.4.61", "homelab-lan 10.10.4.62", "homelab-lan 10.10.6.6"]
+    assert sorted(by_name) == ["homelab-lan 10.10.4.60", "homelab-lan 10.10.4.61", "homelab-lan 10.10.4.62", "homelab-lan 10.10.6.6", "homelab-lan AAAA"]
     assert by_name["homelab-lan 10.10.4.60"]["traffic"] == 'dns.fqdn in {"argocd.lan" "grafana.lan" "hass.lan"}'
-    assert [r["precedence"] for r in sorted(by_name.values(), key=lambda r: r["precedence"])][0] == 5000
+    aaaa = by_name["homelab-lan AAAA"]
+    assert (aaaa["action"], aaaa["rule_settings"]) == ("block", {"block_page_enabled": False})
+    assert aaaa["traffic"] == (
+        'dns.fqdn in {"argocd.lan" "frigate.lan" "grafana.lan" "hass.lan" "mqtt.lan" "pi.lan"}'
+        ' and dns.query_rtype == "AAAA"'
+    )
+    others = [rule["precedence"] for name, rule in by_name.items() if name != "homelab-lan AAAA"]
+    assert aaaa["precedence"] == 4999 < min(others)  # evaluated before every override
     state.writes.clear()
     assert run(secrets_dir, base) == 0
     assert state.writes == []
@@ -254,7 +267,9 @@ def test_a_name_removed_from_the_pihole_leaves_its_rule_and_an_emptied_rule_is_d
     state.hosts[state.hosts.index("10.10.4.60 hass.lan grafana.lan")] = "10.10.4.60 hass.lan"
     state.hosts = [h for h in state.hosts if "mqtt.lan" not in h]  # the only name of 10.10.4.61
     assert run(secrets_dir, base) == 0
-    assert sorted(state.writes) == ["DELETE homelab-lan 10.10.4.61", "PUT homelab-lan 10.10.4.60"]
+    assert sorted(state.writes) == [
+        "DELETE homelab-lan 10.10.4.61", "PUT homelab-lan 10.10.4.60", "PUT homelab-lan AAAA",
+    ]
     names = {rule["name"]: rule for rule in state.rules.values()}
     assert "homelab-lan 10.10.4.61" not in names
     assert names["homelab-lan 10.10.4.60"]["traffic"] == 'dns.fqdn in {"argocd.lan" "hass.lan"}'
@@ -273,7 +288,7 @@ def test_duplicate_and_foreign_rules_are_handled_and_only_owned_rules_are_touche
     assert foreign in state.rules
     assert stale not in state.rules
     owned = [r["name"] for r in state.rules.values() if r["name"].startswith("homelab-lan ")]
-    assert sorted(owned) == sorted(set(owned)) == ["homelab-lan 10.10.4.60", "homelab-lan 10.10.4.61", "homelab-lan 10.10.4.62", "homelab-lan 10.10.6.6"]
+    assert sorted(owned) == sorted(set(owned)) == ["homelab-lan 10.10.4.60", "homelab-lan 10.10.4.61", "homelab-lan 10.10.4.62", "homelab-lan 10.10.6.6", "homelab-lan AAAA"]
 
 
 def test_dry_run_is_the_default_and_writes_nothing(world: tuple[FakeWorld, str], secrets_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -327,8 +342,8 @@ def test_a_failing_change_does_not_stop_the_others_and_fails_the_run(world: tupl
     state, base = world
     state.failures["POST /client/v4"] = [(400, {})]
     assert run(secrets_dir, base) == 1
-    assert len(state.rules) == 3  # 4 wanted, the first create was refused, the other three went through
-    assert "1 of 4 change(s) failed" in caplog.text
+    assert len(state.rules) == 4  # 5 wanted, the first create was refused, the other four went through
+    assert "1 of 5 change(s) failed" in caplog.text
 
 
 def test_a_refused_pihole_login_is_a_clear_error(world: tuple[FakeWorld, str], secrets_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -419,5 +434,67 @@ def test_a_pihole_without_a_password_needs_no_login_but_is_flagged(world: tuple[
     state.no_password = True
     assert run(secrets_dir, base) == 0
     assert "no password is set" in caplog.text
-    assert len(state.rules) == 4
+    assert len(state.rules) == 5
     assert not any(request.startswith("DELETE /api/auth") for request in state.requests)
+
+
+# --------------------------------------------------------------------------- the AAAA rule
+
+
+def test_pure_builder_adds_the_aaaa_block_rule_only_when_asked() -> None:
+    records = sync.parse_host_records(["10.0.0.2 b.lan a.lan", "10.0.0.3 c.lan"])
+    without = sync.build_desired_rules(records, "p ", 100)
+    assert list(without) == ["p 10.0.0.2", "p 10.0.0.3"]
+    rules = sync.build_desired_rules(records, "p ", 100, block_aaaa=True)
+    aaaa = rules["p AAAA"]
+    assert (aaaa.action, aaaa.ips, aaaa.precedence) == ("block", (), 99)
+    assert aaaa.hostnames == ("a.lan", "b.lan", "c.lan")
+    assert aaaa.traffic == 'dns.fqdn in {"a.lan" "b.lan" "c.lan"} and dns.query_rtype == "AAAA"'
+    assert sync.build_desired_rules({}, "p ", 100, block_aaaa=True) == {}
+
+
+def test_a_wrong_action_or_a_block_page_makes_an_existing_rule_match_no_more() -> None:
+    desired = sync.build_desired_rules(sync.parse_host_records(["10.0.0.2 a.lan"]), "p ", 100, block_aaaa=True)["p AAAA"]
+    good = sync.GatewayRule.from_json({
+        "id": "1", "name": "p AAAA", "traffic": desired.traffic, "enabled": True, "action": "block",
+        "rule_settings": {"block_page_enabled": False}, "precedence": 99,
+    })
+    assert good.matches(desired)
+    page = sync.GatewayRule.from_json({
+        "id": "1", "name": "p AAAA", "traffic": desired.traffic, "enabled": True, "action": "block",
+        "rule_settings": {"block_page_enabled": True}, "precedence": 99,
+    })
+    assert not page.matches(desired)
+    override = sync.GatewayRule.from_json({
+        "id": "1", "name": "p AAAA", "traffic": desired.traffic, "enabled": True, "action": "override",
+        "rule_settings": {"override_ips": ["10.0.0.2"]}, "precedence": 99,
+    })
+    assert not override.matches(desired)
+
+
+def test_a_rule_with_the_wrong_block_settings_is_repaired_in_place(world: tuple[FakeWorld, str], secrets_dir: Path) -> None:
+    state, base = world
+    assert run(secrets_dir, base) == 0
+    rule_id = next(i for i, r in state.rules.items() if r["name"] == "homelab-lan AAAA")
+    state.rules[rule_id]["rule_settings"] = {"block_page_enabled": True}
+    state.writes.clear()
+    assert run(secrets_dir, base) == 0
+    assert state.writes == ["PUT homelab-lan AAAA"]
+    assert state.rules[rule_id]["rule_settings"] == {"block_page_enabled": False}
+
+
+def test_block_aaaa_false_removes_the_rule_and_keeps_the_overrides(world: tuple[FakeWorld, str], secrets_dir: Path) -> None:
+    state, base = world
+    assert run(secrets_dir, base) == 0
+    state.writes.clear()
+    assert run(secrets_dir, base, BLOCK_AAAA="false") == 0
+    assert state.writes == ["DELETE homelab-lan AAAA"]
+    assert sorted(r["name"] for r in state.rules.values()) == [
+        "homelab-lan 10.10.4.60", "homelab-lan 10.10.4.61", "homelab-lan 10.10.4.62", "homelab-lan 10.10.6.6",
+    ]
+
+
+def test_precedence_base_below_one_is_rejected(world: tuple[FakeWorld, str], secrets_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
+    assert run(secrets_dir, world[1], PRECEDENCE_BASE="0") == 1
+    assert "PRECEDENCE_BASE must be at least 1" in caplog.text
+    assert run(secrets_dir, world[1], PRECEDENCE_BASE="0", BLOCK_AAAA="false") == 0
