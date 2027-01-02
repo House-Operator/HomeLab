@@ -11,6 +11,7 @@ spec:
       app: novnc
   policyTypes:
     - Ingress
+    - Egress
   ingress:
     - from:
         - namespaceSelector:
@@ -22,4 +23,29 @@ spec:
               app.kubernetes.io/component: server
       ports:
         - port: 6080
+          protocol: TCP
+  # The pod dials whatever VNC host the user types, so its egress is limited to what that needs: name resolution via CoreDNS and
+  # VNC ports (5900-5999, same range as NOVNC_ALLOWED_PORTS) anywhere outside the cluster (pod and service CIDRs excluded).
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.244.0.0/16   # pods
+              - 10.96.0.0/12    # services
+      ports:
+        - port: 5900
+          endPort: 5999
           protocol: TCP

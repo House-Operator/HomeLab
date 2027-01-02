@@ -1,4 +1,5 @@
-# noVNC: browser console for the VNC server on ubuntu.lan (:5901; resolved by the cluster DNS through Pi-hole). Reached only through the authentik proxy outpost
+# noVNC: browser console for any VNC server the user names (IP address or FQDN, port 5900-5999): the page at / asks for it and the
+# websockify token plugin in configmap.yaml dials it (names resolve through the cluster DNS and Pi-hole). Reached only through the authentik proxy outpost
 # (novnc.ogizhelev.com, access/access.yaml); the NetworkPolicy makes that the only way in.
 apiVersion: apps/v1
 kind: Deployment
@@ -30,11 +31,18 @@ spec:
         - name: novnc
           image: ghcr.io/wavyland/novnc:latest@sha256:4fa7b95e7d2b6efda6ccf0b009297f347f81b5693059f5d39e8539c9f5337bcd
           args:
+            - --token-plugin
+            - target_plugin.AnyTarget   # the target comes from each connection (configmap.yaml), not from an argument
             - "6080"
-            - ubuntu.lan:5901
           env:
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
+            - name: PYTHONPATH
+              value: /opt/novnc-target
+            - name: NOVNC_ALLOWED_PORTS          # VNC ports only
+              value: 5900-5999
+            - name: NOVNC_BLOCKED_NETWORKS       # pod and service CIDRs: never a way into the cluster
+              value: 10.244.0.0/16,10.96.0.0/12
           ports:
             - name: http
               containerPort: 6080
@@ -46,6 +54,13 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: target
+              mountPath: /opt/novnc-target
+              readOnly: true
+            - name: target
+              mountPath: /usr/share/novnc/index.html   # the connect page replaces noVNC's redirect page
+              subPath: index.html
+              readOnly: true
           resources:
             requests:
               cpu: 50m
@@ -56,3 +71,6 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: target
+          configMap:
+            name: novnc-target

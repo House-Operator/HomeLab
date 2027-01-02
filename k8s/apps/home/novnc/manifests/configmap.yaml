@@ -1,0 +1,119 @@
+# noVNC connects to whatever VNC host the user types (IP or FQDN) instead of one fixed server.
+#   index.html        the connect page at https://novnc.ogizhelev.com/ (host + port -> vnc.html?path=websockify?token=<host:port>)
+#   target_plugin.py  a websockify token plugin (`--token-plugin target_plugin.AnyTarget`): the connection's `token` IS the target,
+#                     "<host>[:<port>]". It accepts only a syntactically valid IPv4 address or host name, a port inside
+#                     NOVNC_ALLOWED_PORTS (default 5900-5999), and an address that is not loopback / link-local / multicast /
+#                     unspecified / inside NOVNC_BLOCKED_NETWORKS (the pod and service CIDRs). The name is resolved here and the
+#                     checked IP is what gets dialled (no second lookup to rebind). The NetworkPolicy (networkpolicy.yaml) enforces
+#                     the same limits on the wire. The text is unit-tested by hack/lint/tests/test_novnc_target_plugin.py.
+# The deployment mounts both at startup: after editing this file restart it (`kubectl -n novnc rollout restart deploy/novnc`).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: novnc-target
+  namespace: novnc
+  labels:
+    app: novnc
+data:
+  target_plugin.py: |
+    """websockify token plugin: the token is the VNC target, "<host>[:<port>]" (IPv4 address or host name)."""
+
+    import ipaddress
+    import logging
+    import os
+    import re
+    import socket
+
+    log = logging.getLogger("novnc-target")
+
+    DEFAULT_PORT = 5900
+    HOST_PATTERN = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+    TARGET_PATTERN = re.compile(r"^(?P<host>[^:]+)(?::(?P<port>[0-9]{1,5}))?$")
+
+
+    def _port_ranges(text):
+        ranges = []
+        for part in text.split(","):
+            low, _, high = part.strip().partition("-")
+            ranges.append((int(low), int(high or low)))
+        return ranges
+
+
+    def _networks(text):
+        return [ipaddress.ip_network(part.strip()) for part in text.split(",") if part.strip()]
+
+
+    class AnyTarget:
+        """Instantiated by websockify with --token-source (unused here)."""
+
+        def __init__(self, source=None):
+            self.ports = _port_ranges(os.environ.get("NOVNC_ALLOWED_PORTS", "5900-5999"))
+            self.blocked = _networks(os.environ.get("NOVNC_BLOCKED_NETWORKS", ""))
+
+        def _forbidden(self, address):
+            return (
+                address.is_loopback or address.is_link_local or address.is_multicast
+                or address.is_unspecified or address.is_reserved
+                or any(address in network for network in self.blocked)
+            )
+
+        def lookup(self, token):
+            """Return (ip, port) to connect to, or None to refuse (websockify then closes the connection)."""
+            match = TARGET_PATTERN.match(token.strip())
+            if not match or not HOST_PATTERN.match(match["host"]):
+                log.warning("refused: not a host[:port]")
+                return None
+            port = int(match["port"] or DEFAULT_PORT)
+            if not any(low <= port <= high for low, high in self.ports):
+                log.warning("refused: port %d is outside the allowed ports", port)
+                return None
+            try:
+                infos = socket.getaddrinfo(match["host"], port, socket.AF_INET, socket.SOCK_STREAM)
+            except socket.gaierror:
+                log.warning("refused: %s does not resolve", match["host"])
+                return None
+            address = ipaddress.ip_address(infos[0][4][0])
+            if self._forbidden(address):
+                log.warning("refused: %s resolves to a blocked address", match["host"])
+                return None
+            log.info("connect %s -> %s:%d", match["host"], address, port)
+            return (str(address), port)
+  index.html: |
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>noVNC</title>
+      <style>
+        body { font: 16px system-ui, sans-serif; background: #313131; color: #eee; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+        form { background: #1f1f1f; padding: 2rem; border-radius: 8px; width: min(24rem, 90vw); }
+        h1 { margin-top: 0; font-size: 1.3rem; }
+        label { display: block; margin-top: 1rem; }
+        input { width: 100%; box-sizing: border-box; padding: .5rem; margin-top: .3rem; border-radius: 4px; border: 1px solid #555; background: #2b2b2b; color: #eee; }
+        button { margin-top: 1.5rem; width: 100%; padding: .6rem; border: 0; border-radius: 4px; background: #3a7bd5; color: #fff; font-size: 1rem; cursor: pointer; }
+        small { color: #aaa; }
+      </style>
+    </head>
+    <body>
+      <form id="connect">
+        <h1>noVNC: connect to a VNC server</h1>
+        <label>IP address or host name
+          <input id="host" required autofocus autocomplete="off" spellcheck="false" placeholder="10.10.4.127 or ubuntu.lan" pattern="[A-Za-z0-9.\-]+">
+        </label>
+        <label>Port
+          <input id="port" type="number" min="5900" max="5999" value="5900">
+        </label>
+        <small>Only ports 5900-5999 are allowed; the VNC password is asked next.</small>
+        <button type="submit">Connect</button>
+      </form>
+      <script>
+        document.getElementById("connect").addEventListener("submit", function (event) {
+          event.preventDefault();
+          var target = document.getElementById("host").value.trim() + ":" + document.getElementById("port").value;
+          var websocket = "websockify?" + new URLSearchParams({ token: target });
+          window.location.href = "vnc.html?autoconnect=1&resize=scale&path=" + encodeURIComponent(websocket);
+        });
+      </script>
+    </body>
+    </html>
