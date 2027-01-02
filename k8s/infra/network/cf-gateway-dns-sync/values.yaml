@@ -12,3 +12,8 @@ schedule: "13 * * * *"  # once per hour, at minute 13 (off the minute mark)
 # Only the records under this suffix are mirrored. The Pi-hole URL, its app password and the Cloudflare token / account id
 # are NOT here: they come from the SealedSecret, mounted as files (templates/credentials.sealedsecret.yaml, README step 3).
 domainSuffix: .lan
+
+# One extra Gateway rule answers AAAA (IPv6) queries of the mirrored names with the null answer "::". Without it Cloudflare answers
+# AAAA for an overridden name with NXDOMAIN, and musl resolvers (Alpine, busybox: the novnc pod) then fail the whole lookup while
+# both Pi-holes are down. false removes the rule again.
+blockAaaa: true

@@ -5,18 +5,20 @@ Purpose: when both Pi-holes are down the router sends all DNS to the Cloudflare 
 
 One rule per distinct set of target IPs (almost always one IP), named "<PREFIX><ip>[,<ip>]", traffic
 `dns.fqdn in {"a.lan" "b.lan"}`, action override -> [ip...]. Only rules whose name starts with
-PREFIX are ever created, changed or deleted. The Pi-hole is the single source of truth, so:
-  * de-duplicates: a name listed twice (or as host record and CNAME) appears once; a name with
-    several IPs gets one rule for that IP set; duplicate Cloudflare rules with the same name are
-    reduced to one;
-  * removes what is gone: a name deleted from the Pi-hole leaves its rule, and a rule that no
-    Pi-hole record maps to any more is deleted from Cloudflare.
+PREFIX are ever created, changed or deleted.
+
+One more rule, "<PREFIX>AAAA" (BLOCK_AAAA, default true), answers the AAAA (IPv6) queries of the
+same names with the null answer "::" (Gateway action block, block page off). Without it Cloudflare
+answers AAAA for an overridden name with NXDOMAIN, and resolvers that treat NXDOMAIN on either query
+as "no such host" (musl: Alpine, busybox) fail the whole lookup; with "::" they fall back to the
+IPv4 address at once. Its precedence number is lower than the overrides', so it is evaluated first.
 
 Secrets (one file each in SECRETS_DIR, default /secrets; the mounted SealedSecret):
     CF_API_TOKEN, CF_ACCOUNT_ID, PIHOLE_PASSWORD, PIHOLE_URL (http://<address>)
 Environment (plain, all optional):
     DOMAIN_SUFFIX (.lan), DRY_RUN (true: only "false" applies changes),
-    RULE_PREFIX ("homelab-lan "), PRECEDENCE_BASE (5000), MIN_RECORDS (5),
+    RULE_PREFIX ("homelab-lan "), PRECEDENCE_BASE (5000, at least 1), MIN_RECORDS (5),
+    BLOCK_AAAA (true; "false" removes the AAAA rule),
     CF_API_BASE (https://api.cloudflare.com/client/v4), SECRETS_DIR (/secrets),
     RETRY_ATTEMPTS (4), RETRY_BASE_DELAY (1 s), RETRY_MAX_DELAY (30 s)
 
@@ -65,6 +67,9 @@ MIN_CNAME_FIELDS = 2  # "<alias>,<target>[,<ttl>]"
 DEFAULT_SECRETS_DIR = "/secrets"
 DEFAULT_CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 RULE_DESCRIPTION = "managed by cf-gateway-dns-sync (k8s); do not edit"
+AAAA_RULE_SUFFIX = "AAAA"
+ACTION_OVERRIDE = "override"
+ACTION_BLOCK = "block"
 
 log = logging.getLogger("cf-gateway-dns-sync")
 
@@ -185,8 +190,13 @@ class Config:
     rule_prefix: str = "homelab-lan "
     precedence_base: int = 5000
     min_records: int = 5
+    block_aaaa: bool = True
     dry_run: bool = True
     retry: RetryPolicy = field(default_factory=RetryPolicy)
+
+    def __post_init__(self) -> None:
+        if self.block_aaaa and self.precedence_base < 1:
+            raise ConfigError("PRECEDENCE_BASE must be at least 1 (the AAAA rule is just below)")
 
     def secret_values(self) -> tuple[str, ...]:
         """Everything that must never be logged (the Pi-hole host counts: its URL is secret)."""
@@ -212,6 +222,7 @@ class Config:
             rule_prefix=env.get("RULE_PREFIX", "homelab-lan "),
             precedence_base=_integer(env, "PRECEDENCE_BASE", 5000),
             min_records=_integer(env, "MIN_RECORDS", 5),
+            block_aaaa=env.get("BLOCK_AAAA", "true").lower() != "false",
             dry_run=env.get("DRY_RUN", "true").lower() != "false",  # fail safe: dry unless "false"
             retry=RetryPolicy(
                 attempts=_integer(env, "RETRY_ATTEMPTS", DEFAULT_RETRY_ATTEMPTS),
@@ -461,17 +472,23 @@ class PiHoleClient:
 
 @dataclass(frozen=True, slots=True)
 class DesiredRule:
-    """The override rule one set of target IPs must have (`ips` is sorted, so it is comparable)."""
+    """A rule that must exist: an override to a set of IPs (`ips` is sorted, so it is comparable),
+    or, with `record_type` set, a null-answer block of that query type for the same names."""
 
     name: str
     ips: tuple[str, ...]
     hostnames: tuple[str, ...]
     precedence: int
+    action: str = ACTION_OVERRIDE
+    record_type: str = ""
 
     @property
     def traffic(self) -> str:
         quoted = " ".join(f'"{hostname}"' for hostname in self.hostnames)
-        return f"dns.fqdn in {{{quoted}}}"
+        expression = f"dns.fqdn in {{{quoted}}}"
+        if self.record_type:
+            expression += f' and dns.query_rtype == "{self.record_type}"'
+        return expression
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,13 +501,14 @@ class GatewayRule:
     enabled: bool
     action: str
     override_ips: tuple[str, ...]
+    block_page: bool
     precedence: int | None
 
     @classmethod
     def from_json(cls, raw: Json) -> Self:
         rule = _object(raw, "gateway rule")
-        settings = rule.get("rule_settings")
-        override = _object(settings, "rule_settings").get("override_ips") if settings else None
+        settings = _object(rule.get("rule_settings") or {}, "rule_settings")
+        override = settings.get("override_ips")
         precedence = rule.get("precedence")
         return cls(
             rule_id=_text(rule.get("id"), "rule id"),
@@ -499,24 +517,28 @@ class GatewayRule:
             enabled=rule.get("enabled") is True,
             action=str(rule.get("action") or ""),
             override_ips=tuple(sorted(_strings(override, "override_ips"))) if override else (),
+            block_page=settings.get("block_page_enabled") is True,
             precedence=precedence if isinstance(precedence, int) else None,
         )
 
     def matches(self, desired: DesiredRule) -> bool:
         return (
             self.enabled
-            and self.action == "override"
+            and self.action == desired.action
             and self.traffic == desired.traffic
             and self.override_ips == desired.ips
+            and not self.block_page
         )
 
 
 def build_desired_rules(
-    records: Mapping[str, IpSet], prefix: str, precedence_base: int
+    records: Mapping[str, IpSet], prefix: str, precedence_base: int, *, block_aaaa: bool = False
 ) -> dict[str, DesiredRule]:
-    """One rule per distinct IP set, in IP order (which also fixes the precedence).
+    """One override rule per distinct IP set, in IP order (which also fixes the precedence).
 
-    Names that resolve to the same IPs share a rule, so every name appears in exactly one rule.
+    Names that resolve to the same IPs share a rule, so every name appears in exactly one of them.
+    With `block_aaaa` one more rule answers the AAAA queries of all these names with the null
+    answer; its precedence number is `precedence_base - 1`, so it is evaluated before the overrides.
     """
     names_by_ips: dict[tuple[str, ...], list[str]] = {}
     for name, ips in records.items():
@@ -532,6 +554,16 @@ def build_desired_rules(
             precedence=precedence_base + index,
         )
         desired[rule.name] = rule
+    if block_aaaa and records:
+        aaaa = DesiredRule(
+            name=f"{prefix}{AAAA_RULE_SUFFIX}",
+            ips=(),
+            hostnames=tuple(sorted(records)),
+            precedence=precedence_base - 1,
+            action=ACTION_BLOCK,
+            record_type="AAAA",
+        )
+        desired[aaaa.name] = aaaa
     return desired
 
 
@@ -577,8 +609,8 @@ def plan_changes(
 ) -> list[Change]:
     """Creates/updates (plus duplicate removal) in rule order, then the deletes of stale rules.
 
-    A rule is stale when no Pi-hole record maps to its name any more: that is how everything that
-    was removed from the Pi-hole disappears from Cloudflare.
+    A rule is stale when nothing wants its name any more (no Pi-hole record maps to it, or the AAAA
+    rule was switched off): that is how everything removed from the Pi-hole leaves Cloudflare.
     """
     by_name: dict[str, list[GatewayRule]] = {}
     for rule in existing:
@@ -587,7 +619,7 @@ def plan_changes(
     for rule in desired.values():
         changes.extend(_plan_wanted(rule, by_name.get(rule.name, [])))
     changes.extend(
-        Change(Action.DELETE, name, existing=stale, reason="no longer in the Pi-hole")
+        Change(Action.DELETE, name, existing=stale, reason="no longer wanted")
         for name in sorted(by_name)
         if name not in desired
         for stale in by_name[name]
@@ -625,14 +657,19 @@ class CloudflareGateway:
 
     @staticmethod
     def _body(rule: DesiredRule, precedence: int) -> JsonObject:
+        settings: JsonObject = (
+            {"block_page_enabled": False}  # null answer (0.0.0.0 / ::), not a block page
+            if rule.action == ACTION_BLOCK
+            else {"override_ips": list(rule.ips)}
+        )
         return {
             "name": rule.name,
             "description": RULE_DESCRIPTION,
             "enabled": True,
-            "action": "override",
+            "action": rule.action,
             "filters": ["dns"],
             "traffic": rule.traffic,
-            "rule_settings": {"override_ips": list(rule.ips)},
+            "rule_settings": settings,
             "precedence": precedence,
         }
 
@@ -673,7 +710,9 @@ class Synchronizer:
                 f"only {len(records)} records (< MIN_RECORDS={config.min_records}); "
                 "refusing to change Cloudflare"
             )
-        desired = build_desired_rules(records, config.rule_prefix, config.precedence_base)
+        desired = build_desired_rules(
+            records, config.rule_prefix, config.precedence_base, block_aaaa=config.block_aaaa
+        )
         changes = plan_changes(desired, self._gateway.owned_rules(config.rule_prefix))
         for change in changes:
             log.info("%s", change.describe())

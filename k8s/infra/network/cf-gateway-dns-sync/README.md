@@ -12,6 +12,11 @@ other local names. With them it answers with the same private IPs the Pi-holes u
 - Target: one rule per distinct IP, named `homelab-lan <ip>`, traffic `dns.fqdn in {"a.lan" "b.lan" ...}`,
   action Override to that IP. Only rules whose name starts with `homelab-lan ` are ever created, changed or
   deleted. Other Gateway rules are never touched.
+- AAAA: Cloudflare answers AAAA queries for an overridden name with NXDOMAIN (no IPv6 override exists). musl-based
+  resolvers (Alpine, busybox, e.g. the novnc pod) treat that as "no such host" and fail the whole lookup while both
+  Pi-holes are down. One more rule, `homelab-lan AAAA` (action Block, block page off, traffic
+  `dns.fqdn in {all names} and dns.query_rtype == "AAAA"`, precedence 4999 so it is evaluated before the overrides),
+  answers them with the null answer `::`; clients then use the IPv4 address at once. `blockAaaa: false` removes it.
 - The Pi-hole is the single source of truth: a name listed twice (or as host record and CNAME) appears once,
   duplicate Cloudflare rules with the same name are reduced to one, and everything removed from the Pi-hole
   is removed from Cloudflare (the name leaves its rule; a rule no record maps to any more is deleted).
@@ -109,7 +114,8 @@ resolves.
 
 ## Limits
 
-- Only A records. AAAA and PTR lookups for these names get no override.
+- Only A records get an address. AAAA lookups get the null answer `::` (see above), PTR lookups nothing.
+- The AAAA rule lists every name in one expression; if Cloudflare ever rejects it as too long, split it per IP set.
 - Gateway must identify your location: the source IP has to be the one registered for the Gateway DNS
   location (keep its dynamic-IP / DDNS update working).
 - There is a plan-dependent limit on the number of Gateway rules. This job needs one rule per distinct IP

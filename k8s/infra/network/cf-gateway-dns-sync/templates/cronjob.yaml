@@ -44,6 +44,8 @@ spec:
                   value: {{ .Values.dryRun | quote }}
                 - name: DOMAIN_SUFFIX
                   value: {{ .Values.domainSuffix | quote }}
+                - name: BLOCK_AAAA
+                  value: {{ .Values.blockAaaa | quote }}
               volumeMounts:
                 - name: script
                   mountPath: /app
