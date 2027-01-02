@@ -44,7 +44,7 @@ spec:
           value: '1'
         - name: HOME
           value: /tmp
-        image: docker.io/library/python:3.11-bookworm@sha256:1075dd7bc5eea84e15708f947efe0c6dbeb163fffc12b4868bb8bb0820cdf13a
+        image: docker.io/library/python:3.15-bookworm@sha256:24821a1f4b9c4e486aa3f4229dee2c509587aa71e52141ed8bb7aca96f83ab14
         livenessProbe:
           failureThreshold: 6
           periodSeconds: 30
@@ -123,7 +123,7 @@ spec:
           value: /tmp
         - name: PIP_DISABLE_PIP_VERSION_CHECK
           value: '1'
-        image: docker.io/library/python:3.11-bookworm@sha256:1075dd7bc5eea84e15708f947efe0c6dbeb163fffc12b4868bb8bb0820cdf13a
+        image: docker.io/library/python:3.15-bookworm@sha256:24821a1f4b9c4e486aa3f4229dee2c509587aa71e52141ed8bb7aca96f83ab14
         name: setup
         resources:
           limits:
