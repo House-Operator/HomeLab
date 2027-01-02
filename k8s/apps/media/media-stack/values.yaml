@@ -135,7 +135,7 @@ arr:
     image:
       repository: ghcr.io/linuxserver/sonarr
       # renovate: depName=ghcr.io/linuxserver/sonarr
-      tag: "version-4.0.20.3014@sha256:d6bac2bcea29983e4588289bfcea8264639a7f2fce5d2a71af2c4283c15e9293"
+      tag: "version-4.0.20.3014@sha256:ef73b1d80bb71ca20de19b95079b714cab67b685ecf9e6b442cabdbb1da9fbd7"
     port: 8989
     envPrefix: SONARR
     db: sonarr
@@ -566,7 +566,7 @@ bazarr:
   image:
     repository: ghcr.io/linuxserver/bazarr
     # renovate: depName=ghcr.io/linuxserver/bazarr
-    tag: "1.6.3@sha256:492fc7168d647b0e01d4b1ebe4189f5d860aa67f58672cb91ea92bfd450831d9"
+    tag: "1.6.3@sha256:8407a4208d7588b6dea994dec1e51268cf749c88d2931239d720fe01f0c44966"
   port: 6767
   configSize: 2Gi
   allowFrom: [arr-bootstrap]
